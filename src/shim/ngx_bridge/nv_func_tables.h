@@ -29,10 +29,12 @@ namespace nv_cuda {
 [[nodiscard]] NvCuResult init(unsigned int flags) noexcept;
 [[nodiscard]] NvCuResult deviceGet(int* device, int ordinal) noexcept;
 [[nodiscard]] NvCuResult ctxGetCurrent(NvCuContext* ctx) noexcept;
+[[nodiscard]] NvCuResult ctxGetDevice(int* device) noexcept;
 [[nodiscard]] NvCuResult ctxSetCurrent(NvCuContext ctx) noexcept;
 [[nodiscard]] NvCuResult ctxPushCurrent(NvCuContext ctx) noexcept;
 [[nodiscard]] NvCuResult ctxPopCurrent(NvCuContext* ctx) noexcept;
 [[nodiscard]] NvCuResult primaryCtxRetain(NvCuContext* ctx, int device) noexcept;
+[[nodiscard]] NvCuResult primaryCtxRelease(NvCuContext ctx) noexcept;
 [[nodiscard]] NvCuResult moduleLoadData(NvCuModule* mod, const void* image) noexcept;
 [[nodiscard]] NvCuResult moduleGetFunction(NvCuFunction* fn, NvCuModule mod, const char* name) noexcept;
 [[nodiscard]] NvCuResult moduleUnload(NvCuModule mod) noexcept;

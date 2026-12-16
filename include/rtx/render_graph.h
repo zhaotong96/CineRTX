@@ -20,11 +20,6 @@ namespace rtx {
 //   timeline_in_flicks, timeline_out_flicks, hard_cut, force_keyframe)
 using RenderGraphSegment = std::tuple<std::string, int64_t, int64_t, int64_t, int64_t, bool, bool>;
 
-// AudioGraphSegment: (source_path, source_in_flicks, source_out_flicks,
-//   timeline_in_flicks, timeline_out_flicks, gain)
-using AudioGraphSegment = std::tuple<std::string, int64_t, int64_t, int64_t, int64_t, float>;
-
 [[nodiscard]] Result<std::vector<RenderGraphSegment>> compileRenderGraph(const NleProject& project);
-[[nodiscard]] Result<std::vector<AudioGraphSegment>> compileAudioRenderGraph(const NleProject& project);
 
 }  // namespace rtx

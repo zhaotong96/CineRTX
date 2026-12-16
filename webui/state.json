@@ -24,7 +24,7 @@
     "vsrQuality": 4,
     "peakNits": 1000,
     "fpsMode": "60-nvofa",
-    "pipelineOrder": "fg-first",
+    "pipelineOrder": "vsr-first",
     "rifeEngine": "",
     "copyAudio": true,
     "hdr10plus": false,

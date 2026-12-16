@@ -463,6 +463,9 @@ RTX_TEST(test_cpu_crf_encoder_10bit_hdr10) {
         RTX_CHECK(enc.error().code == ErrorCode::Unsupported || enc.error().code == ErrorCode::Internal);
         return;
     }
+    // The opened encoder identity and pixel format are what ffprobe would report.
+    RTX_CHECK_EQ(std::string(enc->codecName()), std::string("libsvtav1"));
+    RTX_CHECK_EQ(std::string(enc->pixelFormatName()), std::string("yuv420p10le"));
     std::vector<uint16_t> y(128 * 128, static_cast<uint16_t>(512 << 6));
     std::vector<uint16_t> uv(128 * 64, static_cast<uint16_t>(512 << 6));
     size_t bytes_crf20 = 0;
@@ -476,6 +479,33 @@ RTX_TEST(test_cpu_crf_encoder_10bit_hdr10) {
     RTX_REQUIRE(flushed.has_value());
     for (const auto& p : *flushed) bytes_crf20 += p.data.size();
     RTX_CHECK(bytes_crf20 > 0);
+}
+
+RTX_TEST(test_cpu_crf_encoder_value_boundaries) {
+    // CRF spans 0..63 for SVT-AV1; out-of-range requests clamp instead of failing.
+    for (const int crf : {0, 22, 63, -5, 100}) {
+        auto enc = CpuVideoEncoder::create(VideoCodec::AV1, 64, 64, Rational{30, 1}, crf, 8, 0, {});
+        if (!enc.has_value()) {
+            RTX_CHECK(enc.error().code == ErrorCode::Unsupported || enc.error().code == ErrorCode::Internal);
+            return;
+        }
+        RTX_CHECK_EQ(std::string(enc->codecName()), std::string("libsvtav1"));
+        RTX_CHECK_EQ(std::string(enc->pixelFormatName()), std::string("yuv420p10le"));
+        std::vector<uint16_t> y(64 * 64, static_cast<uint16_t>((256 + crf) << 6));
+        std::vector<uint16_t> uv(64 * 32, static_cast<uint16_t>(512 << 6));
+        auto pkts = enc->encodeP010Frame(y.data(), 64 * 2, uv.data(), 64 * 2, 0, true);
+        RTX_REQUIRE(pkts.has_value());
+        auto flushed = enc->flush();
+        RTX_REQUIRE(flushed.has_value());
+        size_t bytes = 0;
+        for (const auto& p : *pkts) bytes += p.data.size();
+        for (const auto& p : *flushed) bytes += p.data.size();
+        RTX_CHECK(bytes > 0);
+    }
+    // Unsupported codecs for the CPU path are rejected at create().
+    auto hevc = CpuVideoEncoder::create(VideoCodec::HEVC, 64, 64, Rational{30, 1}, 22, 8, 0, {});
+    RTX_CHECK(!hevc.has_value());
+    RTX_CHECK_EQ(hevc.error().code, ErrorCode::Unsupported);
 }
 
 RTX_TEST(io_display_matrix_passthrough_roundtrip) {

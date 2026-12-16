@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH Plugin-Exception
 // Copyright (C) 2026 RTX Transcode Engine contributors
+// Phase 14 (G-5): MediaPlaybackSession::Impl flattened into MediaPlaybackSession.
 
-#include "playback_session_impl.h"
+#include "rtx/playback_session.h"
 
 #include <algorithm>
 
 #include "rtx/flicks.h"
+#include "rtx/logger.h"
 #include "rtx/status.h"
 
 namespace rtx {
@@ -21,48 +23,9 @@ int32_t shimCodec(VideoCodec codec) noexcept {
     }
 }
 
-template <typename ImplT>
-Result<void> dispatchControlRequest(ImplT& impl, Request req, int64_t target,
-                                    bool resume, const char* timeout_msg) {
-    std::unique_lock<std::mutex> lock(impl.ctl_mutex);
-    impl.ctl_request = req;
-    if (req == Request::Seek) {
-        impl.ctl_seek_target = std::max<int64_t>(0, target);
-        impl.ctl_resume_after_seek = (impl.ctl_state == PlaybackState::Playing);
-    } else {
-        impl.ctl_resume_after_seek = resume;
-    }
-    impl.ctl_state = PlaybackState::Seeking;
-    const uint64_t generation = ++impl.ctl_seek_generation;
-    impl.ctl_last_error = Error{ErrorCode::Ok, {}};
-    impl.ctl_cv.notify_all();
-    if (!impl.ctl_done.wait_for(lock, std::chrono::seconds(10),
-                                [&] { return impl.ctl_seek_completed >= generation; })) {
-        return err(ErrorCode::Timeout, timeout_msg);
-    }
-    if (impl.ctl_last_error.code != ErrorCode::Ok) {
-        return std::unexpected(impl.ctl_last_error);
-    }
-    return {};
-}
-
 }  // namespace
 
-uint32_t decodeAheadCapacity(int64_t frame_interval_flicks, int64_t decode_cost_flicks,
-                             uint64_t vram_used_bytes, uint64_t vram_budget_bytes,
-                             double speed) noexcept {
-    uint32_t capacity = 4;
-    if (frame_interval_flicks > 0 && decode_cost_flicks > 0) {
-        const int64_t ratio = (decode_cost_flicks + frame_interval_flicks - 1) / frame_interval_flicks;
-        capacity = static_cast<uint32_t>(std::clamp<int64_t>(ratio + 3, 4, 6));
-    }
-    if (speed > 1.0) capacity = std::min<uint32_t>(6, capacity + 1);
-    if (vram_budget_bytes > 0 && vram_used_bytes > vram_budget_bytes * 82 / 100) capacity = 2;
-    return capacity;
-}
-
-void MediaPlaybackSession::Impl::fail(ErrorCode code, const std::string& message,
-                                      const std::string& detail) {
+void MediaPlaybackSession::fail(ErrorCode code, const std::string& message, const std::string& detail) {
     {
         std::lock_guard<std::mutex> lock(ctl_mutex);
         ctl_last_error = Error{code, message, detail};
@@ -79,7 +42,7 @@ Result<std::unique_ptr<MediaPlaybackSession>> MediaPlaybackSession::create(
     if (info.codec == VideoCodec::Unknown || info.width <= 0 || info.height <= 0) {
         return err(ErrorCode::Unsupported, "playable video stream not found");
     }
-    ShimPtr shim(new NvidiaShim());
+    std::unique_ptr<NvidiaShim> shim(new NvidiaShim());
     std::string error;
     if (!shim->open(&error)) {
         return err(ErrorCode::DllMissing, "rtx_shim unavailable", error);
@@ -93,16 +56,20 @@ Result<std::unique_ptr<MediaPlaybackSession>> MediaPlaybackSession::create(
     config.clock_rate = 90000;
     config.max_surfaces = 32;
     config.pool_slots = 16;
-    auto& [opt_fps, opt_speed, opt_ahead, opt_vram, opt_dev, opt_audio, opt_null_sink, opt_gain] = options;
-    (void)opt_null_sink; (void)opt_gain;
-    (void)opt_vram;
+    auto& [opt_fps, opt_speed, opt_ahead, opt_dev, opt_audio, opt_null_sink, opt_gain] = options;
+    (void)opt_gain;
     config.device_index = opt_dev;
 
     opt_speed = std::clamp(opt_speed, 0.25, 2.0);
     opt_ahead = std::clamp<uint32_t>(opt_ahead, 2, 8);
     auto session = std::unique_ptr<MediaPlaybackSession>(new MediaPlaybackSession());
-    session->impl_ = std::make_unique<Impl>(std::move(demuxer), info, std::move(sink), options);
-    Impl& impl = *session->impl_;
+    MediaPlaybackSession& impl = *session;
+    // Everything the workers touch must be in place before they start.
+    impl.options = options;
+    impl.info = info;
+    impl.demuxer = std::move(demuxer);
+    impl.sink = std::move(sink);
+    impl.seek_scheduler = makeGopSeekScheduler(*impl.demuxer, info.time_base);
     impl.decoder_config = config;
     impl.shim = std::move(shim);
     impl.decode_capacity = std::min<uint32_t>(4u, opt_ahead);
@@ -123,7 +90,7 @@ Result<std::unique_ptr<MediaPlaybackSession>> MediaPlaybackSession::create(
         impl.ctl_speed = opt_speed;
     }
 #if defined(_WIN32)
-    if (opt_audio && info.primary_audio_index >= 0) {
+    if (opt_audio && !opt_null_sink && info.primary_audio_index >= 0) {
         const AudioTrackInfo* track = nullptr;
         for (const AudioTrackInfo& candidate : info.audio_tracks) {
             const auto& [cand_idx, cand_sr, cand_ch, cand_par] = candidate; (void)cand_sr; (void)cand_ch; (void)cand_par; if (cand_idx == info.primary_audio_index) { track = &candidate; break; }
@@ -155,7 +122,7 @@ Result<std::unique_ptr<MediaPlaybackSession>> MediaPlaybackSession::create(
 
 MediaPlaybackSession::~MediaPlaybackSession() = default;
 
-void MediaPlaybackSession::Impl::setClockPaused(bool paused) noexcept {
+void MediaPlaybackSession::setClockPaused(bool paused) noexcept {
     auto& [audio_clk, anchor_tp, base_flicks, clk_speed] = clock;
     (void)audio_clk;
     if (paused) {
@@ -171,63 +138,105 @@ void MediaPlaybackSession::Impl::setClockPaused(bool paused) noexcept {
 #endif
 }
 
-Result<void> MediaPlaybackSession::play() {
-    Impl& impl = *impl_;
-    std::lock_guard<std::mutex> lock(impl.ctl_mutex);
-    if (impl.ctl_state == PlaybackState::Ended) {
-        impl.ctl_request = Request::Seek;
-        impl.ctl_seek_target = 0;
-        impl.ctl_resume_after_seek = true;
-        ++impl.ctl_seek_generation;
+Result<void> MediaPlaybackSession::dispatchControl(MediaPlaybackSession& session, Request request,
+                                                    int64_t target, bool resume,
+                                                    const char* timeout_message) {
+    std::unique_lock<std::mutex> lock(session.ctl_mutex);
+    session.ctl_request = request;
+    if (request == Request::Seek) {
+        session.ctl_seek_target = std::max<int64_t>(0, target);
+        session.ctl_resume_after_seek = (session.ctl_state == PlaybackState::Playing);
+    } else {
+        session.ctl_resume_after_seek = resume;
     }
-    impl.ctl_state = PlaybackState::Playing;
-    impl.setClockPaused(false);
-    impl.ctl_cv.notify_all();
+    session.ctl_state = PlaybackState::Seeking;
+    const uint64_t generation = ++session.ctl_seek_generation;
+    session.ctl_last_error = Error{ErrorCode::Ok, {}};
+    session.ctl_cv.notify_all();
+    if (!session.ctl_done.wait_for(lock, std::chrono::seconds(10),
+                                   [&] { return session.ctl_seek_completed >= generation; })) {
+        return err(ErrorCode::Timeout, timeout_message);
+    }
+    if (session.ctl_last_error.code != ErrorCode::Ok) {
+        return std::unexpected(session.ctl_last_error);
+    }
     return {};
 }
 
+Result<void> MediaPlaybackSession::play() {
+    std::lock_guard<std::mutex> lock(ctl_mutex);
+    if (ctl_state == PlaybackState::Ended) {
+        ctl_request = Request::Seek;
+        ctl_seek_target = 0;
+        ctl_resume_after_seek = true;
+        ++ctl_seek_generation;
+    }
+    ctl_state = PlaybackState::Playing;
+    setClockPaused(ctl_hold);
+    ctl_cv.notify_all();
+    return {};
+}
+
+void MediaPlaybackSession::hold(bool on) noexcept {
+    std::lock_guard<std::mutex> lock(ctl_mutex);
+    if (ctl_hold == on) return;
+    ctl_hold = on;
+    rtx::logInfo(std::format("session: hold {} state={}", on ? "on" : "off", static_cast<int>(ctl_state)));
+    setClockPaused(on || ctl_state != PlaybackState::Playing);
+    ctl_cv.notify_all();
+}
+
 void MediaPlaybackSession::pause() noexcept {
-    Impl& impl = *impl_;
-    std::lock_guard<std::mutex> lock(impl.ctl_mutex);
-    impl.ctl_state = PlaybackState::Paused;
-    impl.setClockPaused(true);
-    impl.ctl_cv.notify_all();
+    std::lock_guard<std::mutex> lock(ctl_mutex);
+    ctl_state = PlaybackState::Paused;
+    setClockPaused(true);
+    ctl_cv.notify_all();
 }
 
 Result<void> MediaPlaybackSession::seek(int64_t target_flicks) {
-    return dispatchControlRequest(*impl_, Request::Seek, target_flicks, true,
-                                  "playback seek timed out");
+    return dispatchControl(*this, Request::Seek, target_flicks, true, "playback seek timed out");
 }
 
 Result<void> MediaPlaybackSession::stepFrame(int direction) {
-    return dispatchControlRequest(*impl_,
-                                  direction < 0 ? Request::StepBackward : Request::StepForward,
-                                  0, false, "playback frame step timed out");
+    return dispatchControl(*this, direction < 0 ? Request::StepBackward : Request::StepForward,
+                           0, false, "playback frame step timed out");
 }
 
 void MediaPlaybackSession::setSpeed(double speed) noexcept {
-    Impl& impl = *impl_;
-    std::lock_guard<std::mutex> lock(impl.ctl_mutex);
-    impl.ctl_speed = clampPlaybackSpeed(speed);
-    impl.ctl_cv.notify_all();
+    std::lock_guard<std::mutex> lock(ctl_mutex);
+    ctl_speed = clampPlaybackSpeed(speed);
+    ctl_cv.notify_all();
+}
+
+void MediaPlaybackSession::setFrameInterpolation(uint32_t factor, FrameInterpolator frame_interpolator) {
+    std::lock_guard<std::mutex> lock(ctl_mutex);
+    ctl_interp_factor = std::max<uint32_t>(1u, factor);
+    ctl_interpolator = std::move(frame_interpolator);
+    ++ctl_interp_generation;
+    ctl_cv.notify_all();
 }
 
 PlaybackState MediaPlaybackSession::state() const noexcept {
-    std::lock_guard<std::mutex> lock(impl_->ctl_mutex);
-    return impl_->ctl_state;
+    std::lock_guard<std::mutex> lock(ctl_mutex);
+    return ctl_state;
+}
+
+Error MediaPlaybackSession::lastError() const {
+    std::lock_guard<std::mutex> lock(ctl_mutex);
+    return ctl_last_error;
 }
 
 int64_t MediaPlaybackSession::playheadFlicks() const noexcept {
-    return impl_->playhead.load(std::memory_order_relaxed);
+    return playhead.load(std::memory_order_relaxed);
 }
 
 TelemetrySnapshot MediaPlaybackSession::telemetry() const noexcept {
-    return telemetryRead(impl_->telemetry);
+    return telemetryRead(telemetry_bus);
 }
 
 bool MediaPlaybackSession::audioActive() const noexcept {
 #if defined(_WIN32)
-    return impl_->audio != nullptr;
+    return audio != nullptr;
 #else
     return false;
 #endif

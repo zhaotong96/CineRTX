@@ -103,7 +103,7 @@ else()
     target_compile_options(rtx_project_options INTERFACE
         -Wall -Wextra -Wpedantic -Wshadow
         -Wno-unknown-pragmas -Wno-unused-parameter -Wno-missing-field-initializers
-        -Wno-unused-function -Wno-unused-const-variable -Wno-deprecated-declarations)
+        -Wno-unused-const-variable -Wno-deprecated-declarations)
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_compile_options(rtx_project_options INTERFACE -fexperimental-library)
     endif()
@@ -113,12 +113,56 @@ endif()
 include(cmake/ContractGuard.cmake)
 include(cmake/AuditTypes.cmake)
 
+# The editable locale JSON files are validated and compiled into the static
+# catalogue.  The sorted file order is the Language enum order in
+# include/rtx/i18n.h.  CMake watches the assets and StrId definition so edits
+# regenerate the source.
+file(GLOB _RTX_I18N_LOCALE_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/locales/*.json")
+list(SORT _RTX_I18N_LOCALE_FILES)
+set(_RTX_I18N_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(_RTX_I18N_GENERATED_SOURCE "${_RTX_I18N_GENERATED_DIR}/i18n_catalog.generated.cpp")
+file(MAKE_DIRECTORY "${_RTX_I18N_GENERATED_DIR}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${_RTX_I18N_LOCALE_FILES}
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/rtx/i18n.h"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ValidateLocales.cmake"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateI18n.cmake")
+execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+        "-DI18N_LOCALE_FILES=${_RTX_I18N_LOCALE_FILES}"
+        "-DI18N_STRID_HEADER=${CMAKE_CURRENT_SOURCE_DIR}/include/rtx/i18n.h"
+        "-DI18N_OUTPUT_FILE=${_RTX_I18N_GENERATED_SOURCE}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateI18n.cmake"
+    RESULT_VARIABLE _RTX_I18N_GENERATE_RESULT)
+if(NOT _RTX_I18N_GENERATE_RESULT EQUAL 0)
+    message(FATAL_ERROR "CineRTX locale validation or catalogue generation failed")
+endif()
+
+# The WebUI static assets are embedded at configure time (.rdata), mirroring the
+# i18n catalogue generation.  webui/index.html, app.js and app.css are the source.
+set(_RTX_WEBUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/webui")
+set(_RTX_WEBUI_GENERATED_HEADER "${_RTX_I18N_GENERATED_DIR}/webui_assets.generated.h")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${_RTX_WEBUI_DIR}/index.html"
+    "${_RTX_WEBUI_DIR}/app.js"
+    "${_RTX_WEBUI_DIR}/app.css"
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateWebAssets.cmake")
+execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+        "-DWEBUI_DIR=${_RTX_WEBUI_DIR}"
+        "-DOUTPUT_FILE=${_RTX_WEBUI_GENERATED_HEADER}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateWebAssets.cmake"
+    RESULT_VARIABLE _RTX_WEBUI_GENERATE_RESULT)
+if(NOT _RTX_WEBUI_GENERATE_RESULT EQUAL 0)
+    message(FATAL_ERROR "CineRTX WebUI asset generation failed")
+endif()
+
 set(RTX_CORE_SOURCES
     src/core/geometry.cpp
-    src/core/vram_scheduler.cpp
     src/core/hw_transcode.cpp
     src/core/hw_transcode_stages.cpp
     src/core/i18n.cpp
+    "${_RTX_I18N_GENERATED_SOURCE}"
     src/core/json_scanner.cpp
     src/core/logger.cpp
     src/core/lut3d.cpp
@@ -138,6 +182,8 @@ set(RTX_CORE_SOURCES
     src/core/wsola_stretch.cpp
     src/core/playback_session.cpp
     src/core/playback_session_video.cpp
+    src/core/playback_enhance.cpp
+    src/core/playback_pipeline.cpp
     src/core/playback_session_audio.cpp
     src/io/ffmpeg_io.cpp
     src/io/memory_avio.cpp
@@ -158,14 +204,6 @@ target_include_directories(rtx_core PRIVATE
 set_target_properties(rtx_core PROPERTIES
     POSITION_INDEPENDENT_CODE ON
 )
-if(NOT MSVC)
-    target_compile_options(rtx_core PRIVATE -Wno-unused-function)
-endif()
-
-if(UNIX AND NOT APPLE)
-    find_package(Threads REQUIRED)
-    target_link_libraries(rtx_core PUBLIC Threads::Threads)
-endif()
 
 set(RTX_SHIM_SOURCES
     src/shim/loader/dyn_library.cpp
@@ -188,9 +226,6 @@ if(CMAKE_DL_LIBS)
     target_link_libraries(rtx_shim_static PRIVATE ${CMAKE_DL_LIBS})
 endif()
 target_compile_definitions(rtx_shim_static PUBLIC RTX_SHIM_STATIC=1)
-if(NOT MSVC)
-    target_compile_options(rtx_shim_static PRIVATE -Wno-unused-function)
-endif()
 target_include_directories(rtx_shim_static
     PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src/shim/loader"
@@ -210,28 +245,6 @@ set(RTX_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${RTX_GENERATED_DIR}")
 set(RTX_PTX_HEADER "${RTX_GENERATED_DIR}/p010_pack_ptx.h")
 set(RTX_RIFE_PTX_HEADER "${RTX_GENERATED_DIR}/rife_pack_ptx.h")
-
-execute_process(
-    COMMAND "${CMAKE_COMMAND}"
-            "-DINPUT_PTX=${CMAKE_CURRENT_SOURCE_DIR}/src/shim/ngx_bridge/p010_pack.ptx"
-            "-DOUTPUT_HEADER=${RTX_PTX_HEADER}"
-            "-DVAR_NAME=kP010PackPtx"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedPtx.cmake"
-    RESULT_VARIABLE _rtx_embed_result)
-if(NOT _rtx_embed_result EQUAL 0)
-    message(FATAL_ERROR "p010_pack PTX embedding failed (${_rtx_embed_result})")
-endif()
-
-execute_process(
-    COMMAND "${CMAKE_COMMAND}"
-            "-DINPUT_PTX=${CMAKE_CURRENT_SOURCE_DIR}/src/shim/ngx_bridge/rife_pack.ptx"
-            "-DOUTPUT_HEADER=${RTX_RIFE_PTX_HEADER}"
-            "-DVAR_NAME=kRifePackPtx"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedPtx.cmake"
-    RESULT_VARIABLE _rtx_rife_embed_result)
-if(NOT _rtx_rife_embed_result EQUAL 0)
-    message(FATAL_ERROR "rife_pack PTX embedding failed (${_rtx_rife_embed_result})")
-endif()
 
 add_custom_command(
     OUTPUT "${RTX_PTX_HEADER}"
@@ -370,7 +383,7 @@ if(WIN32)
             message(STATUS "[CineRTX] Offline/CI host without RIFE ONNX mirror access; runtime will probe local models/ or synthesize when unlocked.")
         endif()
     endif()
-    foreach(_eng rife_v4.25_landscape.engine rife_v4.25_portrait.engine rife_v4.25.engine)
+    foreach(_eng rife_v4.25_ultra.engine rife_v4.25_wide.engine rife_v4.25_square.engine rife_v4.25_tall.engine rife_v4.25.engine)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/models/${_eng}" AND NOT EXISTS "${RTX_EXTERNAL_MODELS_DIR}/${_eng}")
             file(SIZE "${CMAKE_CURRENT_SOURCE_DIR}/models/${_eng}" _src_eng_sz)
             if(_src_eng_sz GREATER_EQUAL 5242880 AND _src_eng_sz LESS 33554432)
@@ -384,7 +397,6 @@ if(WIN32)
     set(RTX_NGX_BRIDGE_SOURCES
         src/shim/ngx_bridge/bridge_exports.cpp
         src/shim/ngx_bridge/p010_pack_runtime.cpp
-        src/shim/ngx_bridge/nvof_engine.cpp
         src/shim/ngx_bridge/rife_pack_runtime.cpp
         src/shim/ngx_bridge/trt_loader.cpp
         src/shim/ngx_bridge/nv_func_tables.cpp
@@ -397,7 +409,6 @@ else()
     set(RTX_NGX_BRIDGE_SOURCES
         src/shim/ngx_bridge/bridge_exports.cpp
         src/shim/ngx_bridge/p010_pack_runtime.cpp
-        src/shim/ngx_bridge/nvof_engine.cpp
         src/shim/ngx_bridge/rife_pack_runtime.cpp
         src/shim/ngx_bridge/trt_loader.cpp
         src/shim/ngx_bridge/nv_func_tables.cpp
@@ -410,7 +421,6 @@ endif()
 # WO-047 任务 3（开源合规隔离网）：rtx_ngx_bridge 构建为独立 SHARED 动态库（rtx_ngx_bridge.dll），
 # 专有 nvsdk_ngx_s.lib 仅允许被本 DLL 私有链接，绝不静态编入 GPL 主程序 CineRTX.exe。
 add_library(rtx_ngx_bridge SHARED ${RTX_NGX_BRIDGE_SOURCES}
-    src/core/shot_segmenter.cpp
     $<$<PLATFORM_ID:Windows>:src/shim/ngx_bridge/ngx_d3d12_bridge.cpp>)
 add_library(rtx::ngx_bridge ALIAS rtx_ngx_bridge)
 if(WIN32)
@@ -531,13 +541,17 @@ if(WIN32)
     set(RTX_CINERTX_SOURCES
         src/gui/rtx_gui.cpp
         src/gui/preview_viewport.cpp
+        src/gui/ui_node.cpp
         src/gui/workstation_canvas.cpp
+        src/web/webui_server.cpp
         src/cli/main.cpp
+        src/cli/playback_cli.cpp
         src/cli/shim_probe.cpp)
 else()
     set(RTX_CINERTX_SOURCES
         src/cli/main.cpp
         src/cli/main_entry.cpp
+        src/cli/playback_cli.cpp
         src/cli/shim_probe.cpp)
 endif()
 
@@ -555,7 +569,8 @@ endif()
 target_include_directories(CineRTX PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include/shim"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/cli"
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/gui")
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/gui"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/web")
 target_compile_definitions(CineRTX PRIVATE
     RTX_VERSION_STRING="${PROJECT_VERSION}")
 if(WIN32)
@@ -603,7 +618,7 @@ if(WIN32)
     if(EXISTS "${RTX_EXTERNAL_MODELS_DIR}/rife_v4.25.onnx")
         list(APPEND _rtx_model_files "${RTX_EXTERNAL_MODELS_DIR}/rife_v4.25.onnx")
     endif()
-    foreach(_eng rife_v4.25_landscape.engine rife_v4.25_portrait.engine rife_v4.25.engine)
+    foreach(_eng rife_v4.25_ultra.engine rife_v4.25_wide.engine rife_v4.25_square.engine rife_v4.25_tall.engine rife_v4.25.engine)
         if(EXISTS "${RTX_EXTERNAL_MODELS_DIR}/${_eng}")
             list(APPEND _rtx_model_files "${RTX_EXTERNAL_MODELS_DIR}/${_eng}")
         endif()
@@ -683,8 +698,8 @@ set(RTX_TEST_SOURCES
     tests/test_nle_vertical_slice.cpp
     tests/test_audio_mixer_avx2.cpp
     tests/test_geometry.cpp
-    tests/test_rife_scale05.cpp
-    tests/test_vram_scheduler.cpp)
+    tests/test_webui_server.cpp
+    tests/test_rife_scale05.cpp)
 
 add_executable(rtx_tests ${RTX_TEST_SOURCES}
     src/cli/shim_probe.cpp)
@@ -704,7 +719,7 @@ if(WIN32)
             "$<TARGET_FILE:rtx_ngx_bridge>"
             "$<TARGET_FILE_DIR:rtx_tests>/"
         VERBATIM)
-    target_sources(rtx_tests PRIVATE src/gui/preview_viewport.cpp)
+    target_sources(rtx_tests PRIVATE src/gui/preview_viewport.cpp src/gui/ui_node.cpp)
     target_link_libraries(rtx_tests PRIVATE user32)
 endif()
 add_custom_command(TARGET rtx_tests POST_BUILD

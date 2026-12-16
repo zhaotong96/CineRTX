@@ -6,7 +6,10 @@
 #include <algorithm>
 #include <format>
 #include <cstring>
+#include <initializer_list>
 
+#include "rtx/i18n.h"
+#include "rtx/ngx_remaster.h"
 #include "rtx/nvidia_shim.h"
 
 namespace rtx::cli {
@@ -146,39 +149,14 @@ std::string escapeJson(const std::string& value) {
     return output;
 }
 namespace {
-const char* resultLabel(int32_t result) {
-    switch (static_cast<RtxResult>(result)) {
-        case RTX_OK:
-            return "RTX_OK";
-        case RTX_ERR_INVALID_ARGUMENT:
-            return "RTX_ERR_INVALID_ARGUMENT";
-        case RTX_ERR_NOT_FOUND:
-            return "RTX_ERR_NOT_FOUND";
-        case RTX_ERR_IO:
-            return "RTX_ERR_IO";
-        case RTX_ERR_UNSUPPORTED:
-            return "RTX_ERR_UNSUPPORTED";
-        case RTX_ERR_DLL_MISSING:
-            return "RTX_ERR_DLL_MISSING";
-        case RTX_ERR_ARCH_UNSUPPORTED:
-            return "RTX_ERR_ARCH_UNSUPPORTED";
-        case RTX_ERR_DRIVER_TOO_OLD:
-            return "RTX_ERR_DRIVER_TOO_OLD";
-        case RTX_ERR_DEVICE_LOST:
-            return "RTX_ERR_DEVICE_LOST";
-        case RTX_ERR_OUT_OF_MEMORY:
-            return "RTX_ERR_OUT_OF_MEMORY";
-        case RTX_ERR_NGX:
-            return "RTX_ERR_NGX";
-        case RTX_ERR_RESERVED_11:
-            return "RTX_ERR_RESERVED_11";
-        case RTX_ERR_NOT_IMPLEMENTED:
-            return "RTX_ERR_NOT_IMPLEMENTED";
-        case RTX_ERR_INTERNAL:
-            return "RTX_ERR_INTERNAL";
-    }
-    return "RTX_ERR_UNKNOWN";
+std::string localizedMessage(
+    rtx::StrId id,
+    std::initializer_list<std::pair<std::string_view, std::string_view>> args) {
+    return rtx::formatI18nNamed(id,
+        std::span<const std::pair<std::string_view, std::string_view>>(args.begin(), args.size()));
 }
+
+const char* resultLabel(int32_t result) { return rtxResultName(static_cast<RtxResult>(result)); }
 }  // namespace
 
 std::string capabilityList(uint32_t caps) {
@@ -216,33 +194,53 @@ ShimProbeResult probeShim() {
 }
 std::string formatProbeHuman(const ShimProbeResult& probe) {
     const auto& [loaded, path, error, abi_version, result, diagnostics] = probe;
-    std::string out = "NVIDIA shim probe\n";
+    std::string out = rtx::tr(rtx::StrId::CliShimProbeTitle) + "\n";
     if (!loaded) {
-        out += std::format("  status: unavailable\n  detail: {}\n", error);
+        const std::string unavailable = rtx::tr(rtx::StrId::CliUnavailable);
+        out += "  " + localizedMessage(rtx::StrId::CliStatusLabel, {{"status", unavailable}}) + "\n";
+        out += "  " + localizedMessage(rtx::StrId::CliDetailLine, {{"detail", error}}) + "\n";
         return out;
     }
-    out += std::format("  shim: {} (ABI {})\n  result: {} ({})\n",
-                       path, abi_version, result, resultLabel(result));
-    if (!error.empty()) out += std::format("  diagnostic: {}\n", error);
-    out += std::format("  summary: {}\n", safeString(diagnostics.summary, sizeof(diagnostics.summary)));
-    if (diagnostics.device.name[0] != '\0') {
-        out += std::format(
-            "  device: {}\n  compute: sm_{}{}\n  vram: {} MiB\n  cuda: {}\n  capabilities: {}\n",
-            safeString(diagnostics.device.name, sizeof(diagnostics.device.name)),
-            diagnostics.device.compute_major, diagnostics.device.compute_minor,
-            diagnostics.device.vram_bytes / (1024ull * 1024ull),
-            diagnostics.device.cuda_version, capabilityList(diagnostics.device.capabilities));
+    const std::string version = std::to_string(abi_version);
+    const std::string result_code = std::to_string(result);
+    out += "  " + localizedMessage(rtx::StrId::CliShimLine,
+                                  {{"path", path}, {"version", version}}) + "\n";
+    out += "  " + localizedMessage(rtx::StrId::CliResultLine,
+                                  {{"result", result_code}, {"label", resultLabel(result)}}) + "\n";
+    if (!error.empty()) {
+        out += "  " + localizedMessage(rtx::StrId::CliDiagnosticLine, {{"detail", error}}) + "\n";
     }
-    out += "  components:\n";
+    const std::string summary = safeString(diagnostics.summary, sizeof(diagnostics.summary));
+    out += "  " + localizedMessage(rtx::StrId::CliSummaryLine, {{"summary", summary}}) + "\n";
+    if (diagnostics.device.name[0] != '\0') {
+        const std::string device = safeString(diagnostics.device.name, sizeof(diagnostics.device.name));
+        const std::string major = std::to_string(diagnostics.device.compute_major);
+        const std::string minor = std::to_string(diagnostics.device.compute_minor);
+        const std::string vram = std::to_string(diagnostics.device.vram_bytes / (1024ull * 1024ull));
+        const std::string cuda_version = std::to_string(diagnostics.device.cuda_version);
+        const std::string capabilities = diagnostics.device.capabilities == 0
+            ? rtx::tr(rtx::StrId::CliNoCapabilities)
+            : capabilityList(diagnostics.device.capabilities);
+        out += "  " + localizedMessage(rtx::StrId::CliDeviceLine, {{"device", device}}) + "\n";
+        out += "  " + localizedMessage(rtx::StrId::CliComputeLine,
+                                       {{"major", major}, {"minor", minor}}) + "\n";
+        out += "  " + localizedMessage(rtx::StrId::CliVramLine, {{"mib", vram}}) + "\n";
+        out += "  " + localizedMessage(rtx::StrId::CliCudaLine, {{"version", cuda_version}}) + "\n";
+        out += "  " + localizedMessage(rtx::StrId::CliCapabilitiesLine,
+                                       {{"capabilities", capabilities}}) + "\n";
+    }
+    out += "  " + rtx::tr(rtx::StrId::CliComponentsTitle) + "\n";
     const uint32_t component_count = std::min<uint32_t>(diagnostics.component_count, RTX_MAX_COMPONENTS);
     for (uint32_t i = 0; i < component_count; ++i) {
         const RtxComponentInfo& c = diagnostics.components[i];
-        out += std::format("    [{}] {}", c.present ? 'x' : ' ', safeString(c.name, sizeof(c.name)));
-        if (c.version != 0) out += std::format(" v{}", c.version);
-        if (const std::string note = safeString(c.note, sizeof(c.note)); !note.empty()) {
-            out += std::format(" - {}", note);
-        }
-        out += '\n';
+        const std::string present = c.present ? "x" : " ";
+        const std::string name = safeString(c.name, sizeof(c.name));
+        const std::string version_text = c.version != 0 ? std::format(" v{}", c.version) : "";
+        const std::string raw_note = safeString(c.note, sizeof(c.note));
+        const std::string note = raw_note.empty() ? "" : " - " + raw_note;
+        out += "    " + localizedMessage(rtx::StrId::CliComponentLine, {
+            {"present", present}, {"name", name}, {"version", version_text}, {"note", note},
+        }) + "\n";
     }
     return out;
 }
@@ -289,5 +287,38 @@ std::string formatProbeJson(const ShimProbeResult& probe) {
     }
     out += "    ]\n  }\n}\n";
     return out;
+}
+
+std::string formatCombinedProbeJson(const ShimProbeResult& probe) {
+    std::string base = formatProbeJson(probe);
+    rtx::NgxRemasterBridge bridge;
+    std::string error;
+    const bool opened = bridge.open(&error);
+    RtxNgxBridgeCaps caps{};
+    const RtxResult result = opened ? bridge.queryCaps(&caps) : RTX_ERR_DLL_MISSING;
+
+    const std::string needle = "}\n";
+    const auto pos = base.rfind(needle);
+    if (pos != std::string::npos) {
+        const std::string ngx = std::format(
+            ",\n  \"ngx_bridge\": {{\n"
+            "    \"available\": {},\n"
+            "    \"bridge\": \"{}\",\n"
+            "    \"vsr\": {},\n"
+            "    \"truehdr\": {},\n"
+            "    \"d3d12\": {},\n"
+            "    \"cuda_interop\": {},\n"
+            "    \"result\": {}\n"
+            "  }}\n}}\n",
+            opened ? "true" : "false",
+            escapeJson(opened ? bridge.path() : ""),
+            caps.vsr_available != 0 ? "true" : "false",
+            caps.truehdr_available != 0 ? "true" : "false",
+            caps.d3d12_device_created != 0 ? "true" : "false",
+            caps.cuda_interop_available != 0 ? "true" : "false",
+            static_cast<int>(result));
+        base.replace(pos, needle.length(), ngx);
+    }
+    return base;
 }
 }  // namespace rtx::cli

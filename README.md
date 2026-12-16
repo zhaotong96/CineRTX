@@ -1,6 +1,8 @@
 # CineRTX
 
-[English](README.md) | [中文](README_zh.md)
+[English](README.md) | [中文](docs/readme/README_zh.md)
+
+> Engineering entry point: [SPEC.md](docs/SPEC.md) is the current project-wide contract. Older Phase documents are historical records and may describe superseded baselines.
 
 > Next-generation pure-GPU video remastering & NLE engine for NVIDIA RTX (`v0.5.0`). Zero-copy hardware pipeline integrating NVDEC, RTX Video Super Resolution (VSR), TrueHDR inverse tone mapping, dual-path true frame interpolation (NVOFA optical flow + TensorRT RIFE), and NVENC AV1/HEVC 10-bit hardware encoding — delivered through three isomorphic workstations (Win32 native / WebUI / headless CLI) driven by one SSOT parameter contract.
 
@@ -8,16 +10,16 @@
 
 ## Highlights (`v0.5.0` Phase 13 Architecture)
 
-- **Modern C++26 Zero-Redundancy Core**: Enforced by hard CMake audit gates — **<= 35 justified named types** (33/35 verified, `0` violations), **Core Engine Pure SLOC <= 23,000** (~13.8K verified), 100% RAII resource management, `std::format` / `std::jthread` / `std::stop_token`, zero two-step `initialize/shutdown/destroy` lifecycles.
+- **C++23 language baseline**: CMake requests cxx_std_23; the current MSVC preset uses /std:c++latest. CMake audits enforce at most 35 justified named types and Core Engine Pure SLOC at most 23,000; the current checkout must be re-audited before reporting measured counts.
 - **Single-EXE Minimal Static System DLL Footprint**:
   - **Unified Executable (`CineRTX.exe`)**: Strictly **1 physical system DLL** (`kernel32.dll`) + 1 MSVC STL synchronization API Set (`api-ms-win-core-synch-l1-2-0.dll`) — zero static `user32.dll`, `gdi32.dll`, `d3d12.dll`, `dxgi.dll`, `bcrypt.dll`, or `advapi32.dll` imports.
   - All GUI/D3D12/Audio/NVOF/NGX APIs are loaded on demand via `LoadLibraryExW(..., LOAD_LIBRARY_SEARCH_SYSTEM32)`; `--headless` CLI invocations load zero GUI DLLs.
 - **Pure-GPU Zero-Copy Pipeline**: Video frames reside 100% in GPU device memory from decoding (`NVDEC`), through D3D12/CUDA zero-copy interop for RTX Video SDK (`VSR` + `TrueHDR`), fused CUDA P010 packing, to hardware encoding (`NVENC`), with zero preview readback (`D2H == 0 B`) via DirectComposition.
 - **Dual-Path True Frame Interpolation**: Route A uses driver-native NVOFA hardware optical flow with PTX motion compensation; Route B uses TensorRT 10.13.3.9 + RIFE v4.25 deep-learning inference. Both live inside the isolated `rtx_ngx_bridge.dll` plugin and share one `D3D12Interop` CUDA context, with hard scene-cut duplicate bypass.
 - **Default AV1 10-bit Hardware Encoding**: Modern AV1 10-bit HDR10 encoding by default on NVIDIA Ada Lovelace / Blackwell (>= sm_89), with automatic graceful fallback to HEVC Main10 on earlier RTX architectures.
-- **Three-End SSOT Architecture**: One `kParamSchema` contract of 20 professional parameters (`include/rtx/param_schema.h`) and one bilingual dictionary (`include/rtx/i18n.h`) drive the Win32 native UI, WebUI, and CLI — zero parameter drift between frontends.
+- **Shared parameter schema**: One kParamDescriptors drives Win32, WebUI, and CLI with shared fields, defaults, ranges, and command flags.
 - **Win32 "3+1" Four-State Pro Workstation**: NVIDIA Signature Green (`#76B900`) native UI with `[1] Encoder` transcode matrix, `[2] Player` review playback, `[3] NLE` four-track timeline on the **706,305,600,000 Hz Flicks** NTSC-exact lossless timebase, and the `+1` fourth form (double-click video association for borderless fullscreen dynamic-VSR quick playback).
-- **In-Place Dynamic Localization (`Ctrl+L`)**: Instant table-driven hot reload between English and Chinese across all frontends without restarting.
+- **18-language switching**: Win32 cycles through the 18-language locale catalogue with Ctrl+L.
 - **Self-Contained Single Executable & DebugView Logging**: Surgery-trimmed static FFmpeg (`libavformat`/`libavcodec` bitstream filters) linked statically; live diagnostics stream via `OutputDebugStringW` (`[CineRTX]`) with zero disk log files.
 
 ---
@@ -33,13 +35,13 @@ Run `CineRTX.exe` without arguments to launch the native four-state workstation:
 - `[1] Encoder`: 20-parameter SSOT transcode matrix with drag & drop.
 - `[2] Player`: review playback; `[3] NLE`: four-track editing on the Flicks timeline.
 - `+1` fourth form: associate video files with `CineRTX.exe` and double-click to open borderless fullscreen dynamic VSR quick playback.
-- **Hot Language Switch**: Press `Ctrl+L` to toggle between English and Chinese in place.
+- **Hot Language Switch**: Press `Ctrl+L` to cycle through the 18 languages in place.
 
 ### 2. WebUI v3 Browser Workstation (Encoder / Player / NLE)
 ```powershell
-python webui/server.py --port 8787
+CineRTX.exe --webui --webui-port 8787 --webui-state webui/state.json
 ```
-The zero-dependency JSON bridge talks to `CineRTX.exe` via `--schema-json` and `--session-stdio` — identical parameters, identical states.
+The zero-dependency JSON bridge is embedded in `CineRTX.exe --webui` and serves the same schema and state contract.
 
 ### 3. Command Line Interface (Unified Single-EXE CLI)
 Use `CineRTX.exe` with `--headless` or transcode arguments (loads zero GUI DLLs in headless mode):
@@ -75,7 +77,7 @@ Launch Sysinternals DebugView, enable "Capture Win32 + Global Win32", and filter
 
 ### Requirements
 - **OS**: Windows 10/11 64-bit
-- **Compiler**: Visual Studio 2026 / 2022 (MSVC 19.51+ with C++26 `/std:c++latest`, `/W4 /WX`, and `/arch:AVX2`), or the bundled Zig 0.13 fallback toolchain
+- **Compiler**: Visual Studio 2026 / 2022 (MSVC 19.51+; current Windows preset uses /std:c++latest, /W4 /WX, and /arch:AVX2 while CMake requests the C++23 language feature level), or the bundled Zig 0.13 toolchain
 - **Build System**: CMake 3.25+ and Ninja
 - **Hardware**: NVIDIA GeForce RTX 30 / 40 / 50 Series or RTX Professional GPU
 - **Driver**: NVIDIA Game Ready / Studio Driver 550.00+ (621.24+ WHQL recommended for RTX 50 Series)

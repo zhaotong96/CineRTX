@@ -32,7 +32,6 @@
 #include "dyn_library.h"
 #include "nv_cuda_context.h"
 #include "nv_func_tables.h"
-#include "nv_trace.h"
 
 #include "ffnvcodec/dynlink_cuda.h"
 #include "ffnvcodec/nvEncodeAPI.h"
@@ -558,8 +557,6 @@ struct RtxEncoder {
             picture.codecPicParams.av1PicParams.pMaxCll = &cll;
         }
         status = api.nvEncEncodePicture(session, &picture);
-        RTX_TRACE("encoder: nvEncEncodePicture -> %d (pts %lld)", static_cast<int>(status),
-                  static_cast<long long>(frame.pts));
         if (status == NV_ENC_ERR_NEED_MORE_INPUT) {
             api.nvEncUnmapInputResource(session, map.mappedResource);
             if (!bitstream_pool.empty()) {
@@ -693,9 +690,7 @@ rtx_shim_encoder_create(const RtxEncoderConfig* config, RtxEncoder** encoder) {
         delete self;
         return RTX_ERR_DLL_MISSING;
     }
-    RTX_TRACE("encoder: CUDA context ready (%s)", rtx_shim::cuda::cudaCtxDeviceName(self->cuda).c_str());
-    if (!rtx_shim::openNvidiaLibrary(self->library, "nvEncodeAPI64.dll",
-                                     "libnvidia-encode.so.1", true, &error)) {
+    if (!rtx_shim::openNvidiaLibrary(self->library, "nvEncodeAPI64.dll", true, &error)) {
         self->last_error = error;
         delete self;
         return RTX_ERR_DLL_MISSING;
@@ -710,8 +705,6 @@ rtx_shim_encoder_create(const RtxEncoderConfig* config, RtxEncoder** encoder) {
             const uint32_t maj = max_ver >> 4;
             const uint32_t min = max_ver & 0xFu;
             self->sdk_13_1_active = (maj > 13u) || (maj == 13u && min >= 1u);
-            RTX_TRACE("encoder: NvEncodeAPIGetMaxSupportedVersion -> %u.%u (sdk_13_1=%d)",
-                      maj, min, self->sdk_13_1_active ? 1 : 0);
         }
     }
     const auto create_instance = reinterpret_cast<NVENCSTATUS(NVENCAPI*)(NV_ENCODE_API_FUNCTION_LIST*)>(
@@ -722,7 +715,6 @@ rtx_shim_encoder_create(const RtxEncoderConfig* config, RtxEncoder** encoder) {
         return RTX_ERR_DLL_MISSING;
     }
     self->api.version = NV_ENCODE_API_FUNCTION_LIST_VER;
-    RTX_TRACE("encoder: NvEncodeAPICreateInstance");
     NVENCSTATUS status = create_instance(&self->api);
     if (status != NV_ENC_SUCCESS) {
         self->last_error = self->nvError("NvEncodeAPICreateInstance", status);
@@ -749,19 +741,13 @@ rtx_shim_encoder_create(const RtxEncoderConfig* config, RtxEncoder** encoder) {
     session.deviceType = NV_ENC_DEVICE_TYPE_CUDA;
     session.device = rtx_shim::cuda::cudaCtxHandle(self->cuda);
     session.apiVersion = NVENCAPI_VERSION;
-    RTX_TRACE("encoder: nvEncOpenEncodeSessionEx codec=%d %dx%d %s", config->codec,
-              config->width, config->height,
-              config->input_format == RTX_PIXEL_P010 ? "P010" : "NV12");
     status = self->api.nvEncOpenEncodeSessionEx(&session, &self->session);
     if (status != NV_ENC_SUCCESS) {
         self->last_error = self->nvError("NvEncOpenEncodeSessionEx", status);
-        RTX_TRACE("encoder: nvEncOpenEncodeSessionEx -> %d: %s", static_cast<int>(status),
-                  self->last_error.c_str());
         const RtxResult mapped = mapNvencStatus(status);
         delete self;
         return mapped == RTX_OK ? RTX_ERR_INTERNAL : mapped;
     }
-    RTX_TRACE("encoder: nvEncOpenEncodeSessionEx -> ok");
 
 #if defined(_WIN32)
     if (self->api.nvEncRegisterAsyncEvent == nullptr ||
@@ -777,7 +763,6 @@ rtx_shim_encoder_create(const RtxEncoderConfig* config, RtxEncoder** encoder) {
 
     NV_ENC_CONFIG encode_config{};
     encode_config.version = NV_ENC_CONFIG_VER;
-    RTX_TRACE("encoder: building the NV_ENC_CONFIG");
     if (!self->buildConfig(&encode_config)) {
 // WDDM asynchronous mode: completion is delivered through a kernel event
 // instead of an internal driver wait, so nvEncEncodePicture returns as soon
@@ -787,8 +772,6 @@ rtx_shim_encoder_create(const RtxEncoderConfig* config, RtxEncoder** encoder) {
         delete self;
         return RTX_ERR_UNSUPPORTED;
     }
-    RTX_TRACE("encoder: NV_ENC_CONFIG ready (gop=%u, rc=%d)", encode_config.gopLength,
-              static_cast<int>(encode_config.rcParams.rateControlMode));
     NV_ENC_INITIALIZE_PARAMS initialize{};
     initialize.version = NV_ENC_INITIALIZE_PARAMS_VER;
     initialize.encodeGUID = config->codec == 1 ? NV_ENC_CODEC_AV1_GUID
@@ -826,15 +809,12 @@ rtx_shim_encoder_create(const RtxEncoderConfig* config, RtxEncoder** encoder) {
                                std::to_string(config->width) + "x" +
                                std::to_string(config->height) + " vs device max " +
                                std::to_string(max_w) + "x" + std::to_string(max_h);
-            RTX_TRACE("encoder: %s", self->last_error.c_str());
             delete self;
             return RTX_ERR_UNSUPPORTED;
         }
     }
 
     status = self->api.nvEncInitializeEncoder(self->session, &initialize);
-    RTX_TRACE("encoder: nvEncInitializeEncoder (%ux%u) -> %d",
-              initialize.encodeWidth, initialize.encodeHeight, static_cast<int>(status));
     if (status != NV_ENC_SUCCESS) {
         std::string detail = self->nvError("NvEncInitializeEncoder", status) +
                              " [encode=" + std::to_string(initialize.encodeWidth) + "x" +
@@ -848,7 +828,6 @@ rtx_shim_encoder_create(const RtxEncoderConfig* config, RtxEncoder** encoder) {
             }
         }
         self->last_error = std::move(detail);
-        RTX_TRACE("encoder: init failed: %s", self->last_error.c_str());
         const RtxResult mapped = mapNvencStatus(status);
         delete self;
         return mapped == RTX_OK ? RTX_ERR_UNSUPPORTED : mapped;
@@ -895,10 +874,8 @@ rtx_shim_encoder_create(const RtxEncoderConfig* config, RtxEncoder** encoder) {
         self->bitstream_pool.emplace_back(buf.bitstreamBuffer, nullptr, false, 0);
 #endif
     }
-    RTX_TRACE("encoder: allocated %zu-slot bitstream ring pool (1:1 async events)", pool_cap);
 
     (void)self->fetchSequenceHeader();
-    RTX_TRACE("encoder: session ready (sequence header %zu bytes)", self->sequence_header.size());
     *encoder = self;
     return RTX_OK;
 }
@@ -1035,9 +1012,7 @@ rtx_shim_encoder_flush(RtxEncoder* encoder, RtxPacketDesc* packet) {
         (void)eos_event;
         (void)eos_registered;
 #endif
-        RTX_TRACE("encoder: nvEncEncodePicture(EOS) submitting on slot %zu", eos_slot);
         const NVENCSTATUS status = encoder->api.nvEncEncodePicture(encoder->session, &picture);
-        RTX_TRACE("encoder: nvEncEncodePicture(EOS) -> %d", static_cast<int>(status));
         if (status != NV_ENC_SUCCESS) {
             return encoder->fail(RTX_ERR_INTERNAL,
                                  encoder->nvError("NvEncEncodePicture(EOS)", status));

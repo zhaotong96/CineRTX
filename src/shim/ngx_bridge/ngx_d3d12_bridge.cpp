@@ -65,9 +65,6 @@ constexpr double kDarkY = 0.18;
 constexpr double kHighP = 0.05;
 constexpr double kHighPSpan = 0.15;
 
-// Opt-in bring-up trace (RTX_BRIDGE_TRACE=1); mirrors d3d12_interop.cpp.
-void trace(const char* step) { (void)step; }
-
 template <typename T>
 T* as(void* pointer) {
     return static_cast<T*>(pointer);
@@ -608,7 +605,6 @@ bool NgxD3D12Bridge::apply_pending_stats(std::string* error) {
 }
 bool NgxD3D12Bridge::flush(std::string* error) {
     std::lock_guard<std::mutex> lock(mutex_);
-    trace("flush: begin");
     if (pending_signal_ == 0 || interop_ == nullptr) {
         return true;
     }
@@ -616,7 +612,6 @@ bool NgxD3D12Bridge::flush(std::string* error) {
         return false;
     }
     pending_signal_ = 0;
-    trace("flush: done");
     return true;
 }
 void NgxD3D12Bridge::set_frame_stats(const RtxNgxFrameStats& stats) {
@@ -720,38 +715,27 @@ void NgxD3D12Bridge::release_features() {
 // Descriptor 1: UAV for output texture (RGBA16F)
     release_sdr_blit();
     if (vsr_handle_ != nullptr) {
-        trace("release: VSR feature");
         (void)NVSDK_NGX_D3D12_ReleaseFeature(as<NVSDK_NGX_Handle>(vsr_handle_));
         vsr_handle_ = nullptr;
-        trace("release: VSR feature done");
     }
     if (truehdr_handle_ != nullptr) {
-        trace("release: TrueHDR feature");
         (void)NVSDK_NGX_D3D12_ReleaseFeature(as<NVSDK_NGX_Handle>(truehdr_handle_));
         truehdr_handle_ = nullptr;
-        trace("release: TrueHDR feature done");
     }
     if (ngx_params_ != nullptr) {
-        trace("release: DestroyParameters");
         (void)NVSDK_NGX_D3D12_DestroyParameters(as<NVSDK_NGX_Parameter>(ngx_params_));
         ngx_params_ = nullptr;
-        trace("release: DestroyParameters done");
     }
-    if (ngx_initialized_) {
-        trace("release: Shutdown1 not called (driver 617.14 telemetry deadlock)");
-        ngx_initialized_ = false;
-    }
+    ngx_initialized_ = false;
 }
 void NgxD3D12Bridge::release() {
     std::lock_guard<std::mutex> lock(mutex_);
-    trace("destroy: begin");
     if (interop_ != nullptr && pending_signal_ != 0) {
         std::string ignored;
         (void)interop_->wait_for_fence_value(pending_signal_, kFenceTimeout, &ignored);
         pending_signal_ = 0;
     }
     release_features();
-    trace("destroy: features released");
     if (command_list_ != nullptr) {
         ID3D12GraphicsCommandList* list = as<ID3D12GraphicsCommandList>(command_list_);
         (void)list->Close();
@@ -775,7 +759,6 @@ void NgxD3D12Bridge::release() {
 // for the whole job, so this does not accumulate per frame.
     interop_ = nullptr;
     initialized_ = false;
-    trace("destroy: done");
 }
 }  // namespace rtx_ngx
 // Never submit a half-recorded command list during teardown; just close it

@@ -53,6 +53,30 @@ typedef enum RtxResult {
     RTX_ERR_INTERNAL = 13
 } RtxResult;
 
+/* Single source of truth for result names; used by the core, the shim ABI and the CLI probe.
+ * C++-only: the surrounding ABI header stays consumable from plain C translation units. */
+#ifdef __cplusplus
+constexpr const char* rtxResultName(RtxResult result) noexcept {
+    switch (result) {
+        case RTX_OK: return "RTX_OK";
+        case RTX_ERR_INVALID_ARGUMENT: return "RTX_ERR_INVALID_ARGUMENT";
+        case RTX_ERR_NOT_FOUND: return "RTX_ERR_NOT_FOUND";
+        case RTX_ERR_IO: return "RTX_ERR_IO";
+        case RTX_ERR_UNSUPPORTED: return "RTX_ERR_UNSUPPORTED";
+        case RTX_ERR_DLL_MISSING: return "RTX_ERR_DLL_MISSING";
+        case RTX_ERR_ARCH_UNSUPPORTED: return "RTX_ERR_ARCH_UNSUPPORTED";
+        case RTX_ERR_DRIVER_TOO_OLD: return "RTX_ERR_DRIVER_TOO_OLD";
+        case RTX_ERR_DEVICE_LOST: return "RTX_ERR_DEVICE_LOST";
+        case RTX_ERR_OUT_OF_MEMORY: return "RTX_ERR_OUT_OF_MEMORY";
+        case RTX_ERR_NGX: return "RTX_ERR_NGX";
+        case RTX_ERR_RESERVED_11: return "RTX_ERR_RESERVED_11";
+        case RTX_ERR_NOT_IMPLEMENTED: return "RTX_ERR_NOT_IMPLEMENTED";
+        case RTX_ERR_INTERNAL: return "RTX_ERR_INTERNAL";
+        default: return "RTX_ERR_UNKNOWN";
+    }
+}
+#endif  /* __cplusplus */
+
 typedef enum RtxPixelFormat {
     RTX_PIXEL_UNKNOWN = 0,
     RTX_PIXEL_NV12 = 1,

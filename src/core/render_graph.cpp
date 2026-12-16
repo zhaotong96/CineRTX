@@ -93,44 +93,4 @@ Result<std::vector<RenderGraphSegment>> compileRenderGraph(const NleProject& pro
     return segments;
 }
 
-Result<std::vector<AudioGraphSegment>> compileAudioRenderGraph(const NleProject& project) {
-    std::vector<const TimelineClip*> audio_clips;
-    audio_clips.reserve(project.clips.size());
-    for (const auto& c : project.clips) {
-        const auto& [cid, aid, nm, lane, st, inf, outf, gain] = c;
-        (void)cid;(void)aid;(void)nm;(void)st;(void)inf;(void)outf;(void)gain;
-        if (lane == 2 && nleTrackKind(lane) == NleTrackKind::Audio && nleClipDuration(c) > 0) {
-            audio_clips.push_back(&c);
-        }
-    }
-    std::ranges::sort(audio_clips, [](const TimelineClip* a, const TimelineClip* b) noexcept {
-        const auto& [aid, aa, an, al, ast, ai, ao, ag] = *a;
-        const auto& [bid, ba, bn, bl, bst, bi, bo, bg] = *b;
-        (void)aa;(void)an;(void)al;(void)ai;(void)ao;(void)ag;
-        (void)ba;(void)bn;(void)bl;(void)bi;(void)bo;(void)bg;
-        return std::pair{ast, aid} < std::pair{bst, bid};
-    });
-
-    std::vector<AudioGraphSegment> segments;
-    segments.reserve(audio_clips.size());
-    for (const TimelineClip* c : audio_clips) {
-        const auto& [cid, aid, nm, lane, st, inf, outf, gain] = *c;
-        (void)cid;(void)nm;(void)lane;
-        const auto* asset = project.asset(aid);
-        if (!asset) {
-            return err(ErrorCode::NotFound,
-                       "audio timeline references missing asset id: " + std::to_string(aid));
-        }
-        const auto& [a_id, a_uuid, a_name, a_path, a_dur, a_w, a_h, a_off] = *asset;
-        (void)a_id;(void)a_uuid;(void)a_dur;(void)a_w;(void)a_h;
-        if (a_off) {
-            return err(ErrorCode::NotFound,
-                       "timeline references offline asset: " + (a_name.empty() ? a_path : a_name));
-        }
-        const int64_t dur = nleClipDuration(*c);
-        segments.emplace_back(a_path, inf, outf, st, st + dur, gain);
-    }
-    return segments;
-}
-
 }  // namespace rtx

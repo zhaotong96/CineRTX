@@ -1,0 +1,1644 @@
+{
+  "schema_version": 1,
+  "locale": "pt-BR",
+  "messages": {
+    "AppTitle": {
+      "text": "CineRTX Motor de Remasterização GPU Profissional e NLE",
+      "context": "Shared UI or CLI message AppTitle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusFrucEngine": {
+      "text": "Interpolação de quadros",
+      "context": "Status or diagnostic text identified by StatusFrucEngine; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamInput": {
+      "text": "Arquivo de entrada",
+      "context": "Label for the ParamInput field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamOutput": {
+      "text": "Arquivo de saída",
+      "context": "Label for the ParamOutput field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamCodec": {
+      "text": "Codec de vídeo",
+      "context": "Label for the ParamCodec field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamResolution": {
+      "text": "Resolução",
+      "context": "Label for the ParamResolution field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamPreset": {
+      "text": "Predefinição NVENC",
+      "context": "Label for the ParamPreset field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamRateControl": {
+      "text": "Controle de taxa",
+      "context": "Label for the ParamRateControl field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamBitrate": {
+      "text": "Bitrate (kbps)",
+      "context": "Label for the ParamBitrate field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamCq": {
+      "text": "QP constante",
+      "context": "Label for the ParamCq field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamVsr": {
+      "text": "Super-resolução RTX VSR",
+      "context": "Label for the ParamVsr field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamVsrQuality": {
+      "text": "Qualidade VSR",
+      "context": "Label for the ParamVsrQuality field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamTrueHdr": {
+      "text": "RTX TrueHDR (SDR->HDR10)",
+      "context": "Label for the ParamTrueHdr field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamPeakNits": {
+      "text": "Luminância de pico (nits)",
+      "context": "Label for the ParamPeakNits field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamAspect": {
+      "text": "Aspecto e orientação",
+      "context": "Label for the ParamAspect field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamAudioCopy": {
+      "text": "Cópia do fluxo de áudio (passthrough)",
+      "context": "Label for the ParamAudioCopy field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnBrowse": {
+      "text": "Procurar...",
+      "context": "Action label for BtnBrowse in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ButtonStart": {
+      "text": "Iniciar transcodificação por hardware",
+      "context": "Action label for ButtonStart in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ButtonStop": {
+      "text": "Parar transcodificação",
+      "context": "Action label for ButtonStop in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ButtonDropFirst": {
+      "text": "Arraste um arquivo para começar",
+      "context": "Action label for ButtonDropFirst in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "TelemetryTitle": {
+      "text": "Telemetria da tarefa",
+      "context": "Shared UI or CLI message TelemetryTitle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ProgressLabel": {
+      "text": "Progresso",
+      "context": "Shared UI or CLI message ProgressLabel; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ProgressIdle": {
+      "text": "-",
+      "context": "Shared UI or CLI message ProgressIdle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatThroughput": {
+      "text": "Vazão",
+      "context": "Shared UI or CLI message StatThroughput; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatFrames": {
+      "text": "Quadros",
+      "context": "Shared UI or CLI message StatFrames; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatElapsed": {
+      "text": "Decorrido",
+      "context": "Shared UI or CLI message StatElapsed; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatZeroCopy": {
+      "text": "Zero-copy",
+      "context": "Shared UI or CLI message StatZeroCopy; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueZeroCopyClean": {
+      "text": "D2H 0 B - H2D 0 B",
+      "context": "Shared UI or CLI message ValueZeroCopyClean; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueHostCopies": {
+      "text": "Cópias para o host detectadas",
+      "context": "Shared UI or CLI message ValueHostCopies; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueRunning": {
+      "text": "em execução",
+      "context": "Shared UI or CLI message ValueRunning; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueDash": {
+      "text": "-",
+      "context": "Shared UI or CLI message ValueDash; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusGpuProbing": {
+      "text": "Sondando GPU / NVENC após soltar um arquivo",
+      "context": "Status or diagnostic text identified by StatusGpuProbing; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusReady": {
+      "text": "Pronto. Clique em Iniciar transcodificação por hardware para iniciar o trabalho.",
+      "context": "Status or diagnostic text identified by StatusReady; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusWorking": {
+      "text": "Inicializando NVDEC / NVENC e iniciando a tarefa assíncrona...",
+      "context": "Status or diagnostic text identified by StatusWorking; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusStopping": {
+      "text": "Parando a transcodificação, aguardando o quadro atual...",
+      "context": "Status or diagnostic text identified by StatusStopping; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusCancelled": {
+      "text": "Tarefa cancelada",
+      "context": "Status or diagnostic text identified by StatusCancelled; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusFailed": {
+      "text": "Falha na transcodificação",
+      "context": "Status or diagnostic text identified by StatusFailed; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusDonePrefix": {
+      "text": "Concluído",
+      "context": "Status or diagnostic text identified by StatusDonePrefix; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusSamePath": {
+      "text": "Os caminhos de entrada e saída são idênticos; escolha outro arquivo.",
+      "context": "Status or diagnostic text identified by StatusSamePath; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusDropFileOnly": {
+      "text": "Arraste um arquivo de vídeo, não uma pasta.",
+      "context": "Status or diagnostic text identified by StatusDropFileOnly; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusBusy": {
+      "text": "O trabalho atual não terminou; aguarde antes de alterar a entrada.",
+      "context": "Status or diagnostic text identified by StatusBusy; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "LangToggleHint": {
+      "text": "Ctrl+L alterna o idioma",
+      "context": "Shared UI or CLI message LangToggleHint; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ViewportTitle": {
+      "text": "Visualização ao vivo",
+      "context": "Shared UI or CLI message ViewportTitle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorInvalidArgument": {
+      "text": "Argumento inválido",
+      "context": "Short user-facing error label for ErrorInvalidArgument.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorIo": {
+      "text": "Erro de E/S",
+      "context": "Short user-facing error label for ErrorIo.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorOutOfMemory": {
+      "text": "Memória esgotada",
+      "context": "Short user-facing error label for ErrorOutOfMemory.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorDeviceLost": {
+      "text": "Dispositivo perdido",
+      "context": "Short user-facing error label for ErrorDeviceLost.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusProbeOk": {
+      "text": "Sonda de hardware OK",
+      "context": "Status or diagnostic text identified by StatusProbeOk; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiSubtitle": {
+      "text": "WebUI - baseada em estado JSON - totalmente desacoplada do backend",
+      "context": "WebUI label for WuiSubtitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamsTitle": {
+      "text": "Parâmetros de transcodificação",
+      "context": "WebUI label for WuiParamsTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamFps": {
+      "text": "Taxa de quadros alvo (interpolação FRUC)",
+      "context": "WebUI label for WuiParamFps; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamRifeEngine": {
+      "text": "Caminho do engine RIFE TensorRT",
+      "context": "WebUI label for WuiParamRifeEngine; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamHdr10plus": {
+      "text": "Metadados dinâmicos HDR10+ (ST 2094-40)",
+      "context": "WebUI label for WuiParamHdr10plus; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiAutoOutput": {
+      "text": "Preencher automaticamente o nome do arquivo de saída",
+      "context": "WebUI label for WuiAutoOutput; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamLut": {
+      "text": "LUT 3D (.cube, aplicada no kernel de pack)",
+      "context": "WebUI label for WuiParamLut; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamGpu": {
+      "text": "Índice do dispositivo GPU",
+      "context": "WebUI label for WuiParamGpu; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamFrames": {
+      "text": "Limite de quadros (0 = fluxo inteiro)",
+      "context": "WebUI label for WuiParamFrames; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiEngine": {
+      "text": "Motor",
+      "context": "WebUI label for WuiEngine; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiProbeTitle": {
+      "text": "Sonda de hardware (--probe --json)",
+      "context": "WebUI label for WuiProbeTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiProbeRun": {
+      "text": "Executar sonda",
+      "context": "WebUI label for WuiProbeRun; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiReportTitle": {
+      "text": "Relatório do trabalho",
+      "context": "WebUI label for WuiReportTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiLogTitle": {
+      "text": "Log do motor",
+      "context": "WebUI label for WuiLogTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFsGo": {
+      "text": "Ir",
+      "context": "WebUI label for WuiFsGo; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFsUp": {
+      "text": "Acima",
+      "context": "WebUI label for WuiFsUp; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFsSelect": {
+      "text": "Selecionar atual",
+      "context": "WebUI label for WuiFsSelect; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFoot": {
+      "text": "Documento de estado: state.json - frontend/backend comunicam-se exclusivamente em JSON (HTTP + SSE)",
+      "context": "WebUI label for WuiFoot; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiProbeUnavailable": {
+      "text": "Sonda indisponível",
+      "context": "WebUI label for WuiProbeUnavailable; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiReqFailed": {
+      "text": "Solicitação falhou",
+      "context": "WebUI label for WuiReqFailed; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptCodecAv1": {
+      "text": "AV1 10 bits (Padrão)",
+      "context": "Choice label for OptCodecAv1 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptCodecHevc": {
+      "text": "HEVC Main10 (H.265)",
+      "context": "Choice label for OptCodecHevc in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP1": {
+      "text": "P1 (O mais rápido)",
+      "context": "Choice label for OptPresetP1 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP2": {
+      "text": "P2 (Mais rápido)",
+      "context": "Choice label for OptPresetP2 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP3": {
+      "text": "P3 (Rápido)",
+      "context": "Choice label for OptPresetP3 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP4": {
+      "text": "P4 (Médio)",
+      "context": "Choice label for OptPresetP4 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP5": {
+      "text": "P5 (Equilibrado / Padrão)",
+      "context": "Choice label for OptPresetP5 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP6": {
+      "text": "P6 (Melhor qualidade)",
+      "context": "Choice label for OptPresetP6 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP7": {
+      "text": "P7 (Maior qualidade)",
+      "context": "Choice label for OptPresetP7 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcCbr": {
+      "text": "CBR (Bitrate constante)",
+      "context": "Choice label for OptRcCbr in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcVbr": {
+      "text": "VBR (Bitrate variável)",
+      "context": "Choice label for OptRcVbr in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcQp": {
+      "text": "QP constante",
+      "context": "Choice label for OptRcQp in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRes4k": {
+      "text": "4K UHD (3840x2160 / 2160x3840 automático)",
+      "context": "Choice label for OptRes4k in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRes2k": {
+      "text": "2K QHD (2560x1440)",
+      "context": "Choice label for OptRes2k in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptResFhd": {
+      "text": "FHD (1920x1080)",
+      "context": "Choice label for OptResFhd in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptResNative": {
+      "text": "Nativa (Resolução de origem)",
+      "context": "Choice label for OptResNative in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptGeomAuto": {
+      "text": "Automático direto (9:16 retrato / 16:9 paisagem)",
+      "context": "Choice label for OptGeomAuto in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptGeomPillar": {
+      "text": "Pillarbox (preenchimento central 3840x2160)",
+      "context": "Choice label for OptGeomPillar in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ1": {
+      "text": "Nível 1 (Básico)",
+      "context": "Choice label for OptVsrQ1 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ2": {
+      "text": "Nível 2 (Padrão)",
+      "context": "Choice label for OptVsrQ2 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ3": {
+      "text": "Nível 3 (Alto)",
+      "context": "Choice label for OptVsrQ3 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ4": {
+      "text": "Nível 4 (Qualidade ultra - Padrão)",
+      "context": "Choice label for OptVsrQ4 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFpsOriginal": {
+      "text": "FPS original (sem FRUC)",
+      "context": "Choice label for OptFpsOriginal in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps60Nvofa": {
+      "text": "60 FPS (Fluxo óptico NVOFA - Padrão)",
+      "context": "Choice label for OptFps60Nvofa in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps120Nvofa": {
+      "text": "120 FPS (Fluxo óptico NVOFA)",
+      "context": "Choice label for OptFps120Nvofa in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps60Rife": {
+      "text": "60 FPS (Aprendizado profundo RIFE - TensorRT)",
+      "context": "Choice label for OptFps60Rife in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps120Rife": {
+      "text": "120 FPS (Aprendizado profundo RIFE - TensorRT)",
+      "context": "Choice label for OptFps120Rife in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcCq": {
+      "text": "CQ (Qualidade constante + Spatial AQ - Padrão)",
+      "context": "Choice label for OptRcCq in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcCrf": {
+      "text": "CRF (Master de software por CPU pura)",
+      "context": "Choice label for OptRcCrf in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptCodecAv1Cpu": {
+      "text": "AV1 10-bit CPU (SVT-AV1)",
+      "context": "Choice label for OptCodecAv1Cpu in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamPipelineOrder": {
+      "text": "Topologia do pipeline",
+      "context": "Label for the ParamPipelineOrder field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPipeVsrFirst": {
+      "text": "VSR -> FG (Primeiro upscale - Padrão)",
+      "context": "Choice label for OptPipeVsrFirst in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPipeFgFirst": {
+      "text": "FG -> VSR (Primeiro interpolação)",
+      "context": "Choice label for OptPipeFgFirst in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueAdd": {
+      "text": "+ Adicionar trabalho",
+      "context": "Action label for BtnQueueAdd in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueRemove": {
+      "text": "- Remover",
+      "context": "Action label for BtnQueueRemove in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueUp": {
+      "text": "Mover para cima",
+      "context": "Action label for BtnQueueUp in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueDown": {
+      "text": "Mover para baixo",
+      "context": "Action label for BtnQueueDown in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueSkip": {
+      "text": "Ignorar atual",
+      "context": "Action label for BtnQueueSkip in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiWorkspaceEncoder": {
+      "text": "1 · Codificador",
+      "context": "Win32 workstation label or status message (GuiWorkspaceEncoder); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiWorkspacePlayer": {
+      "text": "2 · Reproductor",
+      "context": "Win32 workstation label or status message (GuiWorkspacePlayer); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiWorkspaceNle": {
+      "text": "3 · NLE",
+      "context": "Win32 workstation label or status message (GuiWorkspaceNle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetsTitle": {
+      "text": "Predefinições de ouro",
+      "context": "Win32 workstation label or status message (GuiPresetsTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetMaster": {
+      "text": "Predefinição master",
+      "context": "Win32 workstation label or status message (GuiPresetMaster); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetRife": {
+      "text": "RIFE 60fps",
+      "context": "Win32 workstation label or status message (GuiPresetRife); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetEsports": {
+      "text": "Esports 120",
+      "context": "Win32 workstation label or status message (GuiPresetEsports); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetCompat": {
+      "text": "Compatibilidade HEVC",
+      "context": "Win32 workstation label or status message (GuiPresetCompat); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetNative": {
+      "text": "Passagem nativa",
+      "context": "Win32 workstation label or status message (GuiPresetNative); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueTitle": {
+      "text": "Fila de lotes",
+      "context": "Win32 workstation label or status message (GuiQueueTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueAdd": {
+      "text": "+ Adicionar arquivo",
+      "context": "Win32 workstation label or status message (GuiQueueAdd); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueRemove": {
+      "text": "- Remover",
+      "context": "Win32 workstation label or status message (GuiQueueRemove); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueClear": {
+      "text": "Limpar fila",
+      "context": "Win32 workstation label or status message (GuiQueueClear); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiBinTitle": {
+      "text": "Caixa de mídia",
+      "context": "Win32 workstation label or status message (GuiBinTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiMarkIn": {
+      "text": "Marcar entrada (I)",
+      "context": "Win32 workstation label or status message (GuiMarkIn); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiMarkOut": {
+      "text": "Marcar saída (O)",
+      "context": "Win32 workstation label or status message (GuiMarkOut); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiRazor": {
+      "text": "Lâmina (C)",
+      "context": "Win32 workstation label or status message (GuiRazor); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiStepBack": {
+      "text": "<< -1f",
+      "context": "Win32 workstation label or status message (GuiStepBack); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiStepForward": {
+      "text": "+1f >>",
+      "context": "Win32 workstation label or status message (GuiStepForward); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "PlayerOpenInEncoder": {
+      "text": "Abrir no codificador",
+      "context": "Win32 player button (PlayerOpenInEncoder): moves the current media into the encoder workspace; it does not start a job.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerVsrScale": {
+      "text": "Escala de superresolução",
+      "context": "Player gear label for the super-resolution scale factor (PlayerVsrScale).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerInterp": {
+      "text": "Interpolação de quadros",
+      "context": "Player gear label for the frame interpolation method (PlayerInterp).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerInterpFactor": {
+      "text": "Multiplicador de interpolação",
+      "context": "Player gear label for the frame interpolation multiplier (PlayerInterpFactor).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptOff": {
+      "text": "Desligado",
+      "context": "Player gear option: the enhancement is disabled (PlayerOptOff).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptOn": {
+      "text": "Ligado",
+      "context": "Player gear option: the enhancement is enabled (PlayerOptOn).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptNvofa": {
+      "text": "Fluxo óptico (NVOFA)",
+      "context": "Player interpolation option using the NVIDIA hardware optical flow engine (PlayerOptNvofa).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptRife": {
+      "text": "RIFE",
+      "context": "Player interpolation option using the RIFE TensorRT model (PlayerOptRife).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeLabel": {
+      "text": "Tema",
+      "context": "WebUI label for the colour theme selector (WuiThemeLabel).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeCinema": {
+      "text": "Cinema",
+      "context": "WebUI theme option: warm near-black surfaces with an amber accent (WuiThemeCinema).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeGraphite": {
+      "text": "Grafite",
+      "context": "WebUI theme option: neutral dark grey surfaces with a blue accent (WuiThemeGraphite).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeDaylight": {
+      "text": "Luz do dia",
+      "context": "WebUI theme option: light neutral surfaces with an indigo accent (WuiThemeDaylight).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeMidnight": {
+      "text": "Meia-noite",
+      "context": "WebUI theme option: deep navy surfaces with a cyan accent (WuiThemeMidnight).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "GuiSendEncoder": {
+      "text": "🚀 Exportar para o codificador",
+      "context": "Win32 workstation label or status message (GuiSendEncoder); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiProbe": {
+      "text": "Sondar GPU",
+      "context": "Win32 workstation label or status message (GuiProbe); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiLanguageToggle": {
+      "text": "English",
+      "context": "Win32 workstation label or status message (GuiLanguageToggle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPlay": {
+      "text": "▶ Reproduzir",
+      "context": "Win32 workstation label or status message (GuiPlay); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPause": {
+      "text": "⏸ Pausar",
+      "context": "Win32 workstation label or status message (GuiPause); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFullscreenHint": {
+      "text": "Tela cheia: F11 / duplo clique / Esc para sair",
+      "context": "Win32 workstation label or status message (GuiFullscreenHint); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiTimelineTitle": {
+      "text": "Linha do tempo (V2/V1/A1/S1 · Flicks 706,305,600,000 Hz)",
+      "context": "Win32 workstation label or status message (GuiTimelineTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiSubtitle": {
+      "text": "Estação de trabalho nativa NVIDIA RTX Studio · C++23 SSOT",
+      "context": "Win32 workstation label or status message (GuiSubtitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiNleTimecode": {
+      "text": "SMPTE {timecode} | {flicks} Flicks (706,305,600,000 Hz)",
+      "context": "Win32 workstation label or status message (GuiNleTimecode); account for available control width.",
+      "placeholders": [
+        "flicks",
+        "timecode"
+      ],
+      "status": "final"
+    },
+    "GuiNleExportFailed": {
+      "text": "Falha na exportação NLE: {detail}",
+      "context": "Win32 workstation label or status message (GuiNleExportFailed); account for available control width.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "GuiNleExportCancelled": {
+      "text": "Exportação NLE cancelada",
+      "context": "Win32 workstation label or status message (GuiNleExportCancelled); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiNleExportComplete": {
+      "text": "Exportação NLE concluída ({video_tracks}V / {audio_tracks}A, {frames} quadros)",
+      "context": "Win32 workstation label or status message (GuiNleExportComplete); account for available control width.",
+      "placeholders": [
+        "audio_tracks",
+        "frames",
+        "video_tracks"
+      ],
+      "status": "final"
+    },
+    "GuiProbeDialogTitle": {
+      "text": "Sonda shim da NVIDIA",
+      "context": "Win32 workstation label or status message (GuiProbeDialogTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiVsrActive": {
+      "text": "RTX VSR {scale} -> {width} x {height}",
+      "context": "Win32 workstation label or status message (GuiVsrActive); account for available control width.",
+      "placeholders": [
+        "height",
+        "scale",
+        "width"
+      ],
+      "status": "final"
+    },
+    "GuiVsrBypass": {
+      "text": "RTX VSR ignorado (escala {scale} <= 1.00x)",
+      "context": "Win32 workstation label or status message (GuiVsrBypass); account for available control width.",
+      "placeholders": [
+        "scale"
+      ],
+      "status": "final"
+    },
+    "GuiQueuePending": {
+      "text": "[Pendente] ",
+      "context": "Win32 workstation label or status message (GuiQueuePending); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueDone": {
+      "text": "[Concluído] ",
+      "context": "Win32 workstation label or status message (GuiQueueDone); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueFailed": {
+      "text": "[Falha] ",
+      "context": "Win32 workstation label or status message (GuiQueueFailed); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueCancelled": {
+      "text": "[Cancelado] ",
+      "context": "Win32 workstation label or status message (GuiQueueCancelled); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueRunning": {
+      "text": "[Em execução {percent}%] ",
+      "context": "Win32 workstation label or status message (GuiQueueRunning); account for available control width.",
+      "placeholders": [
+        "percent"
+      ],
+      "status": "final"
+    },
+    "GuiTelemetryBatch": {
+      "text": "Lote {current}/{total} | Progresso: {percent}% | Velocidade: {fps} FPS",
+      "context": "Win32 workstation label or status message (GuiTelemetryBatch); account for available control width.",
+      "placeholders": [
+        "current",
+        "fps",
+        "percent",
+        "total"
+      ],
+      "status": "final"
+    },
+    "GuiTelemetryProgress": {
+      "text": "Progresso: {percent}% | Velocidade: {fps} FPS",
+      "context": "Win32 workstation label or status message (GuiTelemetryProgress); account for available control width.",
+      "placeholders": [
+        "fps",
+        "percent"
+      ],
+      "status": "final"
+    },
+    "GuiInputFileNotFound": {
+      "text": "Arquivo de entrada não encontrado: {path}",
+      "context": "Win32 workstation label or status message (GuiInputFileNotFound); account for available control width.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "GuiRifeConfigValidationFailed": {
+      "text": "Falha na validação da configuração RIFE (abortando sem fallback NVOFA).",
+      "context": "Win32 workstation label or status message (GuiRifeConfigValidationFailed); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiRifeBanner": {
+      "text": "Motor: RIFE | FPS alvo: {fps} | Estado: Pronto",
+      "context": "Win32 workstation label or status message (GuiRifeBanner); account for available control width.",
+      "placeholders": [
+        "fps"
+      ],
+      "status": "final"
+    },
+    "CliErrorPrefix": {
+      "text": "erro",
+      "context": "Human-readable CLI output (CliErrorPrefix); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliRequiresValue": {
+      "text": "{argument} requer um valor",
+      "context": "Human-readable CLI output (CliRequiresValue); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument"
+      ],
+      "status": "final"
+    },
+    "CliUnknownLanguage": {
+      "text": "idioma desconhecido: {tag}",
+      "context": "Human-readable CLI output (CliUnknownLanguage); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "tag"
+      ],
+      "status": "final"
+    },
+    "CliInvalidInteger": {
+      "text": "inteiro inválido para {argument}: {value}",
+      "context": "Human-readable CLI output (CliInvalidInteger); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliInvalidFrameRate": {
+      "text": "taxa de quadros inválida para {argument}: {value}",
+      "context": "Human-readable CLI output (CliInvalidFrameRate); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliInvalidProfile": {
+      "text": "perfil inválido: {detail}",
+      "context": "Human-readable CLI output (CliInvalidProfile); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliUnknownArgument": {
+      "text": "argumento desconhecido: {argument}",
+      "context": "Human-readable CLI output (CliUnknownArgument); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument"
+      ],
+      "status": "final"
+    },
+    "CliNoCommand": {
+      "text": "nenhum comando especificado (tente --help)",
+      "context": "Human-readable CLI output (CliNoCommand); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBuildRequiresOnnx": {
+      "text": "--build-rife-engine requer --onnx <path>",
+      "context": "Human-readable CLI output (CliBuildRequiresOnnx); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBuildRequiresEngine": {
+      "text": "--build-rife-engine requer --engine <path>",
+      "context": "Human-readable CLI output (CliBuildRequiresEngine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliSchemaOptionsHeading": {
+      "text": "Opções baseadas em esquema (SSOT kParamDescriptors):",
+      "context": "Human-readable CLI output (CliSchemaOptionsHeading); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliDefault": {
+      "text": "padrão",
+      "context": "Human-readable CLI output (CliDefault); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBoolean": {
+      "text": "bool",
+      "context": "Human-readable CLI output (CliBoolean); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliString": {
+      "text": "string",
+      "context": "Human-readable CLI output (CliString); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNgxBridgeProbeTitle": {
+      "text": "Sonda da ponte NGX",
+      "context": "Human-readable CLI output (CliNgxBridgeProbeTitle); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliShimProbeTitle": {
+      "text": "Sonda shim da NVIDIA",
+      "context": "Human-readable CLI output (CliShimProbeTitle); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliStatusLabel": {
+      "text": "estado: {status}",
+      "context": "Human-readable CLI output (CliStatusLabel); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "status"
+      ],
+      "status": "final"
+    },
+    "CliDetailLine": {
+      "text": "detalhe: {detail}",
+      "context": "Human-readable CLI output (CliDetailLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliBridgeLine": {
+      "text": "ponte: {path}",
+      "context": "Human-readable CLI output (CliBridgeLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliBridgeFeaturesLine": {
+      "text": "VSR: {vsr}; TrueHDR: {truehdr}; D3D12: {d3d12}; interoperabilidade CUDA: {cuda_interop}",
+      "context": "Human-readable CLI output (CliBridgeFeaturesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "cuda_interop",
+        "d3d12",
+        "truehdr",
+        "vsr"
+      ],
+      "status": "final"
+    },
+    "CliQueryCapsError": {
+      "text": "query_caps: erro {code}",
+      "context": "Human-readable CLI output (CliQueryCapsError); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "code"
+      ],
+      "status": "final"
+    },
+    "CliAvailable": {
+      "text": "disponível",
+      "context": "Human-readable CLI output (CliAvailable); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliMissing": {
+      "text": "ausente",
+      "context": "Human-readable CLI output (CliMissing); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliCreated": {
+      "text": "criado",
+      "context": "Human-readable CLI output (CliCreated); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNotCreated": {
+      "text": "não criado",
+      "context": "Human-readable CLI output (CliNotCreated); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliUnavailable": {
+      "text": "indisponível",
+      "context": "Human-readable CLI output (CliUnavailable); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBackendLine": {
+      "text": "backend: {backend} ({device})",
+      "context": "Human-readable CLI output (CliBackendLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "backend",
+        "device"
+      ],
+      "status": "final"
+    },
+    "CliPathLine": {
+      "text": "caminho: {path}",
+      "context": "Human-readable CLI output (CliPathLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliInputLine": {
+      "text": "entrada: {codec} {width}x{height} ({container})",
+      "context": "Human-readable CLI output (CliInputLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "codec",
+        "container",
+        "height",
+        "width"
+      ],
+      "status": "final"
+    },
+    "CliOutputLine": {
+      "text": "saída: {codec} {width}x{height} ({bit_depth} bits, {container})",
+      "context": "Human-readable CLI output (CliOutputLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "bit_depth",
+        "codec",
+        "container",
+        "height",
+        "width"
+      ],
+      "status": "final"
+    },
+    "CliFramesLine": {
+      "text": "quadros: {decoded} decodificados, {encoded} codificados; pacotes: {packets_read} lidos, {packets_written} escritos",
+      "context": "Human-readable CLI output (CliFramesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "decoded",
+        "encoded",
+        "packets_read",
+        "packets_written"
+      ],
+      "status": "final"
+    },
+    "CliBitstreamLine": {
+      "text": "bytes do fluxo de bits: {bytes}",
+      "context": "Human-readable CLI output (CliBitstreamLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "bytes"
+      ],
+      "status": "final"
+    },
+    "CliZeroCopyLine": {
+      "text": "loop principal zero-copy: {status}",
+      "context": "Human-readable CLI output (CliZeroCopyLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "status"
+      ],
+      "status": "final"
+    },
+    "CliYes": {
+      "text": "sim",
+      "context": "Human-readable CLI output (CliYes); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNo": {
+      "text": "não",
+      "context": "Human-readable CLI output (CliNo); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliHostCopiesLine": {
+      "text": "cópias de pixels para o host: decoder={decoder}, encoder={encoder}",
+      "context": "Human-readable CLI output (CliHostCopiesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "decoder",
+        "encoder"
+      ],
+      "status": "final"
+    },
+    "CliFrucLine": {
+      "text": "fruc: backend={backend}, interpolados={interpolated}, cortes de cena={scene_cuts}, falhas={failures}",
+      "context": "Human-readable CLI output (CliFrucLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "backend",
+        "failures",
+        "interpolated",
+        "scene_cuts"
+      ],
+      "status": "final"
+    },
+    "CliElapsedLine": {
+      "text": "decorrido: {milliseconds} ms",
+      "context": "Human-readable CLI output (CliElapsedLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "milliseconds"
+      ],
+      "status": "final"
+    },
+    "CliProgressKnown": {
+      "text": "\r[Transcodificação] {percent}% ({encoded}/{total} quadros, {fps} FPS)",
+      "context": "Human-readable CLI output (CliProgressKnown); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "encoded",
+        "fps",
+        "percent",
+        "total"
+      ],
+      "status": "final"
+    },
+    "CliProgressUnknown": {
+      "text": "\r[Transcodificação] {encoded} quadros codificados ({fps} FPS)",
+      "context": "Human-readable CLI output (CliProgressUnknown); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "encoded",
+        "fps"
+      ],
+      "status": "final"
+    },
+    "CliShimLine": {
+      "text": "shim: {path} (ABI {version})",
+      "context": "Human-readable CLI output (CliShimLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path",
+        "version"
+      ],
+      "status": "final"
+    },
+    "CliResultLine": {
+      "text": "resultado: {result} ({label})",
+      "context": "Human-readable CLI output (CliResultLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "label",
+        "result"
+      ],
+      "status": "final"
+    },
+    "CliDiagnosticLine": {
+      "text": "diagnóstico: {detail}",
+      "context": "Human-readable CLI output (CliDiagnosticLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliSummaryLine": {
+      "text": "resumo: {summary}",
+      "context": "Human-readable CLI output (CliSummaryLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "summary"
+      ],
+      "status": "final"
+    },
+    "CliDeviceLine": {
+      "text": "dispositivo: {device}",
+      "context": "Human-readable CLI output (CliDeviceLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "device"
+      ],
+      "status": "final"
+    },
+    "CliComputeLine": {
+      "text": "compute: sm_{major}{minor}",
+      "context": "Human-readable CLI output (CliComputeLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "major",
+        "minor"
+      ],
+      "status": "final"
+    },
+    "CliVramLine": {
+      "text": "vram: {mib} MiB",
+      "context": "Human-readable CLI output (CliVramLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "mib"
+      ],
+      "status": "final"
+    },
+    "CliCudaLine": {
+      "text": "cuda: {version}",
+      "context": "Human-readable CLI output (CliCudaLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "version"
+      ],
+      "status": "final"
+    },
+    "CliCapabilitiesLine": {
+      "text": "capacidades: {capabilities}",
+      "context": "Human-readable CLI output (CliCapabilitiesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "capabilities"
+      ],
+      "status": "final"
+    },
+    "CliComponentsTitle": {
+      "text": "componentes:",
+      "context": "Human-readable CLI output (CliComponentsTitle); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliComponentLine": {
+      "text": "[{present}] {name}{version}{note}",
+      "context": "Human-readable CLI output (CliComponentLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "name",
+        "note",
+        "present",
+        "version"
+      ],
+      "status": "final"
+    },
+    "CliBuildingRifeEngine": {
+      "text": "Construindo o engine RIFE TensorRT...",
+      "context": "Human-readable CLI output (CliBuildingRifeEngine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliOnnxLine": {
+      "text": "ONNX: {path}",
+      "context": "Human-readable CLI output (CliOnnxLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliEngineLine": {
+      "text": "Motor: {path}",
+      "context": "Human-readable CLI output (CliEngineLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliProfileOptLine": {
+      "text": "Perfil (Opt): {width}x{height}",
+      "context": "Human-readable CLI output (CliProfileOptLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "height",
+        "width"
+      ],
+      "status": "final"
+    },
+    "CliBuildFailed": {
+      "text": "Falha ao construir o engine RIFE (código {code}): {detail}",
+      "context": "Human-readable CLI output (CliBuildFailed); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "code",
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliBuildSucceeded": {
+      "text": "Compilação concluída.",
+      "context": "Human-readable CLI output (CliBuildSucceeded); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBridgeLoadFailed": {
+      "text": "não é possível carregar a DLL da ponte NGX: {detail}",
+      "context": "Human-readable CLI output (CliBridgeLoadFailed); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliRifeApiUnsupported": {
+      "text": "a DLL da ponte NGX carregada não suporta a API RIFE",
+      "context": "Human-readable CLI output (CliRifeApiUnsupported); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterSupportedMedia": {
+      "text": "Todas as mídias suportadas",
+      "context": "File type label in the Win32 file picker (GuiFilterSupportedMedia).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterMp4": {
+      "text": "Vídeo MP4",
+      "context": "File type label in the Win32 file picker (GuiFilterMp4).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterMatroska": {
+      "text": "Vídeo Matroska",
+      "context": "File type label in the Win32 file picker (GuiFilterMatroska).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterLut": {
+      "text": "3D LUT",
+      "context": "File type label in the Win32 file picker (GuiFilterLut).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterEngine": {
+      "text": "Engine TensorRT",
+      "context": "File type label in the Win32 file picker (GuiFilterEngine).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterAllFiles": {
+      "text": "Todos os arquivos",
+      "context": "File type label in the Win32 file picker (GuiFilterAllFiles).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNoCapabilities": {
+      "text": "nenhuma",
+      "context": "Human-readable CLI text when the detected device exposes no optional capabilities.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliIntegerConstraint": {
+      "text": "[{min}..{max}, {default_label}={value}]",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "default_label",
+        "max",
+        "min",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliEnumConstraint": {
+      "text": "{{{options}, {default_label}={value}}}",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "default_label",
+        "options",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliBooleanConstraint": {
+      "text": "[{type}, {default_label}={value}]",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "default_label",
+        "type",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliStringConstraint": {
+      "text": "[{type}]",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "type"
+      ],
+      "status": "final"
+    },
+    "GuiJobEnqueueFailed": {
+      "text": "Não foi possível adicionar o trabalho: {detail}",
+      "context": "Win32 dialog shown when the job queue rejects a new job.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "GuiTranscodeFailed": {
+      "text": "Falha na transcodificação: {detail}",
+      "context": "Win32 dialog shown after a transcode job fails.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "GuiUnknownError": {
+      "text": "Erro desconhecido",
+      "context": "Fallback detail for a failed job that provides no diagnostic text.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "PipelineCardDecode": {
+      "text": "Decodificar",
+      "context": "Pipeline card title for the decode stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardVsr": {
+      "text": "RTX VSR",
+      "context": "Pipeline card title for the VSR stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardFg": {
+      "text": "Geração de quadros",
+      "context": "Pipeline card title for the frame generation stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardTrueHdr": {
+      "text": "TrueHDR",
+      "context": "Pipeline card title for the TrueHDR stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardLut": {
+      "text": "3D LUT",
+      "context": "Pipeline card title for the 3D LUT stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardEncode": {
+      "text": "Codificar",
+      "context": "Pipeline card title for the encode stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectEndpoints": {
+      "text": "Os cartões de decodificação e codificação são fixos nas extremidades.",
+      "context": "Reason shown when a dropped pipeline card order is rejected: decode and encode are fixed endpoints.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectAiOrder": {
+      "text": "A ordem de VSR e geração de quadros deve corresponder ao plano do pipeline.",
+      "context": "Reason shown when a dropped pipeline card order is rejected: the VSR and frame generation order conflicts with the plan.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectColorAfterAi": {
+      "text": "TrueHDR e 3D LUT devem permanecer após os estágios de IA.",
+      "context": "Reason shown when a dropped pipeline card order is rejected: TrueHDR or 3D LUT placed before the AI stages.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectColorOrder": {
+      "text": "TrueHDR must stay before the 3D LUT.",
+      "context": "Reason shown when a dropped pipeline card order is rejected: TrueHDR placed after the 3D LUT.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectUnknownStage": {
+      "text": "Esta ordem de cartões não é um pipeline válido.",
+      "context": "Reason shown when a dropped pipeline card order is rejected: the order is not a valid pipeline.",
+      "placeholders": [],
+      "status": "draft"
+    }
+  }
+}

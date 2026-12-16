@@ -174,7 +174,7 @@ RTX_TEST(nle_json_out_of_order_keys_and_duplicate_id_guard) {
     { const auto& [id, aid, nm, l, s, inf, outf, g] = *parsed->clip(10); (void)id;(void)aid;(void)nm;(void)l;(void)s;(void)inf;(void)g; RTX_CHECK_EQ(outf, kSec / 2); }
 }
 
-RTX_TEST(nle_render_graph_sweep_line_hard_cut_idr_and_audio_slices) {
+RTX_TEST(nle_render_graph_sweep_line_hard_cut_idr_slices) {
     NleProject project{};
     EditStacks history{};
 
@@ -220,18 +220,6 @@ RTX_TEST(nle_render_graph_sweep_line_hard_cut_idr_and_audio_slices) {
         RTX_CHECK_EQ(so, 10 * kSec);
         RTX_CHECK(hc);
         RTX_CHECK(fk);
-    }
-
-    // S-1.2: A1 audio render graph slice extraction
-    auto audio_segs = compileAudioRenderGraph(project);
-    RTX_REQUIRE(audio_segs.has_value());
-    RTX_REQUIRE_EQ(audio_segs->size(), 1u);
-    {
-        const auto& [ap, asi, aso, ati, ato, again] = (*audio_segs)[0];
-        (void)asi; (void)aso; (void)ati;
-        RTX_CHECK_EQ(ap, std::string("media/base.mp4"));
-        RTX_CHECK_EQ(ato, 10 * kSec);
-        RTX_CHECK_NEAR(again, 0.75f, 1e-6f);
     }
 
     // S-1.2: Offline asset must return ErrorCode::NotFound instead of silent black frames

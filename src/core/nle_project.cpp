@@ -6,6 +6,7 @@
 // 以零尾逗号（严格 RFC 8259）输出 JSON，并以无异常 Result<T> 链路解析。
 
 #include "rtx/nle_project.h"
+#include "rtx/string_utils.h"
 
 #include <algorithm>
 #include <charconv>
@@ -121,12 +122,11 @@ Result<void> applyDelta(NleProject& project, const NleEditDelta& delta, bool inv
 }
 
 Result<int64_t> parseInt64Token(std::string_view token) {
-    int64_t value = 0;
-    const auto [ptr, ec] = std::from_chars(token.data(), token.data() + token.size(), value);
-    if (ec != std::errc{} || ptr != token.data() + token.size()) {
+    const auto value = rtx::str::parseInt<int64_t>(token);
+    if (!value.has_value()) {
         return err(ErrorCode::InvalidArgument, "nle: invalid integer token in laneStack");
     }
-    return value;
+    return *value;
 }
 
 }  // namespace

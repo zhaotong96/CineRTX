@@ -28,7 +28,6 @@ std::vector<uint8_t> lengthPrefixedToAnnexB(const uint8_t* data, size_t size);
 std::vector<uint8_t> makeHevcConfigRecord(const uint8_t* annexb, size_t size);
 std::vector<uint8_t> makeAvcConfigRecord(const uint8_t* annexb, size_t size);
 std::vector<uint8_t> makeAv1ConfigRecord(const uint8_t* obu_data, size_t size, bool ten_bit = true);
-std::vector<uint8_t> extractParameterSets(const uint8_t* annexb, size_t size);
 
 int hevcConfigBitDepth(const uint8_t* record, size_t size);
 int avcConfigBitDepth(const uint8_t* record, size_t size);

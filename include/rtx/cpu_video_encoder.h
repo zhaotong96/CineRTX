@@ -43,6 +43,10 @@ public:
 
     [[nodiscard]] Result<std::vector<Packet>> flush();
     [[nodiscard]] std::span<const uint8_t> extradata() const noexcept { return extradata_buf_; }
+    // Opened FFmpeg encoder identity, for tests and diagnostics (e.g. "libsvtav1").
+    [[nodiscard]] const char* codecName() const noexcept;
+    // Opened pixel format name, for tests and diagnostics (e.g. "yuv420p10le").
+    [[nodiscard]] const char* pixelFormatName() const noexcept;
 
 private:
     Result<std::vector<Packet>> drainPackets();

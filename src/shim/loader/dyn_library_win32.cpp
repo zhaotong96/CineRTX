@@ -8,6 +8,7 @@
  */
 
 #include "dyn_library.h"
+#include "rtx/string_utils.h"
 
 #if defined(_WIN32)
 
@@ -18,35 +19,8 @@
 namespace rtx_shim {
 namespace {
 
-std::wstring widen(const std::string& text) {
-    if (text.empty()) {
-        return {};
-    }
-    const int required = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
-                                             static_cast<int>(text.size()), nullptr, 0);
-    if (required <= 0) {
-        return {};
-    }
-    std::wstring wide(static_cast<size_t>(required), L'\0');
-    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
-                        static_cast<int>(text.size()), wide.data(), required);
-    return wide;
-}
-std::string narrow(const std::wstring& text) {
-    if (text.empty()) {
-        return {};
-    }
-    const int required = WideCharToMultiByte(CP_UTF8, 0, text.data(),
-                                             static_cast<int>(text.size()), nullptr, 0, nullptr,
-                                             nullptr);
-    if (required <= 0) {
-        return {};
-    }
-    std::string output(static_cast<size_t>(required), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), output.data(),
-                        required, nullptr, nullptr);
-    return output;
-}
+std::wstring widen(const std::string& text) { return rtx::str::utf8ToWideStrict(text); }
+std::string narrow(const std::wstring& text) { return rtx::str::wideToUtf8(text); }
 std::string windowsError(DWORD code) {
     wchar_t* buffer = nullptr;
     const DWORD length = FormatMessageW(

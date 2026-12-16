@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: MIT OR Apache-2.0
- * Copyright (c) 2026 RTX Transcode Engine contributors
+ * Copyright (C) 2026 RTX Transcode Engine contributors
  *
  * C ABI exports for the isolated NGX bridge.
  * Phase 12 (Wave 12.2-B1): eliminated SdkComponents and BridgeImpl (merged
  * directly into opaque C-ABI handle struct RtxNgxBridge).
+ * Phase 14 (G-5): NvofEngine merged the same way; its session lives in the
+ * nvof_* members and the nvofInit/nvofExecute/nvofRelease helpers.
  */
 
 #if !defined(RTX_SHIM_STATIC)
@@ -12,12 +14,10 @@
 
 #include "ngx_bridge_abi.h"
 
-#if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
-#endif
 
 #include <algorithm>
 #include <array>
@@ -35,7 +35,6 @@
 
 #include "d3d12_interop.h"
 #include "nv_func_tables.h"
-#include "nvof_engine.h"
 #include "p010_pack_runtime.h"
 #include "rife_engine.h"
 #include "rife_pack_runtime.h"
@@ -43,10 +42,181 @@
 #include "ngx_d3d12_bridge.h"
 #endif
 
+namespace rtx_ngx {
+
+// NVIDIA Optical Flow Accelerator C ABI subset (nvOFApi.h), bound from nvofapi64.dll at run time by nvofInit and
+// never imported, so the bridge keeps no static dependency on the SDK.
+typedef enum _NV_OF_STATUS {
+    NV_OF_SUCCESS = 0,
+    NV_OF_ERR_OF_NOT_AVAILABLE = 1,
+    NV_OF_ERR_UNSUPPORTED_DEVICE = 2,
+    NV_OF_ERR_DEVICE_DOES_NOT_EXIST = 3,
+    NV_OF_ERR_INVALID_PTR = 4,
+    NV_OF_ERR_INVALID_PARAM = 5,
+    NV_OF_ERR_INVALID_CALL = 6,
+    NV_OF_ERR_INVALID_VERSION = 7,
+    NV_OF_ERR_OUT_OF_MEMORY = 8,
+    NV_OF_ERR_NOT_INITIALIZED = 9,
+    NV_OF_ERR_UNSUPPORTED_FEATURE = 10,
+    NV_OF_ERR_GENERIC = 11,
+} NV_OF_STATUS;
+
+typedef enum _NV_OF_OUTPUT_VECTOR_GRID_SIZE {
+    NV_OF_OUTPUT_VECTOR_GRID_SIZE_UNDEFINED = 0,
+    NV_OF_OUTPUT_VECTOR_GRID_SIZE_1 = 1,
+    NV_OF_OUTPUT_VECTOR_GRID_SIZE_2 = 2,
+    NV_OF_OUTPUT_VECTOR_GRID_SIZE_4 = 4,
+} NV_OF_OUTPUT_VECTOR_GRID_SIZE;
+
+typedef enum _NV_OF_HINT_VECTOR_GRID_SIZE {
+    NV_OF_HINT_VECTOR_GRID_SIZE_UNDEFINED = 0,
+    NV_OF_HINT_VECTOR_GRID_SIZE_1 = 1,
+    NV_OF_HINT_VECTOR_GRID_SIZE_2 = 2,
+    NV_OF_HINT_VECTOR_GRID_SIZE_4 = 4,
+    NV_OF_HINT_VECTOR_GRID_SIZE_8 = 8,
+} NV_OF_HINT_VECTOR_GRID_SIZE;
+
+typedef enum _NV_OF_MODE {
+    NV_OF_MODE_UNDEFINED = 0,
+    NV_OF_MODE_OPTICALFLOW = 1,
+    NV_OF_MODE_STEREODISPARITY = 2,
+} NV_OF_MODE;
+
+typedef enum _NV_OF_PERF_LEVEL {
+    NV_OF_PERF_LEVEL_UNDEFINED = 0,
+    NV_OF_PERF_LEVEL_SLOW = 5,
+    NV_OF_PERF_LEVEL_MEDIUM = 10,
+    NV_OF_PERF_LEVEL_FAST = 20,
+} NV_OF_PERF_LEVEL;
+
+typedef enum _NV_OF_BUFFER_USAGE {
+    NV_OF_BUFFER_USAGE_UNDEFINED = 0,
+    NV_OF_BUFFER_USAGE_INPUT = 1,
+    NV_OF_BUFFER_USAGE_OUTPUT = 2,
+    NV_OF_BUFFER_USAGE_HINT = 3,
+    NV_OF_BUFFER_USAGE_COST = 4,
+    NV_OF_BUFFER_USAGE_GLOBAL_FLOW = 5,
+} NV_OF_BUFFER_USAGE;
+
+typedef enum _NV_OF_BUFFER_FORMAT {
+    NV_OF_BUFFER_FORMAT_UNDEFINED = 0,
+    NV_OF_BUFFER_FORMAT_GRAYSCALE8 = 1,
+    NV_OF_BUFFER_FORMAT_NV12 = 2,
+    NV_OF_BUFFER_FORMAT_ABGR8 = 3,
+    NV_OF_BUFFER_FORMAT_SHORT = 4,
+    NV_OF_BUFFER_FORMAT_SHORT2 = 5,
+    NV_OF_BUFFER_FORMAT_UINT = 6,
+    NV_OF_BUFFER_FORMAT_UINT8 = 7,
+} NV_OF_BUFFER_FORMAT;
+
+typedef enum _NV_OF_CUDA_BUFFER_TYPE {
+    NV_OF_CUDA_BUFFER_TYPE_UNDEFINED = 0,
+    NV_OF_CUDA_BUFFER_TYPE_CUARRAY = 1,
+    NV_OF_CUDA_BUFFER_TYPE_CUDEVICEPTR = 2,
+} NV_OF_CUDA_BUFFER_TYPE;
+
+typedef enum _NV_OF_PRED_DIRECTION {
+    NV_OF_PRED_DIRECTION_FORWARD = 0,
+    NV_OF_PRED_DIRECTION_BOTH = 2,
+} NV_OF_PRED_DIRECTION;
+
+#pragma pack(push, 1)
+typedef struct _NV_OF_FLOW_VECTOR {
+    int16_t flowx;
+    int16_t flowy;
+} NV_OF_FLOW_VECTOR;
+#pragma pack(pop)
+
+using NV_OF_BOOL = uint32_t;
+using NvOFHandle = void*;
+using NvOFGPUBufferHandle = void*;
+using NvOFPrivDataHandle = void*;
+
+typedef struct _NV_OF_BUFFER_DESCRIPTOR {
+    uint32_t width;
+    uint32_t height;
+    NV_OF_BUFFER_USAGE bufferUsage;
+    NV_OF_BUFFER_FORMAT bufferFormat;
+} NV_OF_BUFFER_DESCRIPTOR;
+
+typedef struct _NV_OF_INIT_PARAMS {
+    uint32_t width;
+    uint32_t height;
+    NV_OF_OUTPUT_VECTOR_GRID_SIZE outGridSize;
+    NV_OF_HINT_VECTOR_GRID_SIZE hintGridSize;
+    NV_OF_MODE mode;
+    NV_OF_PERF_LEVEL perfLevel;
+    NV_OF_BOOL enableExternalHints;
+    NV_OF_BOOL enableOutputCost;
+    NvOFPrivDataHandle hPrivData;
+    uint32_t disparityRange;
+    NV_OF_BOOL enableRoi;
+    NV_OF_PRED_DIRECTION predDirection;
+    NV_OF_BOOL enableGlobalFlow;
+    NV_OF_BUFFER_FORMAT inputBufferFormat;
+} NV_OF_INIT_PARAMS;
+
+typedef struct _NV_OF_EXECUTE_INPUT_PARAMS {
+    NvOFGPUBufferHandle inputFrame;
+    NvOFGPUBufferHandle referenceFrame;
+    NvOFGPUBufferHandle externalHints;
+    NV_OF_BOOL disableTemporalHints;
+    uint32_t padding;
+    NvOFPrivDataHandle hPrivData;
+    uint32_t numRois;
+    void* roiData;
+} NV_OF_EXECUTE_INPUT_PARAMS;
+
+typedef struct _NV_OF_EXECUTE_OUTPUT_PARAMS {
+    NvOFGPUBufferHandle outputBuffer;
+    NvOFGPUBufferHandle outputCostBuffer;
+    NvOFPrivDataHandle hPrivData;
+    NvOFGPUBufferHandle bwdOutputBuffer;
+    NvOFGPUBufferHandle bwdOutputCostBuffer;
+    NvOFGPUBufferHandle globalFlowBuffer;
+} NV_OF_EXECUTE_OUTPUT_PARAMS;
+
+typedef struct _NV_OF_CUDA_BUFFER_STRIDE_INFO {
+    struct {
+        uint32_t strideXInBytes;
+        uint32_t strideYInBytes;
+    } strideInfo[3];
+    uint32_t numPlanes;
+} NV_OF_CUDA_BUFFER_STRIDE_INFO;
+
+typedef struct _NV_OF_CUDA_API_FUNCTION_LIST {
+    NV_OF_STATUS(__stdcall* nvCreateOpticalFlowCuda)(void* cuContext, NvOFHandle* hOf);
+    NV_OF_STATUS(__stdcall* nvOFInit)(NvOFHandle hOf, const NV_OF_INIT_PARAMS* initParams);
+    NV_OF_STATUS(__stdcall* nvOFCreateGPUBufferCuda)(
+        NvOFHandle hOf, const NV_OF_BUFFER_DESCRIPTOR* bufferDesc,
+        NV_OF_CUDA_BUFFER_TYPE bufferType, NvOFGPUBufferHandle* ofGpuBuffer);
+    void* nvOFGPUBufferGetCUarray;
+    uint64_t(__stdcall* nvOFGPUBufferGetCUdeviceptr)(NvOFGPUBufferHandle ofGpuBuffer);
+    NV_OF_STATUS(__stdcall* nvOFGPUBufferGetStrideInfo)(
+        NvOFGPUBufferHandle ofGpuBuffer, NV_OF_CUDA_BUFFER_STRIDE_INFO* strideInfo);
+    NV_OF_STATUS(__stdcall* nvOFSetIOCudaStreams)(NvOFHandle hOf, void* inputStream, void* outputStream);
+    NV_OF_STATUS(__stdcall* nvOFExecute)(
+        NvOFHandle hOf, const NV_OF_EXECUTE_INPUT_PARAMS* executeInParams,
+        NV_OF_EXECUTE_OUTPUT_PARAMS* executeOutParams);
+    NV_OF_STATUS(__stdcall* nvOFDestroyGPUBufferCuda)(NvOFGPUBufferHandle buffer);
+    NV_OF_STATUS(__stdcall* nvOFDestroy)(NvOFHandle hOf);
+    NV_OF_STATUS(__stdcall* nvOFGetLastError)(NvOFHandle hOf, char lastError[], uint32_t* size);
+    NV_OF_STATUS(__stdcall* nvOFGetCaps)(NvOFHandle hOf, uint32_t capsParam, uint32_t* capsVal, uint32_t* size);
+} NV_OF_CUDA_API_FUNCTION_LIST;
+
+typedef NV_OF_STATUS(__stdcall* PFNNvOFAPICreateInstanceCuda)(
+    uint32_t apiVer, NV_OF_CUDA_API_FUNCTION_LIST* functionList);
+
+}  // namespace rtx_ngx
+
+namespace {
+void nvofRelease(RtxNgxBridge& bridge) noexcept;
+}
+
 // @rtx-type-justification
 // Category: C-ABI
 // Why-Std-Fails: ngx_bridge_abi.h 导出的不透明 C ABI 句柄 struct RtxNgxBridge 的唯一实体定义，由 extern "C" create/destroy 跨越 DLL 边界持有并析构。
-// Invariant: 所有成员变更与销毁受 remaster_mutex 或独占销毁周期保护；析构顺序先 flush NGX 再释放 CUDA 设备缓冲与事件。
+// Invariant: 所有成员变更与销毁受 remaster_mutex 或独占销毁周期保护；析构顺序先 flush NGX 再释放 CUDA 设备缓冲、事件与 NVOFA 会话。
 struct RtxNgxBridge {
     RtxNgxBridgeConfig config{};
     std::unique_ptr<rtx_ngx::D3D12Interop> interop;
@@ -78,10 +248,32 @@ struct RtxNgxBridge {
     size_t upload_bytes = 0;
     uint64_t interp_buffer = 0;
     size_t interp_bytes = 0;
+    uint64_t interp_slot[4] = {0, 0, 0, 0};
+    size_t interp_slot_bytes[4] = {0, 0, 0, 0};
     uint64_t nvof_d_block_sad = 0;
-    float nvof_ema_motion = 0.03f;
-    int32_t last_nvof_scene_cut = 0;
-    std::unique_ptr<rtx_ngx::NvofEngine> nvof_engine;
+    uint32_t last_block_sad[64] = {};
+    bool last_block_sad_valid = false;
+    // NVOFA optical-flow session, bound lazily by nvofInit for the source size; nvof_buffer is
+    // (input, reference, forward flow, cost).
+    void* nvof_module = nullptr;
+    rtx_ngx::NV_OF_CUDA_API_FUNCTION_LIST nvof_api{};
+    rtx_ngx::NvOFHandle nvof_handle = nullptr;
+    rtx_ngx::NvOFGPUBufferHandle nvof_buffer[4] = {nullptr, nullptr, nullptr, nullptr};
+    uint64_t nvof_input_devptr = 0;
+    uint64_t nvof_ref_devptr = 0;
+    uint64_t nvof_flow_devptr = 0;
+    uint64_t nvof_cost_devptr = 0;
+    rtx_ngx::NV_OF_CUDA_BUFFER_STRIDE_INFO nvof_input_stride{};
+    uint32_t nvof_input_pitch = 0;  // bytes per luma row of the NVOFA input buffers
+    uint32_t nvof_input_rows = 0;   // luma rows before the chroma plane of the NVOFA input buffers
+    rtx_ngx::NV_OF_CUDA_BUFFER_STRIDE_INFO nvof_flow_stride{};
+    rtx_ngx::NV_OF_CUDA_BUFFER_STRIDE_INFO nvof_cost_stride{};
+    uint32_t nvof_width = 0;
+    uint32_t nvof_height = 0;
+    uint32_t nvof_grid_width = 0;
+    uint32_t nvof_grid_height = 0;
+    uint32_t nvof_flow_stride_bytes = 0;
+    uint32_t nvof_cost_stride_bytes = 0;
     std::unique_ptr<rtx_ngx::RifeEngine> rife_engine;
 
     ~RtxNgxBridge() {
@@ -89,24 +281,278 @@ struct RtxNgxBridge {
 #if defined(RTX_HAVE_NGX_SDK)
         if (ngx) {
             std::string ignored;
+            // Destructors cannot propagate errors, and the NGX context is torn down right after this flush.
             (void)ngx->flush(&ignored);
         }
 #endif
         if (interop) {
             std::string ignored;
             for (uint64_t& buffer : p010_ring) {
+                // Teardown cleanup: a failed free only leaks memory that the process reclaims on exit.
                 if (buffer != 0) { (void)interop->free_device(buffer, &ignored); buffer = 0; }
             }
             for (uint64_t* dev : {&stats_devptr, &upload_buffer, &interp_buffer, &nvof_d_block_sad}) {
+                // Teardown cleanup: no caller can observe a free failure here.
                 if (*dev != 0) { (void)interop->free_device(*dev, &ignored); *dev = 0; }
+            }
+            for (uint64_t& slot : interp_slot) {
+                // Teardown cleanup: no caller can observe a free failure here.
+                if (slot != 0) { (void)interop->free_device(slot, &ignored); slot = 0; }
             }
             for (uint64_t& buffer : preview_ring) buffer = 0;
             interop->destroy_lut_texture(&lut_tex, &lut_array);
             for (void*& event : remaster_event) { interop->event_destroy(event); event = nullptr; }
         }
         remaster_events_ready = false;
+        nvofRelease(*this);
     }
 };
+
+namespace {
+
+// Layout of the driver API's CUDA_MEMCPY2D, spelled out so no CUDA header is needed.
+typedef struct CUDA_MEMCPY2D_st {
+    size_t srcXInBytes;
+    size_t srcY;
+    int srcMemoryType;
+    const void* srcHost;
+    uint64_t srcDevice;
+    void* srcArray;
+    size_t srcPitch;
+    size_t dstXInBytes;
+    size_t dstY;
+    int dstMemoryType;
+    void* dstHost;
+    uint64_t dstDevice;
+    void* dstArray;
+    size_t dstPitch;
+    size_t WidthInBytes;
+    size_t Height;
+} CUDA_MEMCPY2D_V2;
+
+// Drops the NVOFA buffers, then the session, then nvofapi64.dll. Safe on a never-bound bridge.
+void nvofRelease(RtxNgxBridge& bridge) noexcept {
+    if (bridge.nvof_api.nvOFDestroyGPUBufferCuda) {
+        for (rtx_ngx::NvOFGPUBufferHandle& buffer : bridge.nvof_buffer) {
+            if (buffer) {
+                bridge.nvof_api.nvOFDestroyGPUBufferCuda(buffer);
+                buffer = nullptr;
+            }
+        }
+    }
+    if (bridge.nvof_handle && bridge.nvof_api.nvOFDestroy) {
+        bridge.nvof_api.nvOFDestroy(bridge.nvof_handle);
+        bridge.nvof_handle = nullptr;
+    }
+    bridge.nvof_input_devptr = bridge.nvof_ref_devptr = bridge.nvof_flow_devptr = bridge.nvof_cost_devptr = 0;
+    bridge.nvof_width = bridge.nvof_height = 0;
+    if (bridge.nvof_module) {
+        FreeLibrary(static_cast<HMODULE>(bridge.nvof_module));
+        bridge.nvof_module = nullptr;
+    }
+}
+
+// Binds nvofapi64.dll and creates the optical-flow session for `width` x `height` NV12 frames: forward flow on a
+// 4x4 vector grid at the FAST perf level, with a cost buffer. The caller must hold remaster_mutex.
+bool nvofInit(RtxNgxBridge& bridge, uint32_t width, uint32_t height, std::string* error) {
+    void* const cuContext = bridge.interop->context();
+    void* const stream = bridge.interop->pack_stream();
+    if (!cuContext || width == 0 || height == 0) {
+        if (error) *error = "Invalid NVOFA parameters or CUDA context";
+        return false;
+    }
+    if (!rtx_ngx::nv_cuda::loaded()) {
+        if (error) *error = "Failed to bind CUDA driver functions for NVOFA";
+        return false;
+    }
+    rtx_ngx::NV_OF_CUDA_API_FUNCTION_LIST& api = bridge.nvof_api;
+    rtx_ngx::PFNNvOFAPICreateInstanceCuda pfnCreate = nullptr;
+    bridge.nvof_module = LoadLibraryExW(L"nvofapi64.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!bridge.nvof_module) {
+        if (error) *error = "Cannot load C:\\Windows\\System32\\nvofapi64.dll";
+        return false;
+    }
+    pfnCreate = reinterpret_cast<rtx_ngx::PFNNvOFAPICreateInstanceCuda>(
+        GetProcAddress(static_cast<HMODULE>(bridge.nvof_module), "NvOFAPICreateInstanceCuda"));
+
+    if (!pfnCreate) {
+        if (error) *error = "NvOFAPICreateInstanceCuda entry point not found in nvofapi64.dll";
+        nvofRelease(bridge);
+        return false;
+    }
+    constexpr uint32_t kApiVer = (5 << 4) | 0;
+    rtx_ngx::NV_OF_STATUS st = pfnCreate(kApiVer, &api);
+    if (st != rtx_ngx::NV_OF_SUCCESS) {
+        if (error) *error = "NvOFAPICreateInstanceCuda failed with status " + std::to_string(st);
+        nvofRelease(bridge);
+        return false;
+    }
+    st = api.nvCreateOpticalFlowCuda(cuContext, &bridge.nvof_handle);
+    if (st != rtx_ngx::NV_OF_SUCCESS || !bridge.nvof_handle) {
+        if (error) *error = "nvCreateOpticalFlowCuda failed with status " + std::to_string(st);
+        nvofRelease(bridge);
+        return false;
+    }
+    rtx_ngx::NV_OF_INIT_PARAMS initParams{};
+    initParams.width = width;
+    initParams.height = height;
+    initParams.outGridSize = rtx_ngx::NV_OF_OUTPUT_VECTOR_GRID_SIZE_4;
+    initParams.mode = rtx_ngx::NV_OF_MODE_OPTICALFLOW;
+    initParams.perfLevel = rtx_ngx::NV_OF_PERF_LEVEL_SLOW;
+    initParams.predDirection = rtx_ngx::NV_OF_PRED_DIRECTION_FORWARD;
+    initParams.enableOutputCost = 1;
+    initParams.inputBufferFormat = rtx_ngx::NV_OF_BUFFER_FORMAT_NV12;
+
+    st = api.nvOFInit(bridge.nvof_handle, &initParams);
+    if (st != rtx_ngx::NV_OF_SUCCESS) {
+        if (error) *error = "nvOFInit failed with status " + std::to_string(st);
+        nvofRelease(bridge);
+        return false;
+    }
+    const rtx_ngx::NV_OF_STATUS stream_status = api.nvOFSetIOCudaStreams(bridge.nvof_handle, stream, stream);
+    if (stream_status != rtx_ngx::NV_OF_SUCCESS) {
+        if (error) *error = "nvOFSetIOCudaStreams failed with status " + std::to_string(stream_status);
+        nvofRelease(bridge);
+        return false;
+    }
+
+    bridge.nvof_width = width;
+    bridge.nvof_height = height;
+    bridge.nvof_grid_width = (width + 3u) / 4u;
+    bridge.nvof_grid_height = (height + 3u) / 4u;
+
+    auto allocBuf = [&](uint32_t w, uint32_t h, rtx_ngx::NV_OF_BUFFER_USAGE usage, rtx_ngx::NV_OF_BUFFER_FORMAT fmt,
+                        rtx_ngx::NvOFGPUBufferHandle* out_h, uint64_t* out_ptr,
+                        rtx_ngx::NV_OF_CUDA_BUFFER_STRIDE_INFO* out_stride, const char* label) -> bool {
+        rtx_ngx::NV_OF_BUFFER_DESCRIPTOR desc{};
+        desc.width = w;
+        desc.height = h;
+        desc.bufferUsage = usage;
+        desc.bufferFormat = fmt;
+        const rtx_ngx::NV_OF_STATUS r = api.nvOFCreateGPUBufferCuda(bridge.nvof_handle, &desc,
+                                                                    rtx_ngx::NV_OF_CUDA_BUFFER_TYPE_CUDEVICEPTR, out_h);
+        if (r != rtx_ngx::NV_OF_SUCCESS) {
+            if (error) *error = std::string("nvOFCreateGPUBufferCuda for ") + label + " failed: " + std::to_string(r);
+            return false;
+        }
+        *out_ptr = api.nvOFGPUBufferGetCUdeviceptr(*out_h);
+        if (out_stride) {
+            const rtx_ngx::NV_OF_STATUS stride_status = api.nvOFGPUBufferGetStrideInfo(*out_h, out_stride);
+            if (stride_status != rtx_ngx::NV_OF_SUCCESS) {
+                if (error) *error = std::string("nvOFGPUBufferGetStrideInfo for ") + label + " failed: " + std::to_string(stride_status);
+                return false;
+            }
+        }
+        return true;
+    };
+
+    if (!allocBuf(width, height, rtx_ngx::NV_OF_BUFFER_USAGE_INPUT, rtx_ngx::NV_OF_BUFFER_FORMAT_NV12,
+                  &bridge.nvof_buffer[0], &bridge.nvof_input_devptr, &bridge.nvof_input_stride, "input buffer") ||
+        !allocBuf(width, height, rtx_ngx::NV_OF_BUFFER_USAGE_INPUT, rtx_ngx::NV_OF_BUFFER_FORMAT_NV12,
+                  &bridge.nvof_buffer[1], &bridge.nvof_ref_devptr, nullptr, "reference buffer") ||
+        !allocBuf(bridge.nvof_grid_width, bridge.nvof_grid_height, rtx_ngx::NV_OF_BUFFER_USAGE_OUTPUT,
+                  rtx_ngx::NV_OF_BUFFER_FORMAT_SHORT2,
+                  &bridge.nvof_buffer[2], &bridge.nvof_flow_devptr, &bridge.nvof_flow_stride, "forward flow buffer") ||
+        !allocBuf(bridge.nvof_grid_width, bridge.nvof_grid_height, rtx_ngx::NV_OF_BUFFER_USAGE_COST,
+                  rtx_ngx::NV_OF_BUFFER_FORMAT_UINT8,
+                  &bridge.nvof_buffer[3], &bridge.nvof_cost_devptr, &bridge.nvof_cost_stride, "cost buffer")) {
+        nvofRelease(bridge);
+        return false;
+    }
+    bridge.nvof_input_pitch = (bridge.nvof_input_stride.numPlanes > 0 &&
+                                bridge.nvof_input_stride.strideInfo[0].strideXInBytes >= width)
+                                   ? bridge.nvof_input_stride.strideInfo[0].strideXInBytes
+                                   : width;
+    bridge.nvof_input_rows = (bridge.nvof_input_stride.numPlanes > 1 &&
+                              bridge.nvof_input_stride.strideInfo[0].strideYInBytes >= height)
+                                 ? bridge.nvof_input_stride.strideInfo[0].strideYInBytes
+                                 : height;
+    bridge.nvof_flow_stride_bytes = (bridge.nvof_flow_stride.numPlanes > 0 &&
+                                     bridge.nvof_flow_stride.strideInfo[0].strideXInBytes >= bridge.nvof_grid_width * 4u)
+                                        ? bridge.nvof_flow_stride.strideInfo[0].strideXInBytes
+                                        : bridge.nvof_grid_width * 4u;
+    bridge.nvof_cost_stride_bytes = (bridge.nvof_cost_stride.numPlanes > 0 &&
+                                     bridge.nvof_cost_stride.strideInfo[0].strideXInBytes >= bridge.nvof_grid_width)
+                                        ? bridge.nvof_cost_stride.strideInfo[0].strideXInBytes
+                                        : bridge.nvof_grid_width;
+    return true;
+}
+
+// Runs optical flow on the staged input and reference frames. The caller must hold remaster_mutex.
+bool nvofRun(RtxNgxBridge& bridge, void* stream, uint64_t* out_fwd_flow, uint64_t* out_bwd_flow,
+             uint64_t* out_cost, std::string* error, bool disable_temporal_hints = true);
+
+// Runs optical flow between two NV12 device frames and returns the forward-flow and cost device pointers.
+// Temporal hints stay disabled. The caller must hold remaster_mutex.
+bool nvofExecute(RtxNgxBridge& bridge, uint64_t prev_nv12, uint64_t curr_nv12, uint32_t pitch, void* stream,
+                 uint64_t* out_fwd_flow, uint64_t* out_bwd_flow, uint64_t* out_cost, std::string* error,
+                 bool disable_temporal_hints = true) {
+    if (!bridge.nvof_handle) {
+        if (error) *error = "NVOFA engine is not initialized";
+        return false;
+    }
+    const uint32_t width = bridge.nvof_width;
+    const uint32_t height = bridge.nvof_height;
+    const uint32_t dst_pitch = bridge.nvof_input_pitch;
+    const uint32_t dst_y_rows = bridge.nvof_input_rows;
+
+    auto copyNv12 = [&](uint64_t src, uint64_t dst) -> bool {
+        CUDA_MEMCPY2D_V2 copy{};
+        copy.srcMemoryType = 2;
+        copy.dstMemoryType = 2;
+        copy.WidthInBytes = width;
+        copy.Height = height;
+        copy.srcDevice = src;
+        copy.srcPitch = pitch;
+        copy.dstDevice = dst;
+        copy.dstPitch = dst_pitch;
+        if (rtx_ngx::nv_cuda::memcpy2DAsync(&copy, stream) != 0) return false;
+        copy.Height = height / 2;
+        copy.srcDevice = src + static_cast<uint64_t>(pitch) * height;
+        copy.dstDevice = dst + static_cast<uint64_t>(dst_pitch) * dst_y_rows;
+        return rtx_ngx::nv_cuda::memcpy2DAsync(&copy, stream) == 0;
+    };
+    if (!copyNv12(prev_nv12, bridge.nvof_input_devptr) ||
+        !copyNv12(curr_nv12, bridge.nvof_ref_devptr)) {
+        if (error) *error = "Failed to stage the NVOFA input frames";
+        return false;
+    }
+    return nvofRun(bridge, stream, out_fwd_flow, out_bwd_flow, out_cost, error, disable_temporal_hints);
+}
+
+// Runs optical flow on the staged input and reference frames. The caller must hold remaster_mutex.
+bool nvofRun(RtxNgxBridge& bridge, void* stream, uint64_t* out_fwd_flow, uint64_t* out_bwd_flow,
+             uint64_t* out_cost, std::string* error, bool disable_temporal_hints) {
+    if (!bridge.nvof_handle) {
+        if (error) *error = "NVOFA engine is not initialized";
+        return false;
+    }
+    // NVOFA executes on the streams bound by nvOFSetIOCudaStreams during nvofInit; this parameter is kept for the
+    // caller's symmetry with the other launch helpers and has no use here.
+    (void)stream;
+    rtx_ngx::NV_OF_EXECUTE_INPUT_PARAMS inParams{};
+    inParams.inputFrame = bridge.nvof_buffer[0];
+    inParams.referenceFrame = bridge.nvof_buffer[1];
+    // Temporal hints carry flow history across pairs; they must be dropped on the
+    // first pair of a shot or after a seek/discontinuity (SPEC §3.3).
+    inParams.disableTemporalHints = disable_temporal_hints ? 1 : 0;
+
+    rtx_ngx::NV_OF_EXECUTE_OUTPUT_PARAMS outParams{};
+    outParams.outputBuffer = bridge.nvof_buffer[2];
+    outParams.outputCostBuffer = bridge.nvof_buffer[3];
+
+    const rtx_ngx::NV_OF_STATUS st = bridge.nvof_api.nvOFExecute(bridge.nvof_handle, &inParams, &outParams);
+    if (st != rtx_ngx::NV_OF_SUCCESS) {
+        if (error) *error = "nvOFExecute failed with status " + std::to_string(st);
+        return false;
+    }
+    if (out_fwd_flow) *out_fwd_flow = bridge.nvof_flow_devptr;
+    if (out_bwd_flow) *out_bwd_flow = 0;
+    if (out_cost) *out_cost = bridge.nvof_cost_devptr;
+    return true;
+}
+
+}  // namespace
 
 namespace {
 
@@ -127,7 +573,6 @@ std::tuple<bool, bool, bool> probeSdk() {
 #if defined(RTX_HAVE_NGX_SDK)
     host = true;
 #endif
-#if defined(_WIN32)
     const std::wstring directory = rtx_ngx::plugin_directory();
     auto present = [&directory](const wchar_t* name) {
         const std::wstring path = directory + L"\\" + name;
@@ -136,7 +581,6 @@ std::tuple<bool, bool, bool> probeSdk() {
     };
     vsr = present(L"nvngx_vsr.dll");
     truehdr = present(L"nvngx_truehdr.dll");
-#endif
     return {vsr, truehdr, host};
 }
 
@@ -167,8 +611,8 @@ bool validConfig(const RtxNgxBridgeConfig* config) {
 bool ensurePlaybackRing(RtxNgxBridge* impl) {
     rtx_ngx::D3D12Interop& interop = *impl->interop;
     std::string error;
-    if (!interop.create_shared_buffer_ring(3u, static_cast<uint32_t>(impl->config.input_width),
-                                           static_cast<uint32_t>(impl->config.input_height), 4u, &error)) {
+    if (!interop.create_shared_buffer_ring(3u, static_cast<uint32_t>(impl->config.output_width),
+                                           static_cast<uint32_t>(impl->config.output_height), 4u, &error)) {
         impl->error = "rtx_ngx_bridge_create(playback): " + error;
         return false;
     }
@@ -182,12 +626,7 @@ bool ensurePlaybackRing(RtxNgxBridge* impl) {
 
 void copyText(char* destination, size_t capacity, const std::string& text) {
     if (!destination || capacity == 0) return;
-#if defined(_WIN32)
     strncpy_s(destination, capacity, text.c_str(), _TRUNCATE);
-#else
-    std::strncpy(destination, text.c_str(), capacity - 1);
-    destination[capacity - 1] = '\0';
-#endif
 }
 
 #if defined(RTX_HAVE_NGX_SDK)
@@ -209,6 +648,8 @@ bool ensureRemasterResources(RtxNgxBridge* impl) {
                 for (uint64_t& allocated : impl->p010_ring) {
                     if (allocated != 0) {
                         std::string ignored;
+                        // Cleanup after a failed allocation: the error below is the one that matters; a failed
+                        // free only leaks memory that the bridge teardown reclaims.
                         (void)interop.free_device(allocated, &ignored);
                         allocated = 0;
                     }
@@ -254,7 +695,7 @@ bool ensurePreviewResources(RtxNgxBridge* impl) {
     rtx_ngx::D3D12Interop& interop = *impl->interop;
     std::string error;
     constexpr uint32_t kPreviewSlots = 3;
-    if (!interop.create_shared_buffer_ring(kPreviewSlots, 960u, 540u, 4u, &error)) {
+    if (!interop.create_shared_buffer_ring(kPreviewSlots, RTX_PREVIEW_ENVELOPE, RTX_PREVIEW_ENVELOPE, 4u, &error)) {
         impl->error = "rtx_ngx_bridge_remaster: " + error;
         return false;
     }
@@ -279,6 +720,8 @@ bool ensureInterpBuffer(RtxNgxBridge* impl, size_t needed) {
     if (impl->interp_buffer != 0 && impl->interp_bytes >= needed) return true;
     if (impl->interp_buffer != 0) {
         std::string ignored;
+        // Reallocation path: the old buffer is being replaced; a failed free only leaks memory that the bridge
+        // teardown reclaims, while the new allocation error below is the one that matters.
         (void)impl->interop->free_device(impl->interp_buffer, &ignored);
         impl->interp_buffer = 0;
         impl->interp_bytes = 0;
@@ -289,6 +732,40 @@ bool ensureInterpBuffer(RtxNgxBridge* impl, size_t needed) {
     if (!impl->interop->alloc_pitched(&pointer, &p, needed, 1, &error)) return false;
     impl->interp_buffer = pointer;
     impl->interp_bytes = needed;
+    // Neutral content before first use: a frame presented from an unwritten region must show
+    // gray, never the green of zeroed chroma (YUV 0,0,0) - and 0x80 bytes are neutral in both
+    // 8-bit NV12 (128/128) and P010 (0x8080 >> 6 = 514).
+    if (rtx_ngx::nv_cuda::memsetD32Async != nullptr && impl->interop->pack_stream() != nullptr) {
+        if (rtx_ngx::nv_cuda::memsetD32Async(pointer, 0x80808080u, needed / 4u, impl->interop->pack_stream()) != 0) {
+            impl->error = "rtx_ngx_bridge_interp_buffer: cannot initialise the interpolation buffer";
+            return false;
+        }
+    }
+    return true;
+}
+
+bool ensureInterpSlot(RtxNgxBridge* impl, uint32_t slot, size_t needed) {
+    if (impl->interp_slot[slot] != 0 && impl->interp_slot_bytes[slot] >= needed) return true;
+    if (impl->interp_slot[slot] != 0) {
+        std::string ignored;
+        // Reallocation path: see ensureInterpBuffer; the failed free is not the error that matters.
+        (void)impl->interop->free_device(impl->interp_slot[slot], &ignored);
+        impl->interp_slot[slot] = 0;
+        impl->interp_slot_bytes[slot] = 0;
+    }
+    uint64_t pointer = 0;
+    size_t p = 0;
+    std::string error;
+    if (!impl->interop->alloc_pitched(&pointer, &p, needed, 1, &error)) return false;
+    impl->interp_slot[slot] = pointer;
+    impl->interp_slot_bytes[slot] = needed;
+    // Neutral content before first use (see ensureInterpBuffer): gray, never the green of zeroed chroma.
+    if (rtx_ngx::nv_cuda::memsetD32Async != nullptr && impl->interop->pack_stream() != nullptr) {
+        if (rtx_ngx::nv_cuda::memsetD32Async(pointer, 0x80808080u, needed / 4u, impl->interop->pack_stream()) != 0) {
+            impl->error = "rtx_ngx_bridge_interp_slot: cannot initialise the interpolation slot";
+            return false;
+        }
+    }
     return true;
 }
 
@@ -336,17 +813,21 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_create(const RtxNgxBridgeCon
         impl->error = error.empty() ? "D3D12/CUDA interop initialisation failed" : error;
         return impl->interop->deviceLost() ? RTX_ERR_DEVICE_LOST : RTX_ERR_ARCH_UNSUPPORTED;
     }
-    if (config->reserved[0] == 1u) {
-        impl->headless_playback = true;
+    // Headless playback bridges skip the NGX evaluator unless the player asks for VSR or TrueHDR.
+    const bool headless = config->reserved[0] == 1u;
+    const bool need_vsr = config->output_width > config->input_width ||
+                          config->output_height > config->input_height;
+    const bool need_truehdr = config->enable_truehdr != 0;
+    const bool require_vsr = need_vsr && (!headless || config->vsr_quality > 0);
+    const bool needs_ngx = !headless || require_vsr || need_truehdr;
+    impl->headless_playback = headless;
+    if (!needs_ngx) {
         if (!ensurePlaybackRing(impl.get())) return RTX_ERR_OUT_OF_MEMORY;
         impl->error.clear();
         *bridge = impl.release();
         return RTX_OK;
     }
-    const bool need_vsr = config->output_width > config->input_width ||
-                          config->output_height > config->input_height;
-    const bool need_truehdr = config->enable_truehdr != 0;
-    if (const std::string missing = missingComponents(impl->sdk, need_vsr, need_truehdr); !missing.empty()) {
+    if (const std::string missing = missingComponents(impl->sdk, require_vsr, need_truehdr); !missing.empty()) {
         impl->error = "rtx_ngx_bridge: the RTX Video SDK is incomplete for this configuration; missing: " + missing + ".";
         return RTX_ERR_NGX;
     }
@@ -359,6 +840,7 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_create(const RtxNgxBridgeCon
         return impl->interop->pollDeviceLost(nullptr) ? RTX_ERR_DEVICE_LOST : RTX_ERR_NGX;
     }
 #endif
+    if (headless && !ensurePlaybackRing(impl.get())) return RTX_ERR_OUT_OF_MEMORY;
     impl->error.clear();
     *bridge = impl.release();
     return RTX_OK;
@@ -386,13 +868,10 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_get_remaster_stats(
 RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
     RtxNgxBridge* bridge, const RtxNgxRemasterInput* input, RtxNgxRemasterOutput* output,
     RtxNgxRemasterStats* stats) {
+    // stats is an optional out-parameter (null is accepted, written back at the end); no value is ignored.
     (void)stats;
     if (!bridge || !validRemasterInput(input) || !output) return RTX_ERR_INVALID_ARGUMENT;
     if (!bridge->interop || !bridge->interop->valid()) return RTX_ERR_INVALID_ARGUMENT;
-#if !defined(RTX_HAVE_NGX_SDK)
-    bridge->error = "rtx_ngx_bridge_remaster: this bridge was built without the RTX Video SDK";
-    return RTX_ERR_NGX;
-#else
     if (!bridge->ngx) {
         bridge->error = "rtx_ngx_bridge_remaster: the NGX evaluator is not initialised";
         return RTX_ERR_NGX;
@@ -476,8 +955,8 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
     const int32_t input_is_scrgb = (bridge->config.enable_truehdr != 0) ? 1 : 0;
     const float linear_scale_nits = (bridge->config.enable_truehdr != 0) ? 80.0f : 1.0f;
     const uint64_t preview_ptr = input->preview_rgba10_ptr;
-    const int32_t preview_w = preview_ptr ? 960 : 0;
-    const int32_t preview_h = preview_ptr ? 540 : 0;
+    const int32_t preview_w = preview_ptr ? static_cast<int32_t>(bridge->interop->previewRingWidth()) : 0;
+    const int32_t preview_h = preview_ptr ? static_cast<int32_t>(bridge->interop->previewRingHeight()) : 0;
     const int32_t preview_pitch_px = preview_ptr ? static_cast<int32_t>(bridge->preview_pitch / 4u) : 0;
     const float split_x = preview_ptr ? input->split_x_norm : -1.0f;
     const uint64_t src_surface =
@@ -563,7 +1042,6 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
     if (stats) *stats = bridge->remaster_stats;
     bridge->error.clear();
     return RTX_OK;
-#endif
 }
 
 RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_set_lut3d(
@@ -616,7 +1094,7 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_download_preview(
     }
     const uint32_t ring_h = bridge->interop->previewRingHeight() > 0u
         ? bridge->interop->previewRingHeight()
-        : 540u;
+        : RTX_PREVIEW_ENVELOPE;
     const size_t needed = static_cast<size_t>(bridge->preview_pitch) * static_cast<size_t>(ring_h);
     if (destination_bytes < needed) {
         bridge->error = "rtx_ngx_bridge_download_preview: destination is too small";
@@ -648,6 +1126,7 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_upload_frame(
     if (needed > bridge->upload_bytes) {
         if (bridge->upload_buffer != 0) {
             std::string ignored;
+            // Reallocation path: a failed free only leaks memory reclaimed at bridge teardown.
             (void)interop.free_device(bridge->upload_buffer, &ignored);
             bridge->upload_buffer = 0;
             bridge->upload_bytes = 0;
@@ -681,9 +1160,21 @@ RTX_SHIM_API uint64_t RTX_SHIM_CALL rtx_ngx_bridge_get_interp_buffer(
     return ensureInterpBuffer(bridge, needed) ? bridge->interp_buffer : 0;
 }
 
-RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_nv12(
-    RtxNgxBridge* bridge, uint64_t prev_nv12, uint64_t curr_nv12,
-    uint32_t pitch, float alpha, uint64_t out_nv12) {
+RTX_SHIM_API uint64_t RTX_SHIM_CALL rtx_ngx_bridge_get_interp_slot(
+    RtxNgxBridge* bridge, uint32_t slot, uint32_t pitch, uint32_t height) {
+    if (!bridge || !bridge->interop || !bridge->interop->valid() || slot >= 4u || pitch == 0 || height == 0) {
+        return 0;
+    }
+    std::lock_guard<std::mutex> lock(bridge->remaster_mutex);
+    const size_t needed = static_cast<size_t>(pitch) * height * 3u / 2u;
+    return ensureInterpSlot(bridge, slot, needed) ? bridge->interp_slot[slot] : 0;
+}
+
+// Shared NVOFA NV12 interpolation body: shot-boundary block-SAD guard, optional
+// warp blocking for the strobe/black guards, and temporal-hint control (P-4).
+static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, uint64_t curr_nv12,
+                                    uint32_t pitch, float alpha, uint64_t out_nv12,
+                                    bool disable_temporal_hints, bool block_warp) {
     if (!bridge || prev_nv12 == 0 || curr_nv12 == 0 || pitch == 0 ||
         !bridge->interop || !bridge->interop->valid()) {
         return RTX_ERR_INVALID_ARGUMENT;
@@ -702,66 +1193,205 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_nv12(
         if (!ensureInterpBuffer(bridge, static_cast<size_t>(pitch) * height * 3u / 2u)) return RTX_ERR_OUT_OF_MEMORY;
         out_nv12 = bridge->interp_buffer;
     }
-    if (!bridge->nvof_engine || bridge->nvof_engine->width() != width || bridge->nvof_engine->height() != height) {
-        bridge->nvof_engine = std::make_unique<rtx_ngx::NvofEngine>();
+    if (!bridge->nvof_handle || bridge->nvof_width != width || bridge->nvof_height != height) {
+        nvofRelease(*bridge);
         std::string of_err;
-        if (!bridge->nvof_engine->init(bridge->interop->context(), width, height, bridge->interop->pack_stream(), &of_err)) {
-            return rtx_ngx::launchNvofWarpNv12(prev_nv12, curr_nv12, 0, 0, 0, pitch, width, height,
-                                               (width + 3u) / 4u, (height + 3u) / 4u, alpha, out_nv12,
-                                               bridge->interop->pack_stream());
+        if (!nvofInit(*bridge, width, height, &of_err)) {
+            bridge->error = "rtx_ngx_bridge_interpolate_nv12: " + of_err;
+            return RTX_ERR_NGX;
         }
     }
-    bridge->last_nvof_scene_cut = 0;
-    // Phase 13 (Wave A-1): GPU 8x8 block-SAD shot-boundary detector (eliminates
-    // 8-row CPU sampling & missing stream_synchronize race).
+    bridge->last_block_sad_valid = false;
+    // Phase 13 (Wave A-1): GPU 8x8 block-SAD detector.  The bridge publishes only the raw
+    // motion grid; ShotGroupSegmenter (Core) owns the scene-cut decision (SPEC §3.2).
     if (width >= 16u && height >= 16u && rtx_ngx::nv_cuda::loaded()) {
         if (bridge->nvof_d_block_sad == 0) {
-            (void)rtx_ngx::nv_cuda::memAlloc(&bridge->nvof_d_block_sad, 64u * sizeof(uint32_t));
+            if (rtx_ngx::nv_cuda::memAlloc(&bridge->nvof_d_block_sad, 64u * sizeof(uint32_t)) != 0) {
+                bridge->error = "rtx_ngx_bridge_interpolate_nv12: cannot allocate the block-SAD buffer";
+                return RTX_ERR_OUT_OF_MEMORY;
+            }
         }
         if (bridge->nvof_d_block_sad != 0) {
             void* stream = bridge->interop->pack_stream();
-            (void)rtx_ngx::nv_cuda::memsetD32Async(bridge->nvof_d_block_sad, 0, 64u, stream);
-            (void)rtx_ngx::launchEvalBlockSad8x8(prev_nv12, curr_nv12, pitch, width, height,
-                                                 bridge->nvof_d_block_sad, stream);
+            if (rtx_ngx::nv_cuda::memsetD32Async(bridge->nvof_d_block_sad, 0, 64u, stream) != 0 ||
+                rtx_ngx::launchEvalBlockSad8x8(prev_nv12, curr_nv12, pitch, width, height,
+                                              bridge->nvof_d_block_sad, stream) != RTX_OK) {
+                bridge->error = "rtx_ngx_bridge_interpolate_nv12: block-SAD detection failed";
+                return RTX_ERR_INTERNAL;
+            }
             std::string sync_err;
-            (void)bridge->interop->stream_synchronize(stream, &sync_err);
+            if (!bridge->interop->stream_synchronize(stream, &sync_err)) {
+                bridge->error = "rtx_ngx_bridge_interpolate_nv12: " + sync_err;
+                return RTX_ERR_INTERNAL;
+            }
             std::array<uint32_t, 64> block_sad{};
-            if (rtx_ngx::nv_cuda::memcpyDtoH(block_sad.data(), bridge->nvof_d_block_sad, sizeof(block_sad)) == 0 &&
-                rtx_ngx::evalBlockSadSceneCut(block_sad, width, height, bridge->nvof_ema_motion)) {
-                bridge->last_nvof_scene_cut = 1;
+            if (rtx_ngx::nv_cuda::memcpyDtoH(block_sad.data(), bridge->nvof_d_block_sad, sizeof(block_sad)) == 0) {
+                std::memcpy(bridge->last_block_sad, block_sad.data(), sizeof(block_sad));
+                bridge->last_block_sad_valid = true;
+            }
+            if (block_warp) {
                 const uint64_t clean_src = (alpha < 0.5f) ? prev_nv12 : curr_nv12;
                 const size_t nv12_bytes = static_cast<size_t>(pitch) * height * 3u / 2u;
-                (void)rtx_ngx::nv_cuda::memcpyDtoDAsync(out_nv12, clean_src, nv12_bytes, stream);
-                (void)bridge->interop->stream_synchronize(stream, &sync_err);
+                if (rtx_ngx::nv_cuda::memcpyDtoDAsync(out_nv12, clean_src, nv12_bytes, stream) != 0 ||
+                    !bridge->interop->stream_synchronize(stream, &sync_err)) {
+                    bridge->error = "rtx_ngx_bridge_interpolate_nv12: endpoint copy failed";
+                    return RTX_ERR_INTERNAL;
+                }
                 return RTX_OK;
             }
         }
     }
     uint64_t fwd_flow = 0, bwd_flow = 0, cost_buffer = 0;
     std::string exec_err;
-    RtxResult res = RTX_OK;
-    if (!bridge->nvof_engine->execute(prev_nv12, curr_nv12, pitch, bridge->interop->pack_stream(),
-                                      &fwd_flow, &bwd_flow, &cost_buffer, &exec_err)) {
-        res = rtx_ngx::launchNvofWarpNv12(prev_nv12, curr_nv12, 0, 0, 0, pitch, width, height,
-                                          (width + 3u) / 4u, (height + 3u) / 4u, alpha, out_nv12,
-                                          bridge->interop->pack_stream(), 0, 0);
-    } else {
-        res = rtx_ngx::launchNvofWarpNv12(prev_nv12, curr_nv12, fwd_flow, bwd_flow, cost_buffer, pitch, width, height,
-                                          bridge->nvof_engine->gridWidth(), bridge->nvof_engine->gridHeight(),
-                                          alpha, out_nv12, bridge->interop->pack_stream(),
-                                          bridge->nvof_engine->flowStrideBytes(), bridge->nvof_engine->costStrideBytes());
+    if (!nvofExecute(*bridge, prev_nv12, curr_nv12, pitch, bridge->interop->pack_stream(),
+                     &fwd_flow, &bwd_flow, &cost_buffer, &exec_err, disable_temporal_hints)) {
+        bridge->error = "rtx_ngx_bridge_interpolate_nv12: " + exec_err;
+        return RTX_ERR_NGX;
     }
+    const RtxResult res = rtx_ngx::launchNvofWarpNv12(prev_nv12, curr_nv12, fwd_flow, bwd_flow, cost_buffer, pitch, width, height,
+                                      bridge->nvof_grid_width, bridge->nvof_grid_height,
+                                      alpha, out_nv12, bridge->interop->pack_stream(),
+                                      bridge->nvof_flow_stride_bytes, bridge->nvof_cost_stride_bytes);
     if (res == RTX_OK) {
         std::string sync_err;
-        (void)bridge->interop->stream_synchronize(bridge->interop->pack_stream(), &sync_err);
+        if (!bridge->interop->stream_synchronize(bridge->interop->pack_stream(), &sync_err)) {
+            bridge->error = "rtx_ngx_bridge_interpolate_nv12: " + sync_err;
+            return RTX_ERR_INTERNAL;
+        }
     }
     return res;
 }
 
-RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_consume_nvof_scene_cut(RtxNgxBridge* bridge) {
-    if (!bridge) return 0;
+RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_nv12(
+    RtxNgxBridge* bridge, uint64_t prev_nv12, uint64_t curr_nv12,
+    uint32_t pitch, float alpha, uint64_t out_nv12) {
+    // Legacy contract: temporal hints always dropped, warp never blocked externally.
+    return interpolateNv12Bridge(bridge, prev_nv12, curr_nv12, pitch, alpha, out_nv12,
+                                 /*disable_temporal_hints=*/true, /*block_warp=*/false);
+}
+
+RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_nv12_ex(
+    RtxNgxBridge* bridge, uint64_t prev_nv12, uint64_t curr_nv12,
+    uint32_t pitch, float alpha, uint64_t out_nv12,
+    int32_t temporal_hints, int32_t block_warp) {
+    return interpolateNv12Bridge(bridge, prev_nv12, curr_nv12, pitch, alpha, out_nv12,
+                                 /*disable_temporal_hints=*/temporal_hints != 0,
+                                 /*block_warp=*/block_warp != 0);
+}
+
+RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_last_block_sad(
+    RtxNgxBridge* bridge, uint32_t* out_block_sad) {
+    if (!bridge || !out_block_sad) return RTX_ERR_INVALID_ARGUMENT;
     std::lock_guard<std::mutex> lock(bridge->remaster_mutex);
-    return std::exchange(bridge->last_nvof_scene_cut, 0);
+    if (!bridge->last_block_sad_valid) return RTX_ERR_NOT_FOUND;
+    std::memcpy(out_block_sad, bridge->last_block_sad, sizeof(bridge->last_block_sad));
+    return RTX_OK;
+}
+
+// Shared 10-bit interpolation body.  NVOFA estimates the flow on the top 8 bits, which it accepts
+// as NV12; the warp blends the 10-bit samples.  width/height describe the P010 frames, which may
+// live at the upscaled output resolution instead of the source resolution.  temporal_hints follows
+// the P-4 shot-group contract.
+static int32_t interpolateP010Bridge(RtxNgxBridge* bridge, uint64_t prev_y, uint64_t prev_uv,
+                                     uint64_t curr_y, uint64_t curr_uv, uint32_t pitch,
+                                     uint32_t width, uint32_t height, float alpha,
+                                     uint64_t out_y, uint64_t out_uv,
+                                     bool disable_temporal_hints) {
+    if (!bridge || prev_y == 0 || prev_uv == 0 || curr_y == 0 || curr_uv == 0 || out_y == 0 ||
+        out_uv == 0 || pitch == 0 || width == 0 || height == 0 || !bridge->interop ||
+        !bridge->interop->valid()) {
+        return RTX_ERR_INVALID_ARGUMENT;
+    }
+    std::lock_guard<std::mutex> lock(bridge->remaster_mutex);
+    std::string ctx_err;
+    if (!bridge->interop->bind_context(&ctx_err)) {
+        bridge->error = "rtx_ngx_bridge_nvof_p010: " + ctx_err;
+        return RTX_ERR_INTERNAL;
+    }
+    if (!bridge->nvof_handle || bridge->nvof_width != width || bridge->nvof_height != height) {
+        nvofRelease(*bridge);
+        std::string of_err;
+        if (!nvofInit(*bridge, width, height, &of_err)) {
+            bridge->error = "rtx_ngx_bridge_nvof_p010: " + of_err;
+            return RTX_ERR_NGX;
+        }
+    }
+    bridge->last_block_sad_valid = false;
+    void* stream = bridge->interop->pack_stream();
+    const uint32_t dst_pitch = bridge->nvof_input_pitch;
+    const uint64_t in_y = bridge->nvof_input_devptr;
+    const uint64_t ref_y = bridge->nvof_ref_devptr;
+    const uint64_t in_uv = in_y + static_cast<uint64_t>(dst_pitch) * bridge->nvof_input_rows;
+    const uint64_t ref_uv = ref_y + static_cast<uint64_t>(dst_pitch) * bridge->nvof_input_rows;
+    RtxResult res = rtx_ngx::launchP010ToNv12(prev_y, prev_uv, in_y, in_uv, pitch, dst_pitch, width, height,
+                                              stream);
+    if (res == RTX_OK) {
+        res = rtx_ngx::launchP010ToNv12(curr_y, curr_uv, ref_y, ref_uv, pitch, dst_pitch, width, height, stream);
+    }
+    if (res != RTX_OK) {
+        bridge->error = std::string("rtx_ngx_bridge_nvof_p010: ") + rtx_ngx::interpLastError();
+        return res;
+    }
+    // Phase 13 (Wave A-1): GPU 8x8 block-SAD detector on the staged 8-bit views.  The bridge
+    // publishes only the raw motion grid; ShotGroupSegmenter (Core) owns the decision (SPEC §3.2).
+    if (width >= 16u && height >= 16u && rtx_ngx::nv_cuda::loaded()) {
+        if (bridge->nvof_d_block_sad == 0) {
+            if (rtx_ngx::nv_cuda::memAlloc(&bridge->nvof_d_block_sad, 64u * sizeof(uint32_t)) != 0) {
+                bridge->error = "rtx_ngx_bridge_nvof_p010: cannot allocate the block-SAD buffer";
+                return RTX_ERR_OUT_OF_MEMORY;
+            }
+        }
+        if (bridge->nvof_d_block_sad != 0) {
+            if (rtx_ngx::nv_cuda::memsetD32Async(bridge->nvof_d_block_sad, 0, 64u, stream) != 0 ||
+                rtx_ngx::launchEvalBlockSad8x8(in_y, ref_y, dst_pitch, width, height,
+                                              bridge->nvof_d_block_sad, stream) != RTX_OK) {
+                bridge->error = "rtx_ngx_bridge_nvof_p010: block-SAD detection failed";
+                return RTX_ERR_INTERNAL;
+            }
+            std::string sync_err;
+            if (!bridge->interop->stream_synchronize(stream, &sync_err)) {
+                bridge->error = "rtx_ngx_bridge_nvof_p010: " + sync_err;
+                return RTX_ERR_INTERNAL;
+            }
+            std::array<uint32_t, 64> block_sad{};
+            if (rtx_ngx::nv_cuda::memcpyDtoH(block_sad.data(), bridge->nvof_d_block_sad, sizeof(block_sad)) == 0) {
+                std::memcpy(bridge->last_block_sad, block_sad.data(), sizeof(block_sad));
+                bridge->last_block_sad_valid = true;
+            }
+        }
+    }
+    uint64_t fwd_flow = 0, bwd_flow = 0, cost_buffer = 0;
+    std::string exec_err;
+    if (!nvofRun(*bridge, stream, &fwd_flow, &bwd_flow, &cost_buffer, &exec_err, disable_temporal_hints)) {
+        bridge->error = "rtx_ngx_bridge_nvof_p010: " + exec_err;
+        return RTX_ERR_NGX;
+    }
+    // Only the forward flow is estimated; it steers both warp directions, as the NV12 kernel does with one flow.
+    res = rtx_ngx::launchNvofWarpP010(prev_y, prev_uv, curr_y, curr_uv, fwd_flow, fwd_flow, pitch, width, height,
+                                      bridge->nvof_grid_width, bridge->nvof_grid_height,
+                                      bridge->nvof_flow_stride_bytes,
+                                      bridge->nvof_cost_devptr, bridge->nvof_cost_stride_bytes,
+                                      alpha, out_y, out_uv, stream);
+    if (res != RTX_OK) {
+        bridge->error = std::string("rtx_ngx_bridge_nvof_p010: ") + rtx_ngx::interpLastError();
+        return res;
+    }
+    std::string sync_err;
+    if (!bridge->interop->stream_synchronize(stream, &sync_err)) {
+        bridge->error = "rtx_ngx_bridge_nvof_p010: " + sync_err;
+        return RTX_ERR_INTERNAL;
+    }
+    return RTX_OK;
+}
+
+RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_p010_ex(
+    RtxNgxBridge* bridge, uint64_t prev_y, uint64_t prev_uv, uint64_t curr_y, uint64_t curr_uv,
+    uint32_t pitch, uint32_t width, uint32_t height, float alpha, uint64_t out_y, uint64_t out_uv,
+    int32_t temporal_hints, int32_t scene_max_sample_val) {
+    // scene_max_sample_val stays in the ABI for callers that still calibrate Core-side shot detection.
+    if (scene_max_sample_val <= 0) return RTX_ERR_INVALID_ARGUMENT;
+    return interpolateP010Bridge(bridge, prev_y, prev_uv, curr_y, curr_uv, pitch, width, height,
+                                 alpha, out_y, out_uv, temporal_hints != 0);
 }
 
 RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_init_rife(
@@ -839,7 +1469,10 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_rife(
     if (scene_cut) *scene_cut = local_scene_cut;
     if (rife_res == RTX_OK) {
         std::string sync_err;
-        (void)bridge->interop->stream_synchronize(bridge->interop->pack_stream(), &sync_err);
+        if (!bridge->interop->stream_synchronize(bridge->interop->pack_stream(), &sync_err)) {
+            bridge->error = "rtx_ngx_bridge_interpolate_rife: " + sync_err;
+            return RTX_ERR_INTERNAL;
+        }
     } else {
         bridge->error = "rtx_ngx_bridge_interpolate_rife: TensorRT RIFE inference failed";
     }
@@ -894,8 +1527,10 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_playback_pack(
     if (bridge->interop->previewRingWidth() < width ||
         bridge->interop->previewRingHeight() < height ||
         bridge->interop->previewRingRowBytes() < width * 4u) {
-        (void)bridge->interop->stream_synchronize(stream, &error);
-        error.clear();
+        if (!bridge->interop->stream_synchronize(stream, &error)) {
+            bridge->error = "rtx_ngx_bridge_playback_pack: " + error;
+            return RTX_ERR_INTERNAL;
+        }
         if (!bridge->interop->create_shared_buffer_ring(3u, width, height, 4u, &error)) {
             bridge->error = "rtx_ngx_bridge_playback_pack: " + error;
             return RTX_ERR_INTERNAL;

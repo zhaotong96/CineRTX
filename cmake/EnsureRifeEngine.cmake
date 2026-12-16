@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later WITH Plugin-Exception
 # File: cmake/EnsureRifeEngine.cmake
 # Purpose: Ensure official RIFE v4.25 orientation-dedicated TensorRT .engine files are present.
-#          Compiles rife_v4.25_landscape.engine and rife_v4.25_portrait.engine automatically
+#          Compiles the rife_v4.25_ultra/wide/square/tall.engine bucket models automatically
 #          using CineRTX --build-rife-engine if missing (Phase 11.4-F PKG-F2).
 
 if(NOT DEFINED EXE_DIR OR NOT DEFINED EXT_MODELS_DIR)

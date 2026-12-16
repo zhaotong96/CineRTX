@@ -132,8 +132,10 @@ public:
     FfmpegMuxer(const FfmpegMuxer&) = delete;
     FfmpegMuxer& operator=(const FfmpegMuxer&) = delete;
 
+    // fragmented: MP4/MOV output as empty_moov + frag_keyframe (a growing file a browser can play),
+    // instead of the default +faststart.
     [[nodiscard]] Result<void> open(const std::filesystem::path& path, const MediaInfo& info,
-                                    const Hdr10Metadata& hdr);
+                                    const Hdr10Metadata& hdr, bool fragmented = false);
     [[nodiscard]] Result<void> writePacket(const Packet& packet);
     [[nodiscard]] Result<void> writeAudioPacket(const Packet& packet) { return writePacket(packet); }
     [[nodiscard]] Result<void> finalize();

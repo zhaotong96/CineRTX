@@ -16,7 +16,6 @@
 #include "dyn_library.h"
 #include "nv_cuda_context.h"
 #include "nv_func_tables.h"
-#include "nv_trace.h"
 
 #include "ffnvcodec/dynlink_cuda.h"
 #if defined(__clang__)
@@ -256,9 +255,6 @@ struct RtxDecoder {
         create.target_rect.bottom = static_cast<short>(display_height);
 
         const CUresult result = createDecoder(&decoder, &create);
-        RTX_TRACE("decoder: cuvidCreateDecoder %dx%d (coded %dx%d, %d-bit) -> %d", display_width,
-                  display_height, coded_width, coded_height, bit_depth,
-                  static_cast<int>(result));
         if (result != CUDA_SUCCESS) {
             last_error = "cuvidCreateDecoder failed (CUDA error " +
                          std::to_string(static_cast<int>(result)) +
@@ -291,8 +287,6 @@ struct RtxDecoder {
         if (result != CUDA_SUCCESS) {
             last_error = "cuvidDecodePicture failed (CUDA error " +
                          std::to_string(static_cast<int>(result)) + ")";
-            RTX_TRACE("decoder: cuvidDecodePicture -> %d (pic idx %d, %u slices)",
-                      static_cast<int>(result), params->CurrPicIdx, params->nNumSlices);
             failed = true;
             return 0;
         }
@@ -305,11 +299,8 @@ struct RtxDecoder {
         if (info->picture_index < 0) {
             return 1;
         }
-        RTX_TRACE("decoder: display callback picture_index=%d ts=%lld", info->picture_index,
-                  static_cast<long long>(info->timestamp));
         if (free_slots.empty()) {
             last_error = "decode pool exhausted; release frames before submitting more";
-            RTX_TRACE("decoder: display callback rejected - decode pool exhausted");
 // CUVID_PKT_NOTIFY_EOS delivers a sentinel display callback with a
 // negative picture index; it is not a decoded surface.
             return 0;
@@ -333,13 +324,11 @@ struct RtxDecoder {
         process.unpaired_field = 0;
         process.output_stream = stream;
 
-        RTX_TRACE("decoder: map picture=%d slot=%u", info->picture_index, slot_index);
         int result = static_cast<int>(
             mapVideoFrame(decoder, info->picture_index, &source, &source_pitch,
                                     &process));
         if (result != CUDA_SUCCESS) {
             last_error = "cuvidMapVideoFrame64 failed";
-            RTX_TRACE("decoder: cuvidMapVideoFrame64 -> %d", result);
             failed = true;
             free_slots.push_front(slot_index);
             return 0;
@@ -447,8 +436,7 @@ rtx_shim_decoder_create(const RtxDecoderConfig* config, RtxDecoder** decoder) {
         delete self;
         return RTX_ERR_DLL_MISSING;
     }
-    if (!rtx_shim::openNvidiaLibrary(self->cuvid, "nvcuvid.dll", "libnvcuvid.so.1", true,
-                                     &error)) {
+    if (!rtx_shim::openNvidiaLibrary(self->cuvid, "nvcuvid.dll", true, &error)) {
         delete self;
         return RTX_ERR_DLL_MISSING;
     }
@@ -462,9 +450,6 @@ rtx_shim_decoder_create(const RtxDecoderConfig* config, RtxDecoder** decoder) {
         caps.eChromaFormat = cudaVideoChromaFormat_420;
         caps.nBitDepthMinus8 = static_cast<unsigned int>(self->bit_depth > 8 ? 2 : 0);
         const CUresult caps_result = self->getDecoderCaps(&caps);
-        RTX_TRACE("decoder: cuvidGetDecoderCaps codec=%d %d-bit -> %d supported=%d max=%ux%u",
-                  config->codec, self->bit_depth, static_cast<int>(caps_result),
-                  static_cast<int>(caps.bIsSupported), caps.nMaxWidth, caps.nMaxHeight);
         if (caps_result == CUDA_SUCCESS && caps.bIsSupported == 0) {
             delete self;
             return RTX_ERR_ARCH_UNSUPPORTED;
@@ -485,8 +470,6 @@ rtx_shim_decoder_create(const RtxDecoderConfig* config, RtxDecoder** decoder) {
     params.pfnDecodePicture = &RtxDecoder::decodeCallback;
     params.pfnDisplayPicture = &RtxDecoder::displayCallback;
     const CUresult result = self->createParser(&self->parser, &params);
-    RTX_TRACE("decoder: cuvidCreateVideoParser codec=%d -> %d", config->codec,
-              static_cast<int>(result));
     if (result != CUDA_SUCCESS || self->parser == nullptr) {
         delete self;
         return mapResult(result == CUDA_SUCCESS ? CUDA_ERROR_INVALID_VALUE : result);
@@ -542,8 +525,6 @@ rtx_shim_decoder_submit(RtxDecoder* decoder, const uint8_t* data, size_t size, i
     packet.payload = data;
     packet.timestamp = static_cast<CUvideotimestamp>(pts);
     const CUresult result = decoder->parseVideoData(decoder->parser, &packet);
-    RTX_TRACE("decoder: cuvidParseVideoData %zu bytes pts=%lld -> %d", size,
-              static_cast<long long>(pts), static_cast<int>(result));
     if (result != CUDA_SUCCESS) {
         return decoder->fail(mapResult(result), "cuvidParseVideoData failed");
     }
@@ -587,9 +568,7 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_shim_decoder_flush(RtxDecoder* decoder)
     packet.payload = nullptr;
     packet.payload_size = 0;
     packet.timestamp = 0;
-    RTX_TRACE("decoder: cuvidParseVideoData(end-of-stream) submitting");
     const CUresult result = decoder->parseVideoData(decoder->parser, &packet);
-    RTX_TRACE("decoder: cuvidParseVideoData(end-of-stream) -> %d", static_cast<int>(result));
     if (result != CUDA_SUCCESS) {
         return decoder->fail(mapResult(result), "cuvidParseVideoData(end-of-stream) failed");
     }
@@ -633,9 +612,7 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_shim_decoder_reset(RtxDecoder* decoder)
     packet.timestamp = 0;
 // 1. 同步 stream：前序异步导出拷贝（slot -> NVENC/消费方）必须先安全落盘，
 //    之后槽位才能立刻复用。
-    RTX_TRACE("decoder: cuvidParseVideoData(discontinuity) submitting");
     const CUresult result = decoder->parseVideoData(decoder->parser, &packet);
-    RTX_TRACE("decoder: cuvidParseVideoData(discontinuity) -> %d", static_cast<int>(result));
     if (result != CUDA_SUCCESS) {
         return decoder->fail(mapResult(result),
                              "cuvidParseVideoData(discontinuity) failed");

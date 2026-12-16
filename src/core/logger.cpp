@@ -33,6 +33,8 @@ constexpr std::string_view shortFileName(std::string_view path) noexcept {
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 #if defined(_WIN32)
+// Kept local: the logging path must not allocate on the heap, so it uses a stack buffer
+// instead of the shared rtx::str converters.
 void emitDebugViewUtf8(std::string_view line) noexcept {
     if (line.empty()) {
         return;
@@ -65,9 +67,6 @@ void emitDebugViewUtf8(std::string_view line) noexcept {
 
 void setLogLevel(LogLevel min_level) noexcept {
     g_min_level.store(min_level, std::memory_order_relaxed);
-}
-LogLevel currentLogLevel() noexcept {
-    return g_min_level.load(std::memory_order_relaxed);
 }
 void setConsoleLogEnabled(bool enabled) noexcept {
     g_console_enabled.store(enabled, std::memory_order_relaxed);

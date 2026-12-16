@@ -73,8 +73,6 @@ std::vector<std::wstring> getCandidateDirectories() {
 
 }  // namespace
 
-bool isRuntimeLoaded() noexcept { return g_nvinfer != nullptr; }
-bool isParserLoaded() noexcept { return g_nvonnxparser != nullptr; }
 int32_t getVersion() noexcept { return g_version; }
 
 bool loadRuntime(std::string* error) {

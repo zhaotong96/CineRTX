@@ -3,9 +3,9 @@
 
 #include "hw_transcode_internal.h"
 #include "rtx/audio_mixer_avx2.h"
-#include "rtx/vram_scheduler.h"
 #include "rtx/logger.h"
-#include <atomic>
+#include "rtx/param_schema.h"
+#include "rtx/string_utils.h"
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -29,19 +29,22 @@ namespace rtx {
 
 namespace {
 
-void writeWebuiPreviewBmpIfDue(NgxRemasterBridge& loader, RtxNgxBridge* bridge, uint32_t pitch) {
+void writeWebuiPreviewBmpIfDue(NgxRemasterBridge& loader, RtxNgxBridge* bridge, uint32_t pitch,
+                               HwTranscodeReport& report) {
 #if defined(_WIN32)
-    if (bridge == nullptr || pitch < 960u * 4u) return;
+    if (bridge == nullptr || pitch < RTX_PREVIEW_ENVELOPE * 4u) return;
     static std::atomic<int64_t> last_dump_ms{0};
     const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
     int64_t prev_ms = last_dump_ms.load(std::memory_order_relaxed);
-    if (now_ms - prev_ms < 66 || !last_dump_ms.compare_exchange_strong(prev_ms, now_ms)) {
+    // The WebUI media route polls at a few Hz; 4 Hz keeps the dump fresh without
+    // burning bandwidth on a synchronous device-to-host readback every 66 ms.
+    if (now_ms - prev_ms < 250 || !last_dump_ms.compare_exchange_strong(prev_ms, now_ms)) {
         return;
     }
 
-    constexpr uint32_t kW = 960u;
-    constexpr uint32_t kH = 540u;
+    constexpr uint32_t kW = RTX_PREVIEW_ENVELOPE;
+    constexpr uint32_t kH = RTX_PREVIEW_ENVELOPE;
     constexpr uint32_t kRowBytes = kW * 3u;
     constexpr uint32_t kPixelBytes = kRowBytes * kH;
     constexpr uint32_t kTotalBytes = 54u + kPixelBytes;
@@ -50,6 +53,8 @@ void writeWebuiPreviewBmpIfDue(NgxRemasterBridge& loader, RtxNgxBridge* bridge, 
     if (loader.downloadPreview(bridge, raw.data(), raw.size()) != RTX_OK) {
         return;
     }
+    report.preview_readback_bytes += raw.size();
+    ++report.preview_readback_count;
 
     std::vector<uint8_t> bmp(kTotalBytes, 0);
     bmp[0] = 'B';
@@ -95,7 +100,7 @@ void writeWebuiPreviewBmpIfDue(NgxRemasterBridge& loader, RtxNgxBridge* bridge, 
     }
     (void)MoveFileExW(tmp_path.c_str(), dst_path.c_str(), MOVEFILE_REPLACE_EXISTING);
 #else
-    (void)loader; (void)bridge; (void)pitch;
+    (void)loader; (void)bridge; (void)pitch; (void)report;
 #endif
 }
 
@@ -115,6 +120,11 @@ RemasterPipeline::~RemasterPipeline() {
 // Phase 11.2 (C-02)：流水线销毁即注销活动预览源；GUI 的下一次借用将安全
 // 空转（borrowActivePreview 返回 false），共享环随桥析构由 interop 回收。
     releasePrevLease();
+    if (p010_interp_y_ != 0 && cuda_drv::loaded && cuda_drv::mem_free) {
+        (void)cuda_drv::mem_free(p010_interp_y_);
+        p010_interp_y_ = 0;
+        p010_interp_uv_ = 0;
+    }
 }
 bool RemasterPipeline::consumerStopped() const noexcept {
     const bool cancelled = (options_.cancel != nullptr && options_.cancel->load(std::memory_order_relaxed));
@@ -160,6 +170,15 @@ Result<void> RemasterPipeline::initDecodeAndDemuxStage() {
     if (info.duration_ms > 0 && frame_rate.num > 0 && frame_rate.den > 0) {
         estimated_total_frames_ = info.duration_ms * frame_rate.num / (1000 * static_cast<int64_t>(frame_rate.den));
     }
+    // P-13: the executable plan is the single topology authority.  The card
+    // order requested by the profile is checked against it here, at engine
+    // start (structural + plan consistency); the effective topology is logged
+    // in initRemasterAndFgStage once the backend routing is known.
+    if (const std::string_view reason = pipelineOrderRejectReason(
+            options_, pipelineCardTrack(options_), info.width, info.height, target_w, target_h);
+        !reason.empty()) {
+        return err(ErrorCode::InvalidArgument, std::format("pipeline order rejected: {}", reason));
+    }
     cuda_drv::init();
     NgxRemasterBridge::publishActivePreviewBridge(session_->bridgeLoader(), session_->bridge());
     return {};
@@ -170,6 +189,43 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
 // Phase 11.2 (C-02)：把本流水线的桥注册为监看消费者眼中的活动预览源；
 // 槽位空闲标志随发布清零，跨作业互不残留。
     const bool rife_requested = fruc_enabled && !options_.rife_engine_path.empty();
+
+    // Phase 14 (P-5): VSR-first interpolates the remastered P010 frames at the output
+    // resolution through the 10-bit NVOFA warp.  RIFE always interpolates 8-bit NV12
+    // at source resolution, so its effective topology is FG-first regardless of the
+    // requested order; the routing is logged, never an error.
+    vsr_first_active_ = options_.vsr_before_fg && !rife_requested;
+    if (options_.vsr_before_fg && rife_requested) {
+        logInfo("RIFE interpolates at source resolution: effective topology is FG-first (requested order ignored)");
+    }
+    // Log the topology the engine actually executes, so the UI acceptance check
+    // compares against reality (not the requested order).
+    {
+        PipelinePlan effective = evaluatePipelinePlan(options_, session_->info().width,
+                                                     session_->info().height,
+                                                     session_->targetWidth(), session_->targetHeight());
+        auto& stages = std::get<0>(effective);
+        const std::size_t count = std::get<1>(effective);
+        if (options_.vsr_before_fg && !vsr_first_active_ && fruc_enabled) {
+            std::size_t vsr_index = count;
+            std::size_t fruc_index = count;
+            for (std::size_t i = 0; i < count; ++i) {
+                if (stages[i] == PipelineStage::Vsr) vsr_index = i;
+                if (stages[i] == PipelineStage::Fruc) fruc_index = i;
+            }
+            if (vsr_index < count && fruc_index < count) {
+                std::swap(stages[vsr_index], stages[fruc_index]);
+            }
+        }
+        logInfo(formatPipelineTopology(effective));
+    }
+    if (vsr_first_active_) {
+        if (!session_->bridgeLoader().hasInterpP010ExApi()) {
+            return err(ErrorCode::Unsupported,
+                       "the loaded rtx_ngx_bridge.dll lacks the ABI v9 P010 interpolation entry");
+        }
+        cuda_drv::init();
+    }
 
     if (rife_requested) {
         if (!session_->bridgeLoader().hasRifeApi()) {
@@ -182,7 +238,7 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
         // without silent fg-first override, and apply adaptive infer_scale for 4K/ultrawide workloads.
         // Doc 57 (Task 1): synthesizeAndRemasterWindow always feeds decoded native NV12 surfaces
         // into RIFE before VSR remaster; lock RIFE init geometry strictly to native info.width x info.height.
-        const bool use_fg_first = true;
+        // Phase 14 (P-5): RIFE always runs FG-first; the requested pipeline order cannot apply to it.
         const uint32_t rife_w = static_cast<uint32_t>(session_->info().width);
         const uint32_t rife_h = static_cast<uint32_t>(session_->info().height);
         if (rife_w == 0u || rife_h == 0u || (rife_w & 1u) != 0u || (rife_h & 1u) != 0u) {
@@ -193,7 +249,9 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
         const float rife_scale =
             (static_cast<uint64_t>(rife_w) * static_cast<uint64_t>(rife_h) >= 2560ULL * 1440ULL ||
              rife_w >= 2560u || rife_h >= 2160u) ? 0.5f : 1.0f;
-        const std::string engine_path_str = options_.rife_engine_path.string();
+        const std::string engine_path_str = options_.rife_engine_auto
+            ? rtx::str::pathToUtf8(resolveDefaultRifeEnginePath({}, rife_w, rife_h))
+            : options_.rife_engine_path.string();
         RtxRifeInitConfig rife_cfg{};
         rife_cfg.struct_size = sizeof(RtxRifeInitConfig);
         rife_cfg.width = rife_w;
@@ -219,15 +277,12 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
             });
         report_.fruc_backend = (rife_scale <= 0.5f) ? "rife-trt-scale05" : "rife-trt";
         fruc_out_buffer_ = session_->bridgeLoader().getInterpBuffer(session_->bridge(), rife_w, rife_h);
-        vramSetTrtPeakAllocationBytes(vram_scheduler_, trt_peak_bytes);
-        vramSetCodecRefPoolBytes(vram_scheduler_, static_cast<uint64_t>(rife_w) * rife_h * 3ull * 8ull);
         logInfo(std::format("[Pipeline] Active Route: {} | Target: {} fps | Native: {}x{} | Engine: {}",
                             report_.fruc_backend, options_.target_fps.num, rife_w, rife_h, engine_path_str));
-        logInfo(std::format("FRUC Route B active: TensorRT RIFE ({}, {}x{}, scale={:.1f}, topology={}, A=128, reflect101, trt_peak={} MiB, vram_budget={} MiB)",
+        logInfo(std::format("FRUC Route B active: TensorRT RIFE ({}, {}x{}, scale={:.1f}, topology={}, A=128, reflect101, trt_peak={} MiB)",
                             engine_path_str, rife_w, rife_h, rife_scale,
-                            use_fg_first ? "fg-first" : "4k-scale05",
-                            trt_peak_bytes / (1024ull * 1024ull),
-                            vramDxgiBudgetBytes(vram_scheduler_) / (1024ull * 1024ull)));
+                            "fg-first",
+                            trt_peak_bytes / (1024ull * 1024ull)));
     } else if (fruc_enabled) {
         report_.fruc_backend = "nvof";
         fruc_out_buffer_ = session_->bridgeLoader().getInterpBuffer(
@@ -285,19 +340,31 @@ void RemasterPipeline::encodeWorkerBody(std::stop_token stop) {
             item = std::move(encode_queue_.front());
             encode_queue_.pop_front();
         }
-        auto& [remaster_out, item_pts, hdr10plus_prefix, force_keyframe, item_pinned_slot] = item;
-        (void)item_pinned_slot;
+        auto& [remaster_out, item_pts, hdr10plus_prefix, force_keyframe] = item;
         if (options_.use_cpu_encoder) {
             const int target_w = session_->targetWidth();
             const int target_h = session_->targetHeight();
-            const size_t y_bytes = static_cast<size_t>(target_w) * 2 * target_h;
-            const size_t uv_bytes = static_cast<size_t>(target_w) * 2 * (target_h / 2);
+            const size_t row_bytes = static_cast<size_t>(target_w) * 2u;
+            const size_t y_bytes = row_bytes * static_cast<size_t>(target_h);
+            const size_t uv_bytes = row_bytes * static_cast<size_t>(target_h / 2);
             uint8_t* dst = static_cast<uint8_t*>(pinned_host_buf_[pinned_slot_ & 1u].first.get());
             pinned_slot_ ^= 1u;
+            // The driver aligns the remaster pitch above the target row bytes: copy row by row into the
+            // packed staging buffer instead of one contiguous read at the wrong stride.
+            const std::uint32_t y_pitch =
+                remaster_out.y_pitch != 0u ? remaster_out.y_pitch : static_cast<std::uint32_t>(row_bytes);
+            const std::uint32_t uv_pitch =
+                remaster_out.uv_pitch != 0u ? remaster_out.uv_pitch : static_cast<std::uint32_t>(row_bytes);
 
                 if (cuda_drv::loaded && cuda_drv::memcpy_dtoh) {
-                    cuda_drv::memcpy_dtoh(dst, remaster_out.y_plane, y_bytes);
-                    cuda_drv::memcpy_dtoh(dst + y_bytes, remaster_out.uv_plane, uv_bytes);
+                    for (int row = 0; row < target_h; ++row) {
+                        cuda_drv::memcpy_dtoh(dst + static_cast<size_t>(row) * row_bytes,
+                                             remaster_out.y_plane + static_cast<uint64_t>(row) * y_pitch, row_bytes);
+                    }
+                    for (int row = 0; row < target_h / 2; ++row) {
+                        cuda_drv::memcpy_dtoh(dst + y_bytes + static_cast<size_t>(row) * row_bytes,
+                                             remaster_out.uv_plane + static_cast<uint64_t>(row) * uv_pitch, row_bytes);
+                    }
                 } else {
                     std::memcpy(dst, reinterpret_cast<const void*>(remaster_out.y_plane), y_bytes);
                     std::memcpy(dst + y_bytes, reinterpret_cast<const void*>(remaster_out.uv_plane), uv_bytes);
@@ -379,7 +446,7 @@ Result<void> RemasterPipeline::queueEncodeItem(const RtxNgxRemasterOutput& out, 
     }
     {
         std::lock_guard<std::mutex> lock(pipeline_mutex_);
-        encode_queue_.emplace_back(out, pts, hdr10plus, force_key, pinned_slot_);
+        encode_queue_.emplace_back(out, pts, hdr10plus, force_key);
         ++remasters_issued_;
     }
     queue_ready_.notify_all();
@@ -405,9 +472,9 @@ Result<void> RemasterPipeline::flushBufferedAudioPackets() {
     }
     return {};
 }
-Result<void> RemasterPipeline::remasterAndEnqueueFrame(
-    const RtxFrameDesc& frame, int64_t pts_override, bool release_slot, bool force_reset_temporal) {
-    const int64_t effective_pts = (pts_override >= 0) ? pts_override : frame.pts;
+Result<RtxNgxRemasterOutput> RemasterPipeline::remasterFrame(
+    const RtxFrameDesc& frame, bool release_slot, bool force_reset_temporal,
+    std::vector<uint8_t>* hdr10plus_out, bool* force_key) {
 
     {
         std::unique_lock<std::mutex> lock(pipeline_mutex_);
@@ -418,7 +485,8 @@ Result<void> RemasterPipeline::remasterAndEnqueueFrame(
             if (release_slot && frame.slot_index != 0xFFFFFFFFu) {
                 session_->releaseDecodedFrame(frame.slot_index);
             }
-            return consumer_failed_ ? consumer_error_ : err(ErrorCode::State, "transcode cancelled");
+            if (consumer_failed_) return std::unexpected(consumer_error_.error());
+            return err(ErrorCode::State, "transcode cancelled");
         }
     }
     const MediaInfo& info = session_->info();
@@ -478,7 +546,7 @@ Result<void> RemasterPipeline::remasterAndEnqueueFrame(
 
     if (preview_this_frame) {
         session_->bridgeLoader().publishPreviewSlot(preview_slot_);
-        writeWebuiPreviewBmpIfDue(session_->bridgeLoader(), session_->bridge(), session_->previewPitch());
+        writeWebuiPreviewBmpIfDue(session_->bridgeLoader(), session_->bridge(), session_->previewPitch(), report_);
     }
     std::vector<uint8_t> hdr10plus;
     if (options_.hdr10plus) {
@@ -493,10 +561,20 @@ Result<void> RemasterPipeline::remasterAndEnqueueFrame(
             ? SeiSynthesizer::hevcHdr10PlusPrefixSei(fstats)
             : SeiSynthesizer::av1Hdr10PlusMetadataObu(fstats);
     }
-    auto q_res = queueEncodeItem(out, effective_pts, hdr10plus, reset_temporal);
-    if (!q_res.has_value()) return q_res;
+    if (force_key != nullptr) *force_key = reset_temporal;
+    if (hdr10plus_out != nullptr) *hdr10plus_out = std::move(hdr10plus);
     ++frame_index_;
-    return {};
+    return out;
+}
+
+Result<void> RemasterPipeline::remasterAndEnqueueFrame(
+    const RtxFrameDesc& frame, int64_t pts_override, bool release_slot, bool force_reset_temporal) {
+    const int64_t effective_pts = (pts_override >= 0) ? pts_override : frame.pts;
+    std::vector<uint8_t> hdr10plus;
+    bool force_key = false;
+    auto remastered = remasterFrame(frame, release_slot, force_reset_temporal, &hdr10plus, &force_key);
+    if (!remastered.has_value()) return std::unexpected(remastered.error());
+    return queueEncodeItem(remastered.value(), effective_pts, hdr10plus, force_key);
 }
 // rtx_ngx_bridge_remaster 是同步调用（pack 流收尾已同步）：槽位缓冲对
 // 视口的 D3D12 队列完全可见，直接发布给 GUI 30 Hz 消费者。槽位空闲标志
@@ -510,7 +588,7 @@ Result<void> RemasterPipeline::synthesizeAndRemasterWindow(
         return remasterAndEnqueueFrame(curr_f, out_pts_90k, /*release_slot=*/false);
     }
     const uint32_t pitch = prev_f.pitches[0];
-    const auto [fcp, fct, fcm, fcr] = session_->info().color; (void)fcp; (void)fct; (void)fcm;
+    const auto [fcp, fct, fcm, fcr] = session_->info().color; (void)fcp; (void)fcm;
     const int input_full_range = (fcr == ColorRange::Full) ? 1 : 0;
 
     if (rife_destroy_guard_) {
@@ -551,10 +629,57 @@ Result<void> RemasterPipeline::synthesizeAndRemasterWindow(
     }
     // Phase 13 (Wave 2-B): Real pixel SAD + black-fade scene-cut bypass runs inside
     // rtx_ngx_bridge_interpolate_nv12 on the actual GPU NV12 Y-plane.
-    const RtxResult status = session_->bridgeLoader().interpolateNv12(
-        session_->bridge(), prev_f.planes[0], curr_f.planes[0], pitch, alpha, fruc_out_buffer_);
+    // Phase 14 (P-4): the core owns the only shot-grouping implementation.  The
+    // bridge returns its GPU 8x8 block-SAD grid; ShotGroupSegmenter decides the
+    // boundary, the temporal-hint state and the VSR reset (SPEC §3.3).
+    if (!session_->bridgeLoader().hasInterpolateExApi() || !session_->bridgeLoader().hasBlockSadApi()) {
+        return err(ErrorCode::Unsupported,
+                   "the loaded rtx_ngx_bridge.dll lacks the ABI v8 NVOFA shot-group entries");
+    }
+    if (frame_index_ == 0 || last_was_cut_) {
+        resetShotSegmenter(segmenter_);
+    }
+    const auto& [shot_group_id, frames_in_shot, ema_motion] = segmenter_;
+    (void)shot_group_id;
+    (void)ema_motion;
+    // 0 = keep temporal hints (inside a shot), 1 = drop them (first pair of a shot).
+    const int32_t temporal_hints = frames_in_shot <= 1u ? 1 : 0;
+    // 10-bit sources arrive as P010.  The NV12 entry point reads a P010 row as if it were a
+    // row of 8-bit luma (the pitch is in bytes, two per pixel), so the flow estimate collapses
+    // and the warp smears colour blocks across every boundary.  The P010 entry stages the top
+    // 8 bits for NVOFA and blends the 10-bit planes.
+    const bool ten_bit = prev_f.format == static_cast<int32_t>(RTX_PIXEL_P010);
+    const int32_t scene_max_sample_val =
+        fct == TransferFunction::SMPTE2084 ? rtx::kPqSceneMaxSampleVal : 255;
+    RtxResult status;
+    if (ten_bit) {
+        // The interop buffer sizes itself from its first argument (aligned up), and one P010
+        // row is `pitch` bytes wide, so the pitch is passed as the row width.
+        fruc_out_buffer_ = session_->bridgeLoader().getInterpBuffer(
+            session_->bridge(), pitch, static_cast<uint32_t>(prev_f.height));
+        if (fruc_out_buffer_ == 0) {
+            return err(ErrorCode::OutOfMemory, "cannot size the P010 interpolation buffer");
+        }
+        status = session_->bridgeLoader().interpolateP010Ex(
+            session_->bridge(), prev_f.planes[0], prev_f.planes[1], curr_f.planes[0], curr_f.planes[1],
+            pitch, static_cast<uint32_t>(prev_f.width), static_cast<uint32_t>(prev_f.height), alpha,
+            fruc_out_buffer_, fruc_out_buffer_ + static_cast<uint64_t>(pitch) * prev_f.height,
+            temporal_hints, scene_max_sample_val);
+    } else {
+        status = session_->bridgeLoader().interpolateNv12Ex(
+            session_->bridge(), prev_f.planes[0], curr_f.planes[0], pitch, alpha, fruc_out_buffer_,
+            temporal_hints, /*block_warp=*/0);
+    }
     if (status == RTX_OK) {
-        if (session_->bridgeLoader().consumeNvofSceneCut(session_->bridge()) != 0) {
+        bool core_cut = false;
+        std::array<uint32_t, 64> block_sad{};
+        if (session_->bridgeLoader().lastBlockSad(session_->bridge(), block_sad.data()) == RTX_OK) {
+            const auto decision = evaluateShot(segmenter_, block_sad,
+                                               session_->info().width, session_->info().height,
+                                               scene_max_sample_val);
+            core_cut = std::get<1>(decision);
+        }
+        if (core_cut) {
             ++report_.fruc_scene_cuts;
             last_was_cut_ = true;
             const RtxFrameDesc& fb = (alpha < 0.5f) ? prev_f : curr_f;
@@ -572,17 +697,10 @@ Result<void> RemasterPipeline::synthesizeAndRemasterWindow(
     return remasterAndEnqueueFrame(prev_f, out_pts_90k, /*release_slot=*/false);
 }
 Result<void> RemasterPipeline::handleDecodedFrame(const RtxFrameDesc& frame) {
-    {
-        const uint64_t working_set =
-            static_cast<uint64_t>(session_->targetWidth()) *
-            static_cast<uint64_t>(session_->targetHeight()) * 16ull;
-        if (vramObserveFrame(vram_scheduler_, 0ull, working_set)) {
-            logWarn(std::format("[VRAM-SCHED] Tier transitioned to {} (pressure={:.1f}%)",
-                                pipelineTierName(vramCurrentTier(vram_scheduler_)),
-                                vramLastPressureRatio(vram_scheduler_) * 100.0));
-        }
-    }
     constexpr int64_t kFlicksPerTick90k = static_cast<int64_t>(kFlicksPerSecond / 90000ULL);
+    if (vsr_first_active_) {
+        return handleDecodedFrameVsrFirst(frame);
+    }
     if (!options_.fruc_enabled || fruc_out_buffer_ == 0) {
         return remasterAndEnqueueFrame(frame, -1, /*release_slot=*/true);
     }
@@ -618,17 +736,151 @@ Result<void> RemasterPipeline::handleDecodedFrame(const RtxFrameDesc& frame) {
     has_prev_frame_ = true;
     return {};
 }
+Result<void> RemasterPipeline::handleDecodedFrameVsrFirst(const RtxFrameDesc& frame) {
+    constexpr int64_t kFlicksPerTick90k = static_cast<int64_t>(kFlicksPerSecond / 90000ULL);
+    const int64_t curr_pts_flicks = frame.pts * kFlicksPerTick90k;
+    std::vector<uint8_t> curr_hdr;
+    bool curr_key = false;
+    auto remastered = remasterFrame(frame, /*release_slot=*/true, /*force_reset_temporal=*/false,
+                                    &curr_hdr, &curr_key);
+    if (!remastered.has_value()) return std::unexpected(remastered.error());
+    const RtxNgxRemasterOutput curr_out = remastered.value();
+
+    if (!has_prev_frame_) {
+        has_prev_frame_ = true;
+        prev_remaster_out_ = curr_out;
+        prev_remaster_hdr_ = std::move(curr_hdr);
+        prev_pts_flicks_ = curr_pts_flicks;
+        next_out_pts_flicks_ = curr_pts_flicks;
+        const int64_t out_pts_90k = (next_out_pts_flicks_ + (kFlicksPerTick90k / 2)) / kFlicksPerTick90k;
+        auto queued = queueEncodeItem(curr_out, out_pts_90k, prev_remaster_hdr_, curr_key);
+        if (!queued.has_value()) return queued;
+        next_out_pts_flicks_ += delta_out_flicks_;
+        return {};
+    }
+    if (curr_pts_flicks <= prev_pts_flicks_) {
+        prev_remaster_out_ = curr_out;
+        prev_remaster_hdr_ = std::move(curr_hdr);
+        prev_pts_flicks_ = curr_pts_flicks;
+        return {};
+    }
+    const int64_t window_duration = curr_pts_flicks - prev_pts_flicks_;
+    while (next_out_pts_flicks_ < curr_pts_flicks) {
+        if (consumerStopped()) return err(ErrorCode::State, "transcode cancelled");
+        const float alpha = static_cast<float>(next_out_pts_flicks_ - prev_pts_flicks_) /
+                            static_cast<float>(window_duration);
+        const int64_t out_pts_90k = (next_out_pts_flicks_ + (kFlicksPerTick90k / 2)) / kFlicksPerTick90k;
+        if (alpha <= 0.0001f) {
+            // The previous frame is already remastered: encode it once at its own phase.
+            auto queued = queueEncodeItem(prev_remaster_out_, out_pts_90k, prev_remaster_hdr_, false);
+            if (!queued.has_value()) return queued;
+        } else {
+            {
+                // One P010 buffer backs every interpolated frame while the encode worker
+                // reads queued frames asynchronously: wait until everything queued so far
+                // has been encoded before overwriting it.
+                std::unique_lock<std::mutex> lock(pipeline_mutex_);
+                slot_free_.wait(lock, [this] {
+                    return remasters_issued_ == encodes_completed_ || consumerStopped();
+                });
+                if (consumerStopped()) return err(ErrorCode::State, "transcode cancelled");
+            }
+            // The NVOFA warp addresses source and destination with one pitch: the remaster output pitch, which the
+            // driver aligns above the target width. Allocate the interpolation buffer to that pitch, once per
+            // session (after the drain above, no queued frame references the buffer).
+            const uint32_t interp_pitch = static_cast<uint32_t>(prev_remaster_out_.y_pitch);
+            if (interp_pitch == 0 || prev_remaster_out_.uv_pitch != prev_remaster_out_.y_pitch) {
+                return err(ErrorCode::Unsupported, "interpolation needs equal luma and chroma pitches");
+            }
+            if (p010_interp_y_ == 0 || p010_interp_pitch_ != interp_pitch) {
+                if (p010_interp_y_ != 0) {
+                    (void)cuda_drv::mem_free(p010_interp_y_);
+                    p010_interp_y_ = 0;
+                    p010_interp_uv_ = 0;
+                }
+                const uint64_t y_bytes = static_cast<uint64_t>(interp_pitch) *
+                                         static_cast<uint64_t>(session_->targetHeight());
+                if (!cuda_drv::loaded || !cuda_drv::mem_alloc ||
+                    cuda_drv::mem_alloc(&p010_interp_y_, static_cast<size_t>(y_bytes + y_bytes / 2ull)) != 0) {
+                    return err(ErrorCode::OutOfMemory, "cannot allocate the VSR-first P010 interpolation buffer");
+                }
+                p010_interp_uv_ = p010_interp_y_ + y_bytes;
+                p010_interp_pitch_ = interp_pitch;
+            }
+            const RtxResult st = session_->bridgeLoader().interpolateP010Ex(
+                session_->bridge(), prev_remaster_out_.y_plane, prev_remaster_out_.uv_plane,
+                curr_out.y_plane, curr_out.uv_plane, p010_interp_pitch_,
+                static_cast<uint32_t>(session_->targetWidth()),
+                static_cast<uint32_t>(session_->targetHeight()), alpha, p010_interp_y_,
+                p010_interp_uv_,
+                /*temporal_hints=*/std::get<1>(segmenter_) <= 1u ? 1 : 0,
+                /*scene_max_sample_val=*/rtx::kPqSceneMaxSampleVal);
+            if (st == RTX_OK) {
+                bool core_cut = false;
+                std::array<uint32_t, 64> block_sad{};
+                if (session_->bridgeLoader().lastBlockSad(session_->bridge(), block_sad.data()) == RTX_OK) {
+                    const auto decision = evaluateShot(segmenter_, block_sad,
+                                                       session_->targetWidth(), session_->targetHeight(),
+                                                       rtx::kPqSceneMaxSampleVal);
+                    core_cut = std::get<1>(decision);
+                }
+                if (core_cut) last_was_cut_ = true;
+                if (core_cut) {
+                    ++report_.fruc_scene_cuts;
+                    // Never queue a warp across a shot boundary: emit the nearest remastered endpoint.
+                    const bool from_prev = alpha < 0.5f;
+                    auto queued = queueEncodeItem(from_prev ? prev_remaster_out_ : curr_out, out_pts_90k,
+                                                  from_prev ? prev_remaster_hdr_ : curr_hdr, false);
+                    if (!queued.has_value()) return queued;
+                } else {
+                    ++report_.frames_interpolated;
+                    RtxNgxRemasterOutput interp{};
+                    interp.y_plane = p010_interp_y_;
+                    interp.uv_plane = p010_interp_uv_;
+                    interp.y_pitch = p010_interp_pitch_;
+                    interp.uv_pitch = p010_interp_pitch_;
+                    interp.width = curr_out.width;
+                    interp.height = curr_out.height;
+                    interp.format = curr_out.format;
+                    interp.frame_max_nits = prev_remaster_out_.frame_max_nits;
+                    interp.frame_avg_nits = prev_remaster_out_.frame_avg_nits;
+                    interp.ring_slot_index = 0xFFFFFFFFu;
+                    auto queued = queueEncodeItem(interp, out_pts_90k, prev_remaster_hdr_, false);
+                    if (!queued.has_value()) return queued;
+                }
+            } else {
+                ++report_.fruc_failures;
+                auto queued = queueEncodeItem(prev_remaster_out_, out_pts_90k, prev_remaster_hdr_, false);
+                if (!queued.has_value()) return queued;
+            }
+        }
+        next_out_pts_flicks_ += delta_out_flicks_;
+    }
+    prev_remaster_out_ = curr_out;
+    prev_remaster_hdr_ = std::move(curr_hdr);
+    prev_pts_flicks_ = curr_pts_flicks;
+    return {};
+}
+
 Result<void> RemasterPipeline::drainEndOfStream() {
     constexpr int64_t kFlicksPerTick90k = static_cast<int64_t>(kFlicksPerSecond / 90000ULL);
+    if (vsr_first_active_ && has_prev_frame_) {
+        // The final source frame is the current end of the last window and never started a
+        // window; window ticks are strictly below it, so emit it once at its own timestamp.
+        const int64_t out_pts_90k = (prev_pts_flicks_ + (kFlicksPerTick90k / 2)) / kFlicksPerTick90k;
+        auto queued = queueEncodeItem(prev_remaster_out_, out_pts_90k, prev_remaster_hdr_, false);
+        if (!queued.has_value()) return queued;
+        // The final frame was handed to the encoder; there is no leased decode slot to release.
+        has_prev_frame_ = false;
+        return {};
+    }
     if (options_.fruc_enabled && fruc_out_buffer_ != 0 && has_prev_frame_) {
-        if (next_out_pts_flicks_ <= prev_pts_flicks_) {
-            const int64_t out_pts_90k = (next_out_pts_flicks_ + (kFlicksPerTick90k / 2)) / kFlicksPerTick90k;
-            auto res = remasterAndEnqueueFrame(prev_frame_, out_pts_90k, /*release_slot=*/false);
-            if (!res.has_value()) {
-                releasePrevLease();
-                return res;
-            }
-            next_out_pts_flicks_ += delta_out_flicks_;
+        // The last source frame never started a window; emit it once at its own timestamp.
+        const int64_t out_pts_90k = (prev_pts_flicks_ + (kFlicksPerTick90k / 2)) / kFlicksPerTick90k;
+        auto res = remasterAndEnqueueFrame(prev_frame_, out_pts_90k, /*release_slot=*/false);
+        if (!res.has_value()) {
+            releasePrevLease();
+            return res;
         }
         releasePrevLease();
     }
@@ -778,7 +1030,6 @@ Result<HwTranscodeReport> RemasterPipeline::run() {
 }
 
 Result<void> RemasterPipeline::runRenderGraph(std::span<const RenderGraphSegment> segments,
-                                              std::span<const AudioGraphSegment> /*audio_segments*/,
                                               std::stop_token stop_tok) {
     if (segments.empty()) {
         return err(ErrorCode::InvalidArgument, "render graph: empty segment list");
@@ -987,10 +1238,9 @@ Result<void> RemasterPipeline::runRenderGraph(std::span<const RenderGraphSegment
 Result<HwTranscodeReport> runNvidiaRemasterRenderGraph(
     const HwTranscodeOptions& options,
     std::span<const RenderGraphSegment> segments,
-    std::span<const AudioGraphSegment> audio_segments,
     std::stop_token stop_tok) {
     RemasterPipeline pipeline(options);
-    auto res = pipeline.runRenderGraph(segments, audio_segments, stop_tok);
+    auto res = pipeline.runRenderGraph(segments, stop_tok);
     if (!res.has_value()) {
         return std::unexpected(res.error());
     }

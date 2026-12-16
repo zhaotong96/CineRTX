@@ -577,11 +577,11 @@ RTX_TEST(preview_viewport_100x_create_destroy_zero_leak) {
                 RTX_CHECK_EQ(viewport->height(), 540);
                 RTX_CHECK(!viewport->deviceLost());
 
-                viewport->presentShared(nullptr, nullptr, 0, kSrcWidth, kSrcHeight, true, 100.0f);
+                viewport->presentShared(nullptr, nullptr, 0, kSrcWidth, kSrcHeight, 0u, 0u, true, 100.0f);
                 RTX_CHECK(viewport->lastPresentSkipped());
                 if (gpu_path) {
                     viewport->presentShared(gpu.device.get(), shared.get(), kSrcPitch,
-                                            kSrcWidth, kSrcHeight, true, 100.0f);
+                                            kSrcWidth, kSrcHeight, 0u, 0u, true, 100.0f);
                     if (viewport->lastPresentSkipped()) {
                         ++skipped;
                     } else {

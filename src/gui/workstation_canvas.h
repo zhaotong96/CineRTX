@@ -20,6 +20,7 @@
 #include <format>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -27,12 +28,16 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <tuple>
 #include <string_view>
 #include <thread>
-#include <unordered_set>
 #include <utility>
+
+#include "rtx/i18n.h"
+#include "rtx/hw_transcode.h"
+#include "rtx/ui_node.h"
 #include <vector>
 
 #include "rtx/io.h"
@@ -40,6 +45,8 @@
 #include "rtx/ngx_remaster.h"
 #include "rtx/nle_project.h"
 #include "rtx/param_schema.h"
+#include "rtx/string_utils.h"
+#include "rtx/playback_pipeline.h"
 #include "rtx/playback_session.h"
 #include "rtx/raii_owners.h"
 #include "rtx/render_graph.h"
@@ -56,8 +63,6 @@ enum class WorkspaceMode : int {
     Player = 1,
     Nle = 2,
 };
-inline constexpr int kWorkspaceModeCount = 3;
-
 inline constexpr COLORREF kClrBg          = RGB(11, 13, 11);    // --bg          #0b0d0b
 inline constexpr COLORREF kClrPanel       = RGB(19, 22, 19);    // --panel       #131613
 inline constexpr COLORREF kClrPanel2      = RGB(26, 30, 26);    // --panel-2     #1a1e1a
@@ -70,7 +75,6 @@ inline constexpr COLORREF kClrNvGreen     = RGB(118, 185, 0);   // --accent     
 inline constexpr COLORREF kClrNvGreenHover = RGB(138, 208, 0);  // --accent-hover #8ad000
 inline constexpr COLORREF kClrNvGreenDim  = RGB(78, 122, 0);    // --accent-dim  #4e7a00
 inline constexpr COLORREF kClrOnAccent    = RGB(7, 13, 0);      // --on-accent   #070d00
-inline constexpr COLORREF kClrHdrGold     = RGB(255, 209, 102); // --hdr-badge   #ffd166
 
 // Phase 12 (Wave 12.2-B2): tuple alias (target_width, target_height, scale, vsr_active).
 using DynamicVsrTarget = std::tuple<int, int, double, bool>;
@@ -108,21 +112,16 @@ inline constexpr rtx::Flicks kDefaultTimelineSpan =
     std::chrono::duration_cast<rtx::Flicks>(std::chrono::seconds(30));
 
 [[nodiscard]] inline std::wstring utf8ToWide(const std::string& str) {
-    if (str.empty()) return {};
-    const int size = MultiByteToWideChar(CP_UTF8, 0, str.c_str(), static_cast<int>(str.size()),
-                                         nullptr, 0);
-    std::wstring out(static_cast<size_t>(size), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, str.c_str(), static_cast<int>(str.size()), out.data(), size);
-    return out;
+    return rtx::str::utf8ToWide(str);
 }
 [[nodiscard]] inline std::string wideToUtf8(const std::wstring& wstr) {
-    if (wstr.empty()) return {};
-    const int size = WideCharToMultiByte(CP_UTF8, 0, wstr.c_str(), static_cast<int>(wstr.size()),
-                                         nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(size), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, wstr.c_str(), static_cast<int>(wstr.size()), out.data(), size,
-                        nullptr, nullptr);
-    return out;
+    return rtx::str::wideToUtf8(wstr);
+}
+
+[[nodiscard]] inline std::wstring formatI18nWide(
+    rtx::StrId id,
+    std::span<const std::pair<std::string_view, std::string_view>> args) {
+    return utf8ToWide(rtx::formatI18nNamed(id, args));
 }
 
 [[nodiscard]] inline std::wstring formatFlicksTimecode(int64_t playhead_flicks,
@@ -130,7 +129,12 @@ inline constexpr rtx::Flicks kDefaultTimelineSpan =
     const int64_t clamped = std::clamp(playhead_flicks, int64_t{0},
                                        duration_flicks > 0 ? duration_flicks : playhead_flicks);
     const std::string tc = rtx::formatSmpteTimecode(clamped, rtx::kDefaultTimecodeFormat);
-    return std::format(L"SMPTE {} | {} Flicks (706,305,600,000 Hz)", utf8ToWide(tc), static_cast<long long>(clamped));
+    const std::string flicks = std::to_string(clamped);
+    const std::array args{
+        std::pair<std::string_view, std::string_view>{"timecode", tc},
+        std::pair<std::string_view, std::string_view>{"flicks", flicks},
+    };
+    return formatI18nWide(rtx::StrId::GuiNleTimecode, args);
 }
 
 // Phase 12 (Wave 12.2-B2): tuple alias (width, height, duration_flicks, ok).
@@ -159,6 +163,12 @@ using ProbedMedia = std::tuple<int, int, int64_t, bool>;
     }
     return {width, height, duration_flicks, ok};
 }
+// GDI control-font height at a DPI (negative = character height). Win32 controls must follow the
+// same DPI scale as the DirectWrite canvas text, and be rebuilt when the window changes monitor.
+[[nodiscard]] inline constexpr int uiFontHeightForDpi(int dpi) noexcept {
+    return -((14 * dpi + 48) / 96);
+}
+
 [[nodiscard]] inline std::wstring formatVsrScale(float scale) noexcept {
     std::wstring s = std::format(L"{:.4f}", static_cast<double>(scale));
     const size_t dot = s.find(L'.');
@@ -204,7 +214,6 @@ enum class ChromeText : int {
 [[nodiscard]] const wchar_t* chromeText(ChromeText id) noexcept;
 [[nodiscard]] bool applyGoldenPreset(std::string_view preset_id, rtx::TranscodeProfile& profile);
 void applyGoldenPresetById(HWND hwnd, const std::string& preset_id);
-[[nodiscard]] std::vector<std::pair<std::string, ChromeText>> goldenPresetList();
 [[nodiscard]] const rtx::TranscodeProfile& guiProfile(const WorkstationApp& app) noexcept;
 [[nodiscard]] rtx::TranscodeProfile& guiProfile(WorkstationApp& app) noexcept;
 
@@ -285,9 +294,26 @@ enum ControlId : int {
     IDC_BTN_STEP_FWD,
     IDC_BTN_NLE_EXPORT,
     IDC_LBL_VSR_OSD,
+    IDC_PIPELINE_CANVAS,
 };
 
 inline constexpr int IDC_BTN_PLAYER_PLAY = 2109;
+inline constexpr int IDC_BTN_PLAYER_FULLSCREEN = 2110;
+inline constexpr int IDC_LBL_PLAYER_TIME = 2111;
+inline constexpr int IDC_LBL_P_VSR = 2112;
+inline constexpr int IDC_CMB_P_VSR = 2113;
+inline constexpr int IDC_LBL_P_VSR_Q = 2114;
+inline constexpr int IDC_CMB_P_VSR_Q = 2115;
+inline constexpr int IDC_LBL_P_TRUEHDR = 2116;
+inline constexpr int IDC_CMB_P_TRUEHDR = 2117;
+inline constexpr int IDC_LBL_P_INTERP = 2118;
+inline constexpr int IDC_CMB_P_INTERP = 2119;
+inline constexpr int IDC_LBL_P_FACTOR = 2120;
+inline constexpr int IDC_CMB_P_FACTOR = 2121;
+inline constexpr int IDC_LBL_P_PEAK = 2122;
+inline constexpr int IDC_EDT_P_PEAK = 2123;
+inline constexpr int IDC_LBL_P_TARGET = 2124;
+inline constexpr int IDC_CMB_P_TARGET = 2125;
 
 [[nodiscard]] rtx::TranscodeProfile collectProfileFromUi(HWND hwnd);
 void applyProfileToUi(HWND hwnd, const rtx::TranscodeProfile& profile);
@@ -312,10 +338,16 @@ constexpr int kEncoderIds[] = {
     IDC_BTN_PRESET_MASTER, IDC_BTN_PRESET_RIFE, IDC_BTN_PRESET_ESPORTS,
     IDC_BTN_PRESET_COMPAT, IDC_BTN_PRESET_NATIVE,
     IDC_LST_QUEUE, IDC_BTN_QUEUE_ADD, IDC_BTN_QUEUE_REMOVE, IDC_BTN_QUEUE_CLEAR,
+    IDC_PIPELINE_CANVAS,
 };
 constexpr int kPlayerIds[] = {
     IDC_BTN_STEP_BACK, IDC_BTN_STEP_FWD, IDC_BTN_PLAYER_PLAY, IDC_BTN_NLE_EXPORT,
-    IDC_LBL_VSR_OSD, IDC_TRK_SCRUB,
+    IDC_LBL_VSR_OSD, IDC_TRK_SCRUB, IDC_BTN_PLAYER_FULLSCREEN, IDC_LBL_PLAYER_TIME,
+};
+constexpr int kPlayerGearIds[] = {
+    IDC_LBL_P_TARGET, IDC_CMB_P_TARGET, IDC_LBL_P_VSR, IDC_CMB_P_VSR, IDC_LBL_P_VSR_Q, IDC_CMB_P_VSR_Q,
+    IDC_LBL_P_TRUEHDR, IDC_CMB_P_TRUEHDR, IDC_LBL_P_INTERP, IDC_CMB_P_INTERP,
+    IDC_LBL_P_FACTOR, IDC_CMB_P_FACTOR, IDC_LBL_P_PEAK, IDC_EDT_P_PEAK,
 };
 constexpr int kNleIds[] = {
     IDC_LST_BIN, IDC_LBL_TIMECODE, IDC_BTN_MARK_IN, IDC_BTN_MARK_OUT, IDC_BTN_RAZOR,
@@ -325,11 +357,12 @@ constexpr int kNleIds[] = {
 void refreshUiLanguage(HWND hwnd);
 void runHardwareProbe(HWND hwnd);
 bool paintCommandButton(const DRAWITEMSTRUCT* dis, HFONT font);
-void createWorkstationControls(HWND hwnd, HFONT font, HFONT font_bold);
+void createWorkstationControls(HWND hwnd, HFONT font);
 
 void refreshBinListbox(HWND hwnd);
 void addFilesToBin(HWND hwnd, const std::vector<std::wstring>& paths);
 void updateNleTimecode(HWND hwnd);
+void updatePlayerTimecode(HWND hwnd);
 void onNleMarkIn(HWND hwnd);
 void onNleMarkOut(HWND hwnd);
 void onNleRazor(HWND hwnd);
@@ -348,7 +381,7 @@ constexpr int kBaselineSrcHeight = 1080;
 // @rtx-type-justification
 // Category: Domain-Model
 // Why-Std-Fails: Win32 GUI 根聚合宿主，按值持有 NleProject/EditStacks，并跨转码队列、导出线程、播放会话与 DirectComposition 视口协调严格逆序析构。
-// Invariant: 成员声明序即析构逆序——previewViewport 最先排空析构，exportThread 与 playbackSession 显式 join 后再释放 playbackSink 与 GDI 资源。
+// Invariant: 成员声明序即析构逆序——previewViewport 最先排空析构，exportThread、pipelineReaper 与 playbackSession 显式 join 后再释放 playbackPipeline 与 GDI 资源。
 struct WorkstationApp {
     std::atomic<bool> cancelRequested{false};
     std::atomic<bool> transcoding{false};
@@ -365,28 +398,38 @@ struct WorkstationApp {
     int srcWidth = kBaselineSrcWidth;
     int srcHeight = kBaselineSrcHeight;
     int64_t mediaDurationFlicks = kDefaultTimelineSpan.count();
+    std::filesystem::path playbackPath;
 
     rtx::TranscodeProfile profile{};
     rtx::NleProject project{};
     rtx::EditStacks history{};
     rtx::EncoderJobQueue jobQueue{};
     uint64_t selectedJobId = 0;
-    std::unordered_set<uint64_t> activeSyncIds;
+    std::optional<uint64_t> activeSyncId;  // single inspector edit target; no implicit broadcast
     std::jthread exportThread;
 
-    std::optional<rtx::VideoFrameSink> playbackSink;          // 先声明，逆序最后析构
+    std::shared_ptr<rtx::PlaybackPipeline> playbackPipeline;     // 先声明，逆序最后析构
     std::unique_ptr<rtx::MediaPlaybackSession> playbackSession;  // 后声明，逆序先析构（join 工作线程）
-    rtx::BorrowCallback playbackBorrow;
+    std::jthread pipelineReaper;  // 释放上一段播放的流水线：GPU 排空等待不落在 GUI 线程
+    rtx::PlaybackFrameBorrow playbackBorrow;
     rtx::BorrowCallback transcodeBorrow;
     rtx::MediaInfo playbackInfo{};
     std::uint32_t playbackLastSlot = 0xFFFFFFFFu;
+    std::uint32_t lastAppliedInterpFactor = 1u;      // session factor kept in step with the governor
+    std::string playbackShownNote;                  // last pipeline note shown on the status label
     std::uint32_t transcodeLastSlot = 0xFFFFFFFFu;  // 30 Hz 轮询去重
 
+    // P-13 pipeline card editor: dragging only relabels cards; the profile is
+    // written once, on release, after the plan accepts the candidate order.
+    int pipelineDragIndex = -1;  // card index under the cursor while dragging (-1 = idle)
+    std::array<rtx::PipelineStage, rtx::kPipelineCardCount> pipelineDragOrder{};
+    std::uint64_t pipelineRebuilds = 0;  // GPU pipeline rebuild requests (drag path stays 0)
+
     HFONT timelineFont = nullptr;
+    HFONT pipelineFont = nullptr;
     rtx::UniqueBrush hbrBg;
     rtx::UniqueBrush hbrCtrl;
     rtx::UniqueFont hFont;
-    rtx::UniqueFont hFontBold;
     std::optional<PreviewViewport> previewViewport;
 };
 
@@ -400,40 +443,35 @@ struct WorkstationApp {
     HWND root = hwnd ? rtx::sys::getAncestor(hwnd, GA_ROOT) : nullptr;
     return root ? appFromHwnd(root) : nullptr;
 }
-[[nodiscard]] inline WorkstationApp* getWindowApp(HWND hwnd) noexcept {
-    return appFromControl(hwnd);
-}
 [[nodiscard]] inline WorkstationApp& requireApp(HWND hwnd) noexcept {
     return *appFromControl(hwnd);
 }
 
 void installTranscodeBorrow(WorkstationApp& app);
 void stopPlaybackSession(WorkstationApp& app) noexcept;
+// Play/Pause button state after a status poll: EOF clears "playing" so the button returns to Play. The next Play
+// restarts the file (MediaPlaybackSession::play() seeks to 0 once the session is Ended).
+[[nodiscard]] constexpr bool playbackUiPlaying(bool is_playing, rtx::PlaybackState state) noexcept {
+    return is_playing && state != rtx::PlaybackState::Ended;
+}
+// Combo selections (CB_SETCURSEL indices) of the gears the engine runs: {VSR scale, VSR quality, interpolation,
+// interpolation factor}, in the order the combos list their options.
+[[nodiscard]] constexpr std::array<int, 4> playerGearComboIndices(
+    const rtx::PlayerEnhancement& gears) noexcept {
+    return {static_cast<int>(gears.vsr_scale), static_cast<int>(gears.vsr_quality) - 1,
+            static_cast<int>(gears.interp), static_cast<int>(gears.interp_factor) - 2};
+}
 bool startPlaybackSession(HWND hwnd, const std::filesystem::path& path);
 void togglePlayback(HWND hwnd);
+void pollPlaybackStatus(HWND hwnd);
+// Reads the player gear controls into a PlayerEnhancement; applies it live to a running session.
+[[nodiscard]] rtx::PlayerEnhancement collectPlayerEnhancement(HWND hwnd);
+void onPlayerGearChanged(HWND hwnd, int changed_id);
 void stepPlayback(HWND hwnd, int direction);
 void seekPlaybackFromSlider(HWND hwnd);
-void presentSlotToViewport(HWND hwnd, rtx::BorrowCallback& borrow, std::uint32_t& last_slot,
-                           std::uint32_t src_width, std::uint32_t src_height, bool input_is_pq,
-                           float max_nits);
-// Doc 48: Pure stateless helpers for dynamic transcode preview geometry and dual-side HDR10/HLG color flags (+0 named types).
-[[nodiscard]] inline std::pair<std::uint32_t, std::uint32_t> derivePreviewDimensions(
-    std::uint64_t resource_bytes, std::uint32_t pitch,
-    std::uint32_t hint_width = 0u, std::uint32_t hint_height = 0u) noexcept {
-    if (pitch < 4u || (pitch % 4u) != 0u || resource_bytes < static_cast<std::uint64_t>(pitch)) {
-        return {0u, 0u};
-    }
-    const std::uint32_t max_w = pitch / 4u;
-    const std::uint32_t buf_h = static_cast<std::uint32_t>(resource_bytes / static_cast<std::uint64_t>(pitch));
-    if (buf_h == 0u || max_w == 0u) {
-        return {0u, 0u};
-    }
-    if (hint_width > 0u && hint_width <= max_w && hint_height == buf_h) {
-        return {hint_width, buf_h};
-    }
-    return {max_w, buf_h};
-}
-
+// Doc 48: Pure stateless helpers for transcode preview geometry and dual-side HDR10/HLG color flags (+0 named types).
+// Phase 14 (P-1): preview geometry comes from rtx_preview_fit_rect() in shim/ngx_bridge_abi.h; consumers
+// must not infer dimensions from resource byte counts.
 [[nodiscard]] inline std::tuple<std::uint32_t, float, float> computeTranscodePreviewColorParams(
     const rtx::MediaInfo& src_info, const rtx::TranscodeProfile& prof,
     float dst_max_nits = 0.0f) noexcept {
@@ -493,6 +531,24 @@ void presentTranscodePreview(HWND hwnd);
 
 [[nodiscard]] bool registerTimelineCanvasWindowClass(HINSTANCE instance);
 
+// Phase 14 (P-13): pipeline card track.  The track is the requested execution
+// order of the six cards; only VSR and frame generation may exchange places and
+// every drop is validated by the executable plan before it is applied.
+[[nodiscard]] std::array<rtx::PipelineStage, rtx::kPipelineCardCount> pipelineTrackStages(
+    const rtx::TranscodeProfile& profile);
+[[nodiscard]] std::array<rtx::ui::UiNode, rtx::kPipelineCardCount> pipelineCardNodes(
+    std::span<const rtx::PipelineStage> track) noexcept;
+[[nodiscard]] const wchar_t* pipelineStageTitle(rtx::PipelineStage stage) noexcept;
+[[nodiscard]] rtx::StrId pipelineRejectStrId(std::string_view reason) noexcept;
+// Reject token for the profile's current order ("" = accepted).
+[[nodiscard]] std::string_view validateProfilePipeline(const rtx::TranscodeProfile& profile);
+// Applies a dropped order after plan validation.  A rejected order leaves the
+// profile untouched and returns the reject token.
+[[nodiscard]] std::tuple<bool, std::string_view> applyPipelineCardDrop(
+    rtx::TranscodeProfile& profile, std::span<const rtx::PipelineStage> candidate);
+[[nodiscard]] bool registerPipelineCanvasWindowClass(HINSTANCE instance);
+void paintPipelineCards(HWND hwnd, const RECT& client, const WorkstationApp& app, HFONT font);
+
 void paintWorkspaceChrome(HDC hdc, const RECT& client, WorkspaceMode mode, HFONT font);
 
 enum class ButtonSkin : int {
@@ -504,26 +560,9 @@ enum class ButtonSkin : int {
 };
 
 void paintOwnerDrawButton(const DRAWITEMSTRUCT& dis, const wchar_t* caption, ButtonSkin skin,
-                          HFONT font, bool hovered);
+                          HFONT font);
 
 void paintTimelineCanvas(HWND hwnd, const RECT& client, const rtx::NleProject& project, HFONT font);
-
-
-#if defined(_WIN32)
-// Wave 4-A: Pure GDI word-wrap flags & stateless height measurement (zero static DLL / zero new types).
-inline constexpr UINT kWrapDrawFlags = DT_LEFT | DT_TOP | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX;
-
-[[nodiscard]] inline int measureWrappedTextHeight(HDC hdc, HFONT font,
-                                                  std::wstring_view text,
-                                                  int max_width) noexcept {
-    if (!hdc || text.empty() || max_width <= 0) return 0;
-    HGDIOBJ prev = font ? rtx::sys::selectObject(hdc, font) : nullptr;
-    RECT rc{0, 0, max_width, 0};
-    rtx::sys::drawTextW(hdc, text.data(), static_cast<int>(text.size()), &rc, kWrapDrawFlags | DT_CALCRECT);
-    if (prev) rtx::sys::selectObject(hdc, prev);
-    return rc.bottom - rc.top;
-}
-#endif
 
 
 // Wave D-1 & D-2 (80_ Task D-1/D-2): Zero-UiWidgetNode stateless hit-test and

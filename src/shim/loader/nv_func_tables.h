@@ -5,8 +5,8 @@
  * points.  These are declarations only: every symbol is resolved at runtime, so
  * no proprietary import library is linked into the core or the shim.
  *
- * The CUDA layout mirrors are validated against cuda.h 12.9 with static_asserts
- * in nv_func_tables.cpp when RTX_HAVE_SYSTEM_CUDA_HEADER is defined.
+ * The CUDA layout mirrors are validated against the CUDA driver ABI by the
+ * static_asserts in nv_func_tables.cpp.
  */
 
 #ifndef RTX_SHIM_NV_FUNC_TABLES_H
@@ -22,8 +22,7 @@ namespace rtx_shim {
 
 // Opens an NVIDIA runtime DLL from RTX_NVIDIA_DIR, the executable directory,
 // then (optionally) the system search path.  Implemented in nv_runtime.cpp.
-bool openNvidiaLibrary(DynLibrary& library, const char* windows_name,
-                       const char* posix_name, bool system_fallback,
+bool openNvidiaLibrary(DynLibrary& library, const char* windows_name, bool system_fallback,
                        std::string* error = nullptr);
 
 }  // namespace rtx_shim

@@ -4,8 +4,6 @@
 
 #include "nv_cuda_context.h"
 
-#include "nv_trace.h"
-
 namespace rtx_shim::cuda {
 namespace {
 
@@ -29,7 +27,7 @@ bool cudaCtxOpen(Context& ctx, std::string* error, int device_index) {
     auto& [library_, driver_, context_, device_, guard_] = ctx;
 
     std::string message;
-    if (!openNvidiaLibrary(library_, "nvcuda.dll", "libcuda.so.1", true, &message)) {
+    if (!openNvidiaLibrary(library_, "nvcuda.dll", true, &message)) {
         if (error != nullptr) *error = "nvcuda is unavailable: " + message;
         return false;
     }
@@ -58,9 +56,7 @@ bool cudaCtxOpen(Context& ctx, std::string* error, int device_index) {
         return false;
     }
     if (driver_.cuDevicePrimaryCtxSetFlags != nullptr) {
-        const CUresult flags = driver_.cuDevicePrimaryCtxSetFlags(device_, kCtxSchedBlockingSync);
-        RTX_TRACE("cuda: cuDevicePrimaryCtxSetFlags(0x%x) -> %s", kCtxSchedBlockingSync,
-                  flags == CUDA_SUCCESS ? "ok" : "rejected (context already active)");
+        (void)driver_.cuDevicePrimaryCtxSetFlags(device_, kCtxSchedBlockingSync);
     }
     result = driver_.cuDevicePrimaryCtxRetain(&context_, device_);
     if (result != CUDA_SUCCESS) {
@@ -81,8 +77,6 @@ bool cudaCtxOpen(Context& ctx, std::string* error, int device_index) {
             return false;
         }
     }
-    RTX_TRACE("cuda: primary context flags=0x%x blocking_sync=%d", cudaCtxPrimaryFlags(ctx),
-              cudaCtxBlockingSync(ctx) ? 1 : 0);
     if (error != nullptr) error->clear();
     return true;
 }
@@ -114,31 +108,6 @@ int cudaCtxComputeMinor(const Context& ctx) {
         driver_.cuDeviceGetAttribute(&value, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, device_);
     }
     return value;
-}
-
-std::string cudaCtxDeviceName(const Context& ctx) {
-    const auto& [lib, driver_, h, device_, guard] = ctx;
-    (void)lib; (void)h; (void)guard;
-    char name[128] = {};
-    if (driver_.cuDeviceGetName != nullptr) {
-        driver_.cuDeviceGetName(name, sizeof(name), device_);
-    }
-    return name;
-}
-
-unsigned int cudaCtxPrimaryFlags(const Context& ctx) noexcept {
-    const auto& [lib, driver_, h, device_, guard] = ctx;
-    (void)lib; (void)h; (void)guard;
-    unsigned int flags = 0;
-    int active = 0;
-    if (driver_.cuDevicePrimaryCtxGetState != nullptr) {
-        (void)driver_.cuDevicePrimaryCtxGetState(device_, &flags, &active);
-    }
-    return flags;
-}
-
-bool cudaCtxBlockingSync(const Context& ctx) noexcept {
-    return (cudaCtxPrimaryFlags(ctx) & kCtxSchedBlockingSync) != 0;
 }
 
 RtxResult mapResult(CUresult result) {

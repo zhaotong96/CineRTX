@@ -2,6 +2,7 @@
 // Copyright (C) 2026 RTX Transcode Engine contributors
 
 #include "rtx/rational.h"
+#include "rtx/string_utils.h"
 
 #if defined(_MSC_VER) && defined(_M_X64)
 #include <intrin.h>
@@ -192,28 +193,25 @@ Result<Rational> Rational::parse(std::string_view text) {
     }
     const size_t slash = text.find('/');
     if (slash != std::string_view::npos) {
-        int64_t n = 0;
-        const auto res_num = std::from_chars(text.data(), text.data() + slash, n);
-        if (res_num.ec != std::errc{} || res_num.ptr != text.data() + slash) {
+        const auto n = rtx::str::parseInt<int64_t>(text.substr(0, slash));
+        if (!n.has_value()) {
             return err(ErrorCode::InvalidArgument, "malformed rational", std::string(text));
         }
-        int64_t d = 0;
-        const auto res_den = std::from_chars(text.data() + slash + 1, text.data() + text.size(), d);
-        if (res_den.ec != std::errc{} || res_den.ptr != text.data() + text.size()) {
+        const auto d = rtx::str::parseInt<int64_t>(text.substr(slash + 1));
+        if (!d.has_value()) {
             return err(ErrorCode::InvalidArgument, "malformed rational", std::string(text));
         }
-        if (d == 0) {
+        if (*d == 0) {
             return err(ErrorCode::InvalidArgument, "rational denominator is zero");
         }
-        return Rational{n, d};
+        return Rational{*n, *d};
     }
-    int64_t int_val = 0;
-    const auto res_int = std::from_chars(text.data(), text.data() + text.size(), int_val);
-    if (res_int.ec == std::errc{} && res_int.ptr == text.data() + text.size()) {
-        if (int_val <= 0) {
+    const auto int_val = rtx::str::parseInt<int64_t>(text);
+    if (int_val.has_value()) {
+        if (*int_val <= 0) {
             return err(ErrorCode::InvalidArgument, "rational must be positive");
         }
-        return Rational{int_val, 1};
+        return Rational{*int_val, 1};
     }
     double dbl_val = 0.0;
 #if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION < 200000

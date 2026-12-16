@@ -4,6 +4,7 @@
 #include "test_framework.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -12,30 +13,32 @@
 #include <cstring>
 #include <deque>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <mutex>
+#include <numeric>
 #include <optional>
 #include <string>
 #include <thread>
 #include <system_error>
 #include <vector>
-#if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#include <unknwn.h>
 #include <windows.h>
-#elif defined(__linux__)
-#include <unistd.h>
-#endif
 
 #include "rtx/flicks.h"
 #include "rtx/io.h"
 #include "rtx/ngx_remaster.h"
 #include "rtx/nvidia_shim.h"
+#include "rtx/shot_segmenter.h"
+#include "rtx/playback_enhance.h"
+#include "rtx/playback_pipeline.h"
 #include "rtx/playback_session.h"
 #include "rtx/rational.h"
 #include "rtx/telemetry_bus.h"
@@ -69,12 +72,6 @@ const char* fixtureName(VideoCodec codec) {
         if (buf.size() >= 32768) return {};
         buf.resize(buf.size() * 2);
     }
-#elif defined(__linux__)
-    std::string buf(4096, '\0');
-    const ssize_t len = ::readlink("/proc/self/exe", buf.data(), buf.size() - 1);
-    if (len <= 0) return {};
-    buf.resize(static_cast<size_t>(len));
-    return std::filesystem::path(buf).parent_path();
 #else
     return {};
 #endif
@@ -282,26 +279,526 @@ RTX_TEST(playback_frame_deadline_verdicts) {
     RTX_CHECK_EQ(dropToleranceFlicks(1), 1LL);
     RTX_CHECK_EQ(dropToleranceFlicks(0), 1LL);
 }
-RTX_TEST(playback_decode_ahead_capacity_policy) {
-    const int64_t interval = kSecond / 24;
-    RTX_CHECK_EQ(decodeAheadCapacity(interval, interval / 10, 0, 0, 1.0), 4u);
-    RTX_CHECK_EQ(decodeAheadCapacity(interval, interval, 0, 0, 1.0), 4u);
-    RTX_CHECK_EQ(decodeAheadCapacity(interval, interval * 3, 0, 0, 1.0), 6u);
-    RTX_CHECK_EQ(decodeAheadCapacity(interval, interval * 9, 0, 0, 1.0), 6u);
-    RTX_CHECK_EQ(decodeAheadCapacity(interval, interval / 10, 0, 0, 2.0), 5u);
-    RTX_CHECK_EQ(decodeAheadCapacity(interval, interval * 3, 0, 0, 2.0), 6u);
-    RTX_CHECK_EQ(decodeAheadCapacity(interval, interval / 10, 0, 0, 0.25), 4u);
+RTX_TEST(playback_enhance_gear_tokens_and_output_size) {
+    RTX_CHECK(rtx::PlayerEnhancement{}.truehdr);
 
-    const uint64_t budget = 8ULL * 1024 * 1024 * 1024;
-    RTX_CHECK_EQ(decodeAheadCapacity(interval, interval, budget * 81 / 100, budget, 1.0), 4u);
-    RTX_CHECK_EQ(decodeAheadCapacity(interval, interval, budget * 82 / 100, budget, 1.0), 4u);
-    RTX_CHECK_EQ(decodeAheadCapacity(interval, interval, budget * 83 / 100, budget, 1.0), 2u);
-    RTX_CHECK_EQ(decodeAheadCapacity(interval, interval, budget, budget, 2.0), 2u);
-    RTX_CHECK_EQ(decodeAheadCapacity(interval, interval, budget, 0, 1.0), 4u);
+    RTX_CHECK(rtx::parsePlayerVsrScale("5x") == std::nullopt);
+    RTX_CHECK(rtx::parsePlayerVsrScale("2X") == std::nullopt);
+    RTX_CHECK(rtx::parsePlayerInterp("RIFE") == std::nullopt);
+    RTX_CHECK(rtx::parsePlayerVsrScale(rtx::playerVsrScaleToken(rtx::PlayerVsrScale::X1_5)) == rtx::PlayerVsrScale::X1_5);
+    RTX_CHECK(rtx::parsePlayerInterp(rtx::playerInterpToken(rtx::PlayerInterp::Nvofa)) == rtx::PlayerInterp::Nvofa);
+
+    RTX_CHECK(!rtx::validPlayerInterpFactor(1));
+    RTX_CHECK(rtx::validPlayerInterpFactor(2));
+    RTX_CHECK(rtx::validPlayerInterpFactor(4));
+    RTX_CHECK(!rtx::validPlayerInterpFactor(5));
+
+    const auto off = rtx::playerOutputSize(1279, 719, rtx::PlayerVsrScale::Off);
+    RTX_CHECK(off.first == 1279 && off.second == 719);
+    const auto odd = rtx::playerOutputSize(1279, 719, rtx::PlayerVsrScale::X1_5);
+    RTX_CHECK(odd.first % 2 == 0 && odd.second % 2 == 0);
+    const auto x2 = rtx::playerOutputSize(1280, 720, rtx::PlayerVsrScale::X2);
+    RTX_CHECK(x2.first == 2560 && x2.second == 1440);
+}
+RTX_TEST(playback_auto_gears_resolve_from_target_fps) {
+    rtx::PlayerEnhancement manual;
+    manual.target_fps = 0;
+    manual.interp = rtx::PlayerInterp::Rife;
+    manual.interp_factor = 3;
+    manual.vsr_scale = rtx::PlayerVsrScale::X2;
+    const auto kept = rtx::resolvePlayerGears(manual, 24.0, {4, 0, false});
+    RTX_CHECK(kept.interp == rtx::PlayerInterp::Rife && kept.interp_factor == 3);
+    RTX_CHECK(kept.vsr_scale == rtx::PlayerVsrScale::X2);
+
+    rtx::PlayerEnhancement autoGear;
+    autoGear.target_fps = 60;
+    autoGear.truehdr = true;
+    // Auto gears start on RIFE (D-a) and run NVOFA once the governor switched.
+    const auto p24 = rtx::resolvePlayerGears(autoGear, 24.0, {0, 0, false});
+    RTX_CHECK(p24.interp == rtx::PlayerInterp::Rife && p24.interp_factor == 3);
+    RTX_CHECK(p24.vsr_scale == rtx::PlayerVsrScale::X4 && p24.vsr_quality == 4);
+    RTX_CHECK(p24.truehdr);
+    const auto switched = rtx::resolvePlayerGears(autoGear, 24.0, {0, 1, true});
+    RTX_CHECK(switched.interp == rtx::PlayerInterp::Nvofa && switched.interp_factor == 2);
+    RTX_CHECK(rtx::resolvePlayerGears(autoGear, 30.0, {0, 0, false}).interp_factor == 2);
+    RTX_CHECK(rtx::resolvePlayerGears(autoGear, 10.0, {0, 0, false}).interp_factor == 4);
+    RTX_CHECK(rtx::resolvePlayerGears(autoGear, 60.0, {0, 0, false}).interp == rtx::PlayerInterp::Off);
+    RTX_CHECK(rtx::resolvePlayerGears(autoGear, 24.0, {5, 0, false}).vsr_scale == rtx::PlayerVsrScale::Off);
+
+    RTX_CHECK(rtx::playerGoalFps(p24, 24.0) == 60.0);
+    RTX_CHECK(rtx::playerGoalFps(rtx::resolvePlayerGears(autoGear, 60.0, {0, 0, false}), 60.0) == 60.0);
+}
+RTX_TEST(playback_start_vsr_rung_follows_height_cap) {
+    const int32_t off = rtx::kPlayerVsrRungCount - 1;
+    RTX_CHECK_EQ(rtx::playerStartVsrRung(1080), 3);
+    RTX_CHECK_EQ(rtx::playerStartVsrRung(720), 2);
+    RTX_CHECK_EQ(rtx::playerStartVsrRung(540), 0);
+    RTX_CHECK_EQ(rtx::playerStartVsrRung(1440), 4);
+    // No rung fits under the cap: rung 4 (1.5x q1), the overshoot is accepted (D-c).
+    RTX_CHECK_EQ(rtx::playerStartVsrRung(1600), 4);
+    RTX_CHECK_EQ(rtx::playerStartVsrRung(1943), 4);
+    RTX_CHECK_EQ(rtx::playerStartVsrRung(1944), off);  // 90% of 2160 and above: no super-resolution
+    RTX_CHECK_EQ(rtx::playerStartVsrRung(2000), off);
+    RTX_CHECK_EQ(rtx::playerStartVsrRung(2160), off);
+    RTX_CHECK_EQ(rtx::playerStartVsrRung(1920), 4);    // portrait 1080x1920 decides by height: still below 1944
+    RTX_CHECK_EQ(rtx::playerStartVsrRung(0), off);
+    RTX_CHECK(rtx::playerStartAutoGear(1600) == (rtx::PlayerAutoGear{4, 0, false}));
+}
+RTX_TEST(playback_auto_gear_governor_steps_vsr_then_interp) {
+    rtx::PlayerEnhancement autoGear;
+    autoGear.target_fps = 60;
+    // 1080p source: start rung 3 (2x q2). Below 95% of the 60 fps goal, VSR steps down first.
+    const rtx::PlayerAutoGear start{3, 0, false};
+    RTX_CHECK(rtx::nextPlayerAutoGear(autoGear, 24.0, 1080, start, 50.0) == (rtx::PlayerAutoGear{4, 0, false}));
+    RTX_CHECK(rtx::nextPlayerAutoGear(autoGear, 24.0, 1080, start, 58.0) == start);
+    // (a) once VSR left the start rung: restore it and switch RIFE to NVOFA.
+    RTX_CHECK(rtx::nextPlayerAutoGear(autoGear, 24.0, 1080, {4, 0, false}, 50.0) == (rtx::PlayerAutoGear{3, 0, true}));
+    RTX_CHECK(rtx::nextPlayerAutoGear(autoGear, 24.0, 1080, {4, 1, false}, 40.0) == (rtx::PlayerAutoGear{3, 1, true}));
+    // After the one-time switch the ladder walks down to Off.
+    RTX_CHECK(rtx::nextPlayerAutoGear(autoGear, 24.0, 1080, {3, 0, true}, 50.0) == (rtx::PlayerAutoGear{4, 0, true}));
+    RTX_CHECK(rtx::nextPlayerAutoGear(autoGear, 24.0, 1080, {4, 0, true}, 50.0) == (rtx::PlayerAutoGear{5, 0, true}));
+    RTX_CHECK(rtx::nextPlayerAutoGear(autoGear, 24.0, 1080, {3, 0, false}, 58.0) == (rtx::PlayerAutoGear{3, 0, false}));
+    // VSR already Off: interpolation drops one factor, accepted because the goal falls from 60 to 48.
+    const rtx::PlayerAutoGear vsr_off{rtx::kPlayerVsrRungCount - 1, 0, true};
+    RTX_CHECK(rtx::nextPlayerAutoGear(autoGear, 24.0, 1080, vsr_off, 50.0) ==
+              (rtx::PlayerAutoGear{rtx::kPlayerVsrRungCount - 1, 1, true}));
+    // A 30 fps source needs factor 2 for 60 fps, so a drop cannot lower the goal and is refused.
+    RTX_CHECK(rtx::nextPlayerAutoGear(autoGear, 30.0, 1080, vsr_off, 10.0) == vsr_off);
+    // Factor 2 is the floor for a 24 fps source (goal 48 at factor 2).
+    const rtx::PlayerAutoGear floor_gear{rtx::kPlayerVsrRungCount - 1, 2, true};
+    RTX_CHECK(rtx::nextPlayerAutoGear(autoGear, 24.0, 1080, floor_gear, 10.0) == floor_gear);
+    // A source that starts with VSR off goes straight to the RIFE-to-NVOFA switch.
+    RTX_CHECK(rtx::nextPlayerAutoGear(autoGear, 24.0, 2160, {rtx::kPlayerVsrRungCount - 1, 0, false}, 50.0) ==
+              (rtx::PlayerAutoGear{rtx::kPlayerVsrRungCount - 1, 0, true}));
+    // Manual gears are never governed.
+    rtx::PlayerEnhancement manual;
+    manual.target_fps = 0;
+    RTX_CHECK(rtx::nextPlayerAutoGear(manual, 24.0, 1080, start, 1.0) == start);
+}
+RTX_TEST(playback_peak_nits_from_display_or_default) {
+    // Detected path: MaxFullFrameLuminance wins, MaxLuminance is the fallback, the gear maximum clamps.
+    RTX_CHECK_EQ(rtx::playerPeakNitsFromDisplay(1000.0f, 1499.0f), (std::optional<double>(1000.0)));
+    RTX_CHECK_EQ(rtx::playerPeakNitsFromDisplay(0.0f, 600.0f), (std::optional<double>(600.0)));
+    RTX_CHECK_EQ(rtx::playerPeakNitsFromDisplay(6000.0f, 6000.0f), (std::optional<double>(4000.0)));
+    // Failure path: an SDR display, an unreported value and NaN are unusable; the gears then keep 1000 nits.
+    RTX_CHECK(!rtx::playerPeakNitsFromDisplay(80.0f, 80.0f).has_value());
+    RTX_CHECK(!rtx::playerPeakNitsFromDisplay(0.0f, 0.0f).has_value());
+    RTX_CHECK(!rtx::playerPeakNitsFromDisplay(std::numeric_limits<float>::quiet_NaN(), 0.0f).has_value());
+    RTX_CHECK_EQ(rtx::playerPeakNits(std::optional<double>(1400.0)), 1400.0);
+    RTX_CHECK_EQ(rtx::playerPeakNits(std::nullopt), 1000.0);
+    // The probe itself is well-formed whenever this host reports a value (no output here: nothing reported).
+    const std::optional<double> detected = rtx::PlaybackPipeline::detectDisplayPeakNits(nullptr, nullptr);
+    std::printf("[PLAYBACK] display peak nits: %s\n", detected ? std::to_string(*detected).c_str() : "not reported");
+    RTX_CHECK(!detected || (*detected >= 400.0 && *detected <= 4000.0));
+}
+// A GUI-style consumer for pipeline tests: polls the latest slot at the UI cadence and returns each ticket after
+// a GPU delay, as PreviewViewport does through the retirement queue.
+std::jthread startUiBorrower(const std::shared_ptr<PlaybackPipeline>& pipeline, std::atomic<uint64_t>& shown) {
+    return std::jthread([pipeline, &shown](std::stop_token stop) {
+        std::uint32_t last = 0xFFFFFFFFu;
+        while (!stop.stop_requested()) {
+            std::uint32_t slot = last;
+            PreviewSlotBorrow borrowed;
+            PlaybackFrameInfo frame;
+            if (pipeline->borrow()(slot, borrowed, frame)) {
+                last = slot;
+                shown.fetch_add(1);
+                std::this_thread::sleep_for(std::chrono::milliseconds(8));
+                (*std::get<3>(borrowed))[slot].store(0, std::memory_order_release);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+        }
+    });
+}
+RTX_TEST(playback_gear_change_rebuilds_under_hold) {
+    // ISSUE-026: every gear change rebuilds on the video worker under a hold, so no build runs beside a remaster
+    // and lastError(nullptr) is read on one thread; the new bridge is warmed inside the hold, so the first frame
+    // after a change is not stalled. A GUI-style borrower keeps taking frames throughout.
+    auto bytes = readFixture(fixtureName(VideoCodec::H264));
+    RTX_REQUIRE(bytes.has_value());
+    std::unique_ptr<FfmpegDemuxer> demuxer = makeMemoryDemuxer(std::move(*bytes));
+    RTX_REQUIRE(demuxer != nullptr);
+    Result<MediaInfo> opened = demuxer->open("fixture.mkv");
+    RTX_REQUIRE(opened.has_value());
+    PlayerEnhancement gears;  // manual, plain bridge: no VSR, no TrueHDR, no interpolation
+    gears.target_fps = 0;
+    gears.truehdr = false;
+    Result<std::shared_ptr<PlaybackPipeline>> created = PlaybackPipeline::create(opened.value(), {}, gears, false);
+    if (!created.has_value()) {
+        std::printf("[SKIP-GPU] gear_change_under_hold: pipeline unavailable (%s)\n",
+                    created.error().message.c_str());
+        return;
+    }
+    std::shared_ptr<PlaybackPipeline> pipeline = std::move(created.value());
+    PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, /*enable_audio=*/false, /*null_sink=*/true, 0.0f};
+    Result<std::unique_ptr<MediaPlaybackSession>> session_result =
+        MediaPlaybackSession::create(std::move(demuxer), opened.value(), pipeline->sink(), options);
+    if (!session_result.has_value()) {
+        std::printf("[SKIP-GPU] gear_change_under_hold: NVDEC session unavailable (%s)\n",
+                    session_result.error().message.c_str());
+        return;
+    }
+    std::unique_ptr<MediaPlaybackSession> session = std::move(session_result.value());
+    std::atomic<int> holds{0};
+    pipeline->setHold([&holds, player = session.get()](bool on) {
+        if (on) holds.fetch_add(1);
+        player->hold(on);
+    });
+    std::atomic<uint64_t> shown{0};
+    std::jthread ui = startUiBorrower(pipeline, shown);
+    const auto dropped = [&] { return telemetryU64(session->telemetry(), TelemetrySlot::FramesDropped); };
+    // The 1 s fixture restarts from the top whenever it ends while we wait.
+    const auto settle = [&](const std::function<bool()>& done, int milliseconds) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
+        while (!done()) {
+            if (session->state() == PlaybackState::Ended) (void)session->play();
+            if (std::chrono::steady_clock::now() > deadline) return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return true;
+    };
+    // Each step posts a gear change from "the UI thread", waits for it to apply, then sees motion again.
+    const auto changeGear = [&](const PlayerEnhancement& next, const std::function<bool()>& applied, int expect_holds) {
+        RTX_REQUIRE(settle([&] { return pipeline->framesPresented() >= 3u; }, 5000));
+        const uint64_t before = pipeline->framesPresented();
+        const uint64_t shown_before = shown.load();
+        const uint64_t dropped_before = dropped();
+        const auto posted = std::chrono::steady_clock::now();
+        pipeline->request(next);
+        session->setFrameInterpolation(PlaybackPipeline::interpolationFactor(next, opened.value()),
+                                       pipeline->interpolator());
+        // The caller only stores the request: the rebuild runs on the video worker.
+        RTX_CHECK(std::chrono::steady_clock::now() - posted < std::chrono::milliseconds(50));
+        RTX_REQUIRE(settle(applied, 20000));
+        // An interpolation-only switch warms its bridge on the next frame, under its own hold, so wait for that hold.
+        RTX_REQUIRE(settle([&] { return holds.load() >= expect_holds; }, 5000));
+        RTX_CHECK_EQ(holds.load(), expect_holds);
+        RTX_REQUIRE(settle([&] { return pipeline->framesPresented() > before + 2u; }, 10000));
+        RTX_REQUIRE(settle([&] { return shown.load() > shown_before; }, 5000));
+        // Warmed inside the hold: the first frame on the new bridge is on time.
+        RTX_CHECK_EQ(dropped(), dropped_before);
+        RTX_CHECK(session->lastError().code == ErrorCode::Ok);
+        std::printf("[PLAYBACK] gear change applied (holds=%d) presented=%llu shown=%llu interpolated=%llu\n",
+                    holds.load(), static_cast<unsigned long long>(pipeline->framesPresented()),
+                    static_cast<unsigned long long>(shown.load()),
+                    static_cast<unsigned long long>(pipeline->framesInterpolated()));
+    };
+    RTX_REQUIRE(session->play().has_value());
+    RTX_REQUIRE(settle([&] { return pipeline->framesPresented() >= 3u; }, 5000));
+    RTX_CHECK_EQ(holds.load(), 1);  // the first frame warms the bridge under a hold
+
+    PlayerEnhancement vsr = gears;
+    vsr.vsr_scale = PlayerVsrScale::X1_5;
+    vsr.vsr_quality = 1;
+    changeGear(vsr, [&] { return pipeline->applied().vsr_scale == PlayerVsrScale::X1_5; }, 2);
+
+    // TrueHDR hands over from a bridge without it: the old bridge is released before the rebuild.
+    PlayerEnhancement hdr = vsr;
+    hdr.truehdr = true;
+    changeGear(hdr, [&] { return pipeline->applied().truehdr; }, 3);
+
+    // Back to the plain bridge: the TrueHDR bridge must go first.
+    changeGear(gears, [&] { return !pipeline->applied().truehdr && pipeline->applied().vsr_scale == PlayerVsrScale::Off; }, 4);
+
+    // NVOFA on the unchanged plain bridge: no rebuild, but the optical-flow session is created under a hold.
+    PlayerEnhancement nvofa = gears;
+    nvofa.interp = PlayerInterp::Nvofa;
+    nvofa.interp_factor = 2;
+    changeGear(nvofa, [&] { return pipeline->applied().interp == PlayerInterp::Nvofa; }, 5);
+    RTX_REQUIRE(settle([&] { return pipeline->framesInterpolated() > 0u; }, 5000));
+
+    // The user's pause and play survive the hold: play() during a hold takes effect on release, pause() during a
+    // hold persists after it.
+    session->pause();
+    session->hold(true);
+    RTX_REQUIRE(session->play().has_value());
+    session->hold(false);
+    RTX_CHECK_EQ(session->state(), PlaybackState::Playing);
+    session->hold(true);
+    session->pause();
+    session->hold(false);
+    RTX_CHECK_EQ(session->state(), PlaybackState::Paused);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));  // the frame in flight when the hold released lands first
+    const uint64_t paused_at = pipeline->framesPresented();
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    RTX_CHECK_EQ(pipeline->framesPresented(), paused_at);
+    RTX_REQUIRE(session->play().has_value());
+    RTX_REQUIRE(settle([&] { return pipeline->framesPresented() > paused_at + 1u; }, 5000));
+    RTX_CHECK_EQ(pipeline->framesFailed(), 0u);
+
+    ui.request_stop();
+    session.reset();
+}
+
+RTX_TEST(playback_interpolation_factor_independent_of_bit_depth) {
+    rtx::PlayerEnhancement autoGear;
+    autoGear.target_fps = 60;
+    rtx::MediaInfo sdr;
+    sdr.frame_rate.num = 24;
+    sdr.frame_rate.den = 1;
+    rtx::MediaInfo hdr = sdr;
+    hdr.bit_depth = 10;  // 10-bit sources interpolate too (P-3i); the method is chosen by the pipeline
+    RTX_CHECK_EQ(rtx::PlaybackPipeline::interpolationFactor(autoGear, sdr), 3u);
+    RTX_CHECK_EQ(rtx::PlaybackPipeline::interpolationFactor(autoGear, hdr), 3u);
+}
+RTX_TEST(playback_p010_interpolation_keeps_ten_bits) {
+    NvidiaShim shim;
+    std::string shim_err;
+    RtxDiagnostics diag{};
+    if (!shim.open(&shim_err) || shim.probe(&diag) != RTX_OK) {
+        std::printf("[SKIP-GPU] p010_interpolation: rtx_shim unavailable\n");
+        return;
+    }
+    NgxRemasterBridge loader;
+    std::string bridge_err;
+    if (!loader.open(&bridge_err) || !loader.hasPlaybackPackApi() || !loader.hasInterpP010ExApi()) {
+        std::printf("[SKIP-GPU] p010_interpolation: rtx_ngx_bridge P010 interpolation ABI unavailable\n");
+        return;
+    }
+    RtxNgxBridgeConfig cfg{};
+    std::memcpy(cfg.luid, diag.device.luid, sizeof(cfg.luid));
+    cfg.luid_node_mask = diag.device.luid_node_mask;
+    cfg.input_width = 64;
+    cfg.input_height = 64;
+    cfg.output_width = 64;
+    cfg.output_height = 64;
+    cfg.reserved[0] = 1u;
+    RtxNgxBridge* bridge = nullptr;
+    if (loader.create(&cfg, &bridge) != RTX_OK || bridge == nullptr) {
+        std::printf("[SKIP-GPU] p010_interpolation: headless bridge create unavailable\n");
+        return;
+    }
+    constexpr uint32_t kW = 64u;
+    constexpr uint32_t kH = 64u;
+    constexpr uint32_t kPitch = kW * 2u;  // bytes: 16-bit samples
+    std::vector<std::uint8_t> y_host(static_cast<size_t>(kPitch) * kH, 0u);
+    std::vector<std::uint8_t> uv_host(static_cast<size_t>(kPitch) * (kH / 2u), 0u);
+    const auto put = [](std::vector<std::uint8_t>& plane, uint32_t x, uint32_t row, uint32_t code) {
+        const std::uint16_t sample = static_cast<std::uint16_t>(code << 6);
+        std::memcpy(plane.data() + static_cast<size_t>(row) * kPitch + static_cast<size_t>(x) * 2u, &sample, 2u);
+    };
+    // Uniform planes keep the result independent of the estimated flow: every sample of a plane carries one code,
+    // so warping displaces nothing but identical values. The codes are chosen so the two low bits only exist in
+    // 10-bit samples.
+    const auto fill = [&](std::vector<std::uint8_t>& plane, uint32_t rows, uint32_t code) {
+        for (uint32_t y = 0; y < rows; ++y) {
+            for (uint32_t x = 0; x < kW; ++x) put(plane, x, y, code);
+        }
+    };
+    const auto upload = [&](uint32_t y_code, uint32_t uv_code, std::uint64_t* y_dev, std::uint64_t* uv_dev) {
+        fill(y_host, kH, y_code);
+        fill(uv_host, kH / 2u, uv_code);
+        return loader.uploadFrame(bridge, y_host.data(), uv_host.data(), kPitch, kPitch, static_cast<int32_t>(kW),
+                                  static_cast<int32_t>(kH), y_dev, uv_dev) == RTX_OK;
+    };
+    std::uint64_t y_first = 0, uv_first = 0;
+    if (!upload(341u, 682u, &y_first, &uv_first)) {
+        std::printf("[SKIP-GPU] p010_interpolation: uploadFrame unavailable\n");
+        loader.releaseBridge(bridge);
+        return;
+    }
+    const std::uint64_t plane = static_cast<std::uint64_t>(kPitch) * kH;
+    const std::uint64_t out = loader.getInterpSlot(bridge, 0u, kPitch, kH);
+    RTX_CHECK(out != 0);
+    const auto packed_rows = [&](std::uint64_t y, std::uint64_t uv, std::uint32_t slot) {
+        std::vector<std::uint8_t> rows(7680u * 1080u, 0u);  // above any ring pitch x height
+        if (loader.playbackPack(bridge, y, uv, kPitch, kPitch, kW, kH, RTX_PIXEL_P010, 0, 0, slot) != RTX_OK ||
+            loader.downloadPreview(bridge, rows.data(), rows.size()) != RTX_OK) {
+            rows.clear();
+        }
+        return rows;
+    };
+    const std::vector<std::uint8_t> source_rows = packed_rows(y_first, uv_first, 0u);
+    RTX_CHECK(!source_rows.empty());
+    RTX_CHECK(std::any_of(source_rows.begin(), source_rows.end(), [](std::uint8_t b) { return b != 0u; }));
+    // Identical frames reproduce the source at every phase, down to the two bits an 8-bit path would lose.
+    for (const float alpha : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) {
+        RTX_CHECK_EQ(loader.interpolateP010Ex(bridge, y_first, uv_first, y_first, uv_first, kPitch, kW, kH,
+                                             alpha, out, out + plane,
+                                             /*temporal_hints=*/0, /*scene_max_sample_val=*/255),
+                     RTX_OK);
+        RTX_CHECK(packed_rows(out, out + plane, 1u) == source_rows);
+    }
+    // A half-way blend of two codes that share their top eight bits reaches the 10-bit midpoint only: 341 and 343
+    // truncate to the same 8-bit sample, so a truncating path reproduces 340 instead of 342.
+    std::uint64_t y_second = 0, uv_second = 0, y_mid = 0, uv_mid = 0;
+    RTX_CHECK(upload(343u, 684u, &y_second, &uv_second));
+    RTX_CHECK(upload(342u, 683u, &y_mid, &uv_mid));
+    RTX_CHECK_EQ(loader.interpolateP010Ex(bridge, y_first, uv_first, y_second, uv_second, kPitch, kW, kH,
+                                         0.5f, out, out + plane,
+                                         /*temporal_hints=*/0, /*scene_max_sample_val=*/255),
+                 RTX_OK);
+    RTX_CHECK(packed_rows(out, out + plane, 1u) == packed_rows(y_mid, uv_mid, 2u));
+    loader.releaseBridge(bridge);
+}
+RTX_TEST(playback_p010_warp_follows_texture) {
+    NvidiaShim shim;
+    std::string shim_err;
+    RtxDiagnostics diag{};
+    if (!shim.open(&shim_err) || shim.probe(&diag) != RTX_OK) {
+        std::printf("[SKIP-GPU] p010_warp_texture: rtx_shim unavailable\n");
+        return;
+    }
+    NgxRemasterBridge loader;
+    std::string bridge_err;
+    if (!loader.open(&bridge_err) || !loader.hasPlaybackPackApi() || !loader.hasInterpP010ExApi() ||
+        !loader.hasBlockSadApi()) {
+        std::printf("[SKIP-GPU] p010_warp_texture: rtx_ngx_bridge P010 interpolation ABI unavailable\n");
+        return;
+    }
+    RtxNgxBridgeConfig cfg{};
+    std::memcpy(cfg.luid, diag.device.luid, sizeof(cfg.luid));
+    cfg.luid_node_mask = diag.device.luid_node_mask;
+    cfg.input_width = 64;
+    cfg.input_height = 64;
+    cfg.output_width = 64;
+    cfg.output_height = 64;
+    cfg.reserved[0] = 1u;
+    RtxNgxBridge* bridge = nullptr;
+    if (loader.create(&cfg, &bridge) != RTX_OK || bridge == nullptr) {
+        std::printf("[SKIP-GPU] p010_warp_texture: headless bridge create unavailable\n");
+        return;
+    }
+    constexpr std::uint32_t kW = 64u;
+    constexpr std::uint32_t kH = 64u;
+    constexpr std::uint32_t kPitch = kW * 2u;  // bytes: 16-bit samples
+    constexpr std::uint64_t kPlane = static_cast<std::uint64_t>(kPitch) * kH;
+
+    // Deterministic, non-periodic texture: a sum of incommensurate low-frequency sinusoids plus a
+    // mild high-frequency perturbation.  White noise makes NVOFA unstable, and a linear gradient
+    // makes crossfade and the true intermediate frame identical, so neither can discriminate.
+    const auto texture = [](int x, int y) {
+        constexpr double kTau = 6.28318530717958647692;
+        const double v = 512.0
+            + 60.0 * std::sin(kTau * x / 37.0 + 0.4)
+            + 45.0 * std::sin(kTau * y / 29.0 + 1.1)
+            + 30.0 * std::sin(kTau * (x + 2 * y) / 53.0 + 2.3)
+            + 15.0 * std::sin(kTau * (3 * x - y) / 17.0 + 0.9);
+        return std::clamp(static_cast<int>(std::lround(v)), 64, 960);
+    };
+    // curr(x,y) = prev(x-4,y), left border replicated.  The true alpha=0.5 frame is prev shifted
+    // by 2; the naive crossfade is (prev+curr)/2 at the same coordinate.
+    const auto shifted = [&](int x, int y, int dx) { return texture(std::max(0, x - dx), y); };
+
+    std::vector<std::uint8_t> y_host(static_cast<size_t>(kPitch) * kH, 0u);
+    std::vector<std::uint8_t> uv_host(static_cast<size_t>(kPitch) * (kH / 2u), 0u);
+    const auto put = [](std::vector<std::uint8_t>& plane, std::uint32_t x, std::uint32_t row, std::uint32_t code) {
+        const std::uint16_t sample = static_cast<std::uint16_t>(std::min(code, 1023u) << 6);
+        std::memcpy(plane.data() + static_cast<size_t>(row) * kPitch + static_cast<size_t>(x) * 2u, &sample, 2u);
+    };
+    for (std::uint32_t row = 0; row < kH / 2u; ++row) {
+        for (std::uint32_t x = 0; x < kW; ++x) put(uv_host, x, row, 512u);  // neutral chroma
+    }
+    const auto fill_y = [&](auto sample) {
+        for (std::uint32_t row = 0; row < kH; ++row) {
+            for (std::uint32_t x = 0; x < kW; ++x) {
+                put(y_host, x, row, static_cast<std::uint32_t>(sample(static_cast<int>(x), static_cast<int>(row))));
+            }
+        }
+    };
+
+    const std::uint64_t slot_prev = loader.getInterpSlot(bridge, 0u, kPitch, kH);
+    const std::uint64_t slot_curr = loader.getInterpSlot(bridge, 1u, kPitch, kH);
+    const std::uint64_t slot_out = loader.getInterpSlot(bridge, 2u, kPitch, kH);
+    const std::uint64_t slot_scratch = loader.getInterpSlot(bridge, 3u, kPitch, kH);
+    RTX_REQUIRE(slot_prev != 0 && slot_curr != 0 && slot_out != 0 && slot_scratch != 0);
+
+    // Materialise a host texture into a device slot through the bridge itself: with identical
+    // inputs and alpha=1 the warp is an exact copy of the frame.
+    const auto store = [&](auto sample, std::uint64_t dst) {
+        fill_y(sample);
+        std::uint64_t y_dev = 0, uv_dev = 0;
+        if (loader.uploadFrame(bridge, y_host.data(), uv_host.data(), kPitch, kPitch, static_cast<int32_t>(kW),
+                               static_cast<int32_t>(kH), &y_dev, &uv_dev) != RTX_OK) {
+            return false;
+        }
+        return loader.interpolateP010Ex(bridge, y_dev, uv_dev, y_dev, uv_dev, kPitch, kW, kH, 1.0f,
+                                        dst, dst + kPlane, /*temporal_hints=*/0, /*scene_max_sample_val=*/255) == RTX_OK;
+    };
+    RTX_REQUIRE(store([&](int x, int y) { return texture(x, y); }, slot_prev));
+    RTX_REQUIRE(store([&](int x, int y) { return shifted(x, y, 4); }, slot_curr));
+
+    std::uint64_t preview_ptr = 0;
+    std::uint32_t preview_pitch = 0;
+    RTX_REQUIRE(loader.previewBuffer(bridge, 0u, &preview_ptr, &preview_pitch) == RTX_OK);
+    RTX_REQUIRE(preview_pitch >= kW * 4u);
+
+    // Pack a P010 frame into the preview ring and read the R10G10B10A2 words back (the only D2H
+    // route the bridge ABI exposes; no raw P010 readback exists).
+    const auto pack_frame = [&](std::uint64_t y, std::uint64_t uv, std::uint32_t slot) {
+        std::vector<std::uint32_t> pixels(static_cast<size_t>(kW) * kH, 0u);
+        std::vector<std::uint8_t> rows(static_cast<size_t>(preview_pitch) * kH, 0u);
+        if (loader.playbackPack(bridge, y, uv, kPitch, kPitch, kW, kH, RTX_PIXEL_P010, 0, 0, slot) != RTX_OK ||
+            loader.downloadPreview(bridge, rows.data(), rows.size()) != RTX_OK) {
+            return pixels;
+        }
+        for (std::uint32_t row = 0; row < kH; ++row) {
+            std::memcpy(pixels.data() + static_cast<size_t>(row) * kW,
+                        rows.data() + static_cast<size_t>(row) * preview_pitch, kW * 4u);
+        }
+        return pixels;
+    };
+
+    const auto prev_pixels = pack_frame(slot_prev, slot_prev + kPlane, 0u);
+    const auto curr_pixels = pack_frame(slot_curr, slot_curr + kPlane, 1u);
+    RTX_CHECK(std::any_of(prev_pixels.begin(), prev_pixels.end(), [](std::uint32_t w) { return w != 0u; }));
+
+    // Endpoints are flow-independent: they only prove the prev/curr wiring.
+    RTX_CHECK_EQ(loader.interpolateP010Ex(bridge, slot_prev, slot_prev + kPlane, slot_curr, slot_curr + kPlane,
+                                          kPitch, kW, kH, 0.0f, slot_out, slot_out + kPlane, 0, 255),
+                 RTX_OK);
+    const auto out_zero = pack_frame(slot_out, slot_out + kPlane, 2u);
+    std::printf("[p010-warp] alpha=0 matches prev: %d\n", out_zero == prev_pixels ? 1 : 0);
+    RTX_CHECK(out_zero == prev_pixels);
+    RTX_CHECK_EQ(loader.interpolateP010Ex(bridge, slot_prev, slot_prev + kPlane, slot_curr, slot_curr + kPlane,
+                                          kPitch, kW, kH, 1.0f, slot_out, slot_out + kPlane, 0, 255),
+                 RTX_OK);
+    const auto out_one = pack_frame(slot_out, slot_out + kPlane, 2u);
+    std::printf("[p010-warp] alpha=1 matches curr: %d\n", out_one == curr_pixels ? 1 : 0);
+    RTX_CHECK(out_one == curr_pixels);
+
+    RTX_CHECK_EQ(loader.interpolateP010Ex(bridge, slot_prev, slot_prev + kPlane, slot_curr, slot_curr + kPlane,
+                                          kPitch, kW, kH, 0.5f, slot_out, slot_out + kPlane, 0, 255),
+                 RTX_OK);
+    // The Core ShotGroupSegmenter is the only scene-cut owner; this pair must not read as a cut,
+    // otherwise the warp would be bypassed in production and the test would prove nothing.
+    std::array<std::uint32_t, 64> block_sad{};
+    const RtxResult sad_status = loader.lastBlockSad(bridge, block_sad.data());
+    RTX_CHECK_EQ(sad_status, RTX_OK);
+    if (sad_status == RTX_OK) {
+        ShotGroupSegmenter probe = makeShotSegmenter();
+        const auto decision = evaluateShot(probe, block_sad, static_cast<int>(kW), static_cast<int>(kH), 255);
+        std::printf("[p010-warp] block-SAD scene-cut=%d\n", std::get<0>(decision) ? 1 : 0);
+        RTX_CHECK(!std::get<0>(decision));
+    }
+    const auto warp_pixels = pack_frame(slot_out, slot_out + kPlane, 2u);
+
+    RTX_REQUIRE(store([&](int x, int y) { return shifted(x, y, 2); }, slot_scratch));
+    const auto mid_pixels = pack_frame(slot_scratch, slot_scratch + kPlane, 0u);
+    RTX_REQUIRE(store([&](int x, int y) { return (texture(x, y) + shifted(x, y, 4) + 1) / 2; }, slot_scratch));
+    const auto cross_pixels = pack_frame(slot_scratch, slot_scratch + kPlane, 0u);
+
+    const auto mae = [&](const std::vector<std::uint32_t>& a, const std::vector<std::uint32_t>& b) {
+        double sum = 0.0;
+        size_t count = 0;
+        for (std::uint32_t row = 8u; row + 8u < kH; ++row) {
+            for (std::uint32_t x = 8u; x + 8u < kW; ++x) {
+                const size_t i = static_cast<size_t>(row) * kW + x;
+                sum += std::abs(static_cast<int>(a[i] & 0x3ffu) - static_cast<int>(b[i] & 0x3ffu));
+                ++count;
+            }
+        }
+        return count == 0 ? 0.0 : sum / static_cast<double>(count);
+    };
+    const double warp_mae = mae(warp_pixels, mid_pixels);
+    const double cross_mae = mae(cross_pixels, mid_pixels);
+    std::printf("[p010-warp] MAE vs true intermediate: warp=%.3f crossfade=%.3f\n", warp_mae, cross_mae);
+    RTX_CHECK(warp_mae < cross_mae);
+    loader.releaseBridge(bridge);
 }
 RTX_TEST(playback_decode_ahead_queue_bounded_deque) {
     std::deque<DecodeAheadSlot> queue;
-    const uint32_t capacity = clampDecodeAheadCapacity(4, kDecodeAheadMaxSlots);
+    const uint32_t capacity = 4u;
     RTX_CHECK_EQ(capacity, 4u);
     RtxFrameDesc frame{};
     for (uint32_t i = 0; i < 4; ++i) {
@@ -326,7 +823,7 @@ RTX_TEST(playback_decode_ahead_queue_bounded_deque) {
     }
     RTX_CHECK(queue.empty());
 
-    const uint32_t wide = clampDecodeAheadCapacity(6, kDecodeAheadMaxSlots);
+    const uint32_t wide = 6u;
     RTX_CHECK_EQ(wide, 6u);
     for (int round = 0; round < 5; ++round) {
         for (uint32_t i = 0; i < wide; ++i) {
@@ -339,9 +836,6 @@ RTX_TEST(playback_decode_ahead_queue_bounded_deque) {
             queue.pop_front();
         }
     }
-    RTX_CHECK_EQ(clampDecodeAheadCapacity(0, 6), 1u);
-    RTX_CHECK_EQ(clampDecodeAheadCapacity(99, 6), 6u);
-    RTX_CHECK_EQ(clampDecodeAheadCapacity(0, 0), 1u);
 
     RTX_CHECK(pushDecodeSlot(queue, wide, frame, 1));
     RTX_CHECK(pushDecodeSlot(queue, wide, frame, 2));
@@ -563,7 +1057,7 @@ RTX_TEST(playback_session_native_decode_h264_hevc_av1) {
         RTX_CHECK(opened.value().primary_audio_index >= 0);
 
         CountingSink sink;
-        PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0ull, 0, true, /*null_sink=*/true, /*audio_gain=*/0.0f};
+        PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, true, /*null_sink=*/true, /*audio_gain=*/0.0f};
         Result<std::unique_ptr<MediaPlaybackSession>> created =
             MediaPlaybackSession::create(std::move(demuxer), opened.value(), sink.asSink(), options);
         if (!created.has_value()) {
@@ -635,6 +1129,27 @@ RTX_TEST(playback_session_native_decode_h264_hevc_av1) {
         RTX_REQUIRE(session->stepFrame(-1).has_value());
         RTX_CHECK_EQ(session->playheadFlicks(), before_step);
 
+        std::atomic<int> interp_calls{0};
+        session->setFrameInterpolation(3, [&interp_calls](const RtxFrameDesc& prev, const RtxFrameDesc&, uint32_t factor,
+                                                          std::span<RtxFrameDesc> out) {
+            interp_calls.fetch_add(1);
+            for (auto& frame : out) frame = prev;
+            return factor;
+        });
+        RTX_REQUIRE(session->seek(target).has_value());
+        RTX_CHECK_EQ(session->playheadFlicks(), before_step);
+        const int calls_before_back = interp_calls.load();
+        RTX_REQUIRE(session->stepFrame(-1).has_value());
+        RTX_CHECK_EQ(interp_calls.load(), calls_before_back);
+        RTX_REQUIRE(session->seek(target).has_value());
+        RTX_REQUIRE(session->stepFrame(1).has_value());
+        RTX_CHECK_EQ(session->playheadFlicks(), before_step + frame_interval / 3);
+        RTX_REQUIRE(session->stepFrame(1).has_value());
+        RTX_CHECK_EQ(session->playheadFlicks(), before_step + frame_interval * 2 / 3);
+        RTX_REQUIRE(session->stepFrame(1).has_value());
+        RTX_CHECK_EQ(session->playheadFlicks(), before_step + frame_interval);
+        session->setFrameInterpolation(1, nullptr);
+
         const uint64_t epoch_before = telemetryU64(session->telemetry(), TelemetrySlot::SequenceEpoch);
         session->setSpeed(2.0);
         RTX_REQUIRE(session->play().has_value());
@@ -661,7 +1176,7 @@ RTX_TEST(playback_session_native_decode_h264_hevc_av1) {
                     corrupt_opened.error().toString().c_str());
         return;
     }
-    PlaybackOptions corrupt_options{Rational{24, 1}, 1.0, 5u, 0ull, 0, false, /*null_sink=*/true, /*audio_gain=*/0.0f};
+    PlaybackOptions corrupt_options{Rational{24, 1}, 1.0, 5u, 0, false, /*null_sink=*/true, /*audio_gain=*/0.0f};
     CountingSink corrupt_sink;
     Result<std::unique_ptr<MediaPlaybackSession>> corrupt_session = MediaPlaybackSession::create(
         std::move(corrupt_demuxer), corrupt_opened.value(), corrupt_sink.asSink(), corrupt_options);
@@ -690,7 +1205,7 @@ RTX_TEST(playback_session_fence_gated_slot_retirement) {
     RTX_REQUIRE(opened.has_value());
 
     GatedFenceSink sink;
-    PlaybackOptions options{Rational{24, 1}, 1.0, 4u, 0ull, 0, false, /*null_sink=*/true, /*audio_gain=*/0.0f};
+    PlaybackOptions options{Rational{24, 1}, 1.0, 4u, 0, false, /*null_sink=*/true, /*audio_gain=*/0.0f};
     Result<std::unique_ptr<MediaPlaybackSession>> created =
         MediaPlaybackSession::create(std::move(demuxer), opened.value(), sink.asSink(), options);
     if (!created.has_value()) {
@@ -728,6 +1243,56 @@ RTX_TEST(playback_session_fence_gated_slot_retirement) {
         return session->state() == PlaybackState::Ended;
     }, 20000));
     RTX_CHECK(telemetryU64(session->telemetry(), TelemetrySlot::FramesRendered) >= 4);
+}
+
+RTX_TEST(playback_session_paused_step_waits_for_fence) {
+    auto bytes = readFixture(fixtureName(VideoCodec::H264));
+    RTX_REQUIRE(bytes.has_value());
+    std::unique_ptr<FfmpegDemuxer> demuxer = makeMemoryDemuxer(std::move(*bytes));
+    RTX_REQUIRE(demuxer != nullptr);
+    Result<MediaInfo> opened = demuxer->open("fixture.mkv");
+    RTX_REQUIRE(opened.has_value());
+
+    GatedFenceSink sink;
+    PlaybackOptions options{Rational{24, 1}, 1.0, 4u, 0, false, /*null_sink=*/true, /*audio_gain=*/0.0f};
+    Result<std::unique_ptr<MediaPlaybackSession>> created =
+        MediaPlaybackSession::create(std::move(demuxer), opened.value(), sink.asSink(), options);
+    if (!created.has_value()) {
+        std::printf("[SKIP-GPU] paused step fence wait: NVDEC session unavailable (%s)\n",
+                    created.error().message.c_str());
+        return;
+    }
+    std::unique_ptr<MediaPlaybackSession> session = std::move(created.value());
+    RTX_REQUIRE(session->seek(kSecond / 2).has_value());
+    session->setFrameInterpolation(2, [](const RtxFrameDesc& prev, const RtxFrameDesc&, uint32_t factor,
+                                         std::span<RtxFrameDesc> out) {
+        for (auto& frame : out) frame = prev;
+        return factor;
+    });
+    RTX_REQUIRE(session->stepFrame(1).has_value());
+    const int64_t midpoint = session->playheadFlicks();
+    uint64_t presented_before = 0;
+    {
+        std::lock_guard<std::mutex> lock(sink.mutex);
+        presented_before = sink.presented;
+    }
+
+    // The source frame's fence stays closed until released, so the next step must wait for it, not drop.
+    std::thread releaser([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        uint64_t latest = 0;
+        {
+            std::lock_guard<std::mutex> lock(sink.mutex);
+            latest = sink.issued;
+        }
+        sink.release(latest);
+    });
+    const auto second_step = session->stepFrame(1);
+    releaser.join();
+    RTX_REQUIRE(second_step.has_value());
+    RTX_CHECK(session->playheadFlicks() > midpoint);
+    std::lock_guard<std::mutex> lock(sink.mutex);
+    RTX_CHECK(sink.presented > presented_before);
 }
 
 RTX_TEST(playback_session_2d_preview_ring_integrity) {
@@ -792,5 +1357,252 @@ RTX_TEST(playback_session_2d_preview_ring_integrity) {
     RTX_CHECK(pixelAt(0u, 0u) != 0u);
     RTX_CHECK(pixelAt(kW / 2u, kH / 2u) != 0u);
     RTX_CHECK(pixelAt(kW - 1u, kH - 1u) != 0u);
+#if defined(_WIN32)
+    // ISSUE-030: the retained pin must keep the ring resource alive after the bridge that owned it is released.
+    auto keepalive = loader.retainPreview(d3d_dev, d3d_res);
+    RTX_CHECK(keepalive != nullptr);
+    // P-3n: the transcode borrow resolves the active bridge through the process-wide monitor, so the same pin must
+    // be reachable from that path and must survive the bridge release.
+    NgxRemasterBridge::publishActivePreviewBridge(loader, bridge);
+    void* active_dev = nullptr;
+    void* active_res = nullptr;
+    uint32_t active_pitch = 0u;
+    RTX_CHECK(NgxRemasterBridge::borrowActivePreview(0u, &active_dev, &active_res, &active_pitch));
+    RTX_CHECK(active_res != nullptr && active_pitch >= kW * 4u);
+    auto active_keepalive = NgxRemasterBridge::retainActivePreview(active_dev, active_res);
+    RTX_CHECK(active_keepalive != nullptr);
+    NgxRemasterBridge::clearActivePreviewBridge(&loader);
     loader.releaseBridge(bridge);
+    auto* resource = static_cast<IUnknown*>(d3d_res);
+    RTX_CHECK(resource->AddRef() >= 2u);
+    resource->Release();
+    keepalive.reset();
+    auto* active_resource = static_cast<IUnknown*>(active_res);
+    RTX_CHECK(active_resource->AddRef() >= 2u);
+    active_resource->Release();
+    active_keepalive.reset();
+#else
+    loader.releaseBridge(bridge);
+#endif
+    // ISSUE-031: the pack kernels are a process-wide cache. Releasing the only bridge dropped the last CUDA
+    // primary-context reference, so a successor bridge must still pack with the cached kernels.
+    RtxNgxBridge* successor = nullptr;
+    if (loader.create(&cfg, &successor) != RTX_OK || successor == nullptr) {
+        std::printf("[SKIP-GPU] 2d_preview_ring_integrity: successor bridge create unavailable\n");
+        return;
+    }
+    uint64_t y_again = 0, uv_again = 0;
+    if (loader.uploadFrame(successor, y_host.data(), uv_host.data(), kW, kW,
+                           static_cast<int32_t>(kW), static_cast<int32_t>(kH), &y_again, &uv_again) != RTX_OK) {
+        std::printf("[PLAYBACK] successor upload failed: %s\n", loader.lastError(successor));
+        loader.releaseBridge(successor);
+        RTX_CHECK(false);
+        return;
+    }
+    const int32_t repacked = loader.playbackPack(successor, y_again, uv_again, kW, kW, kW, kH,
+                                                 RTX_PIXEL_NV12, 0, 0, 1u);
+    if (repacked != RTX_OK) std::printf("[PLAYBACK] successor pack failed: %s\n", loader.lastError(successor));
+    RTX_CHECK_EQ(repacked, static_cast<int32_t>(RTX_OK));
+    std::fill(readback.begin(), readback.end(), 0u);
+    RTX_CHECK_EQ(loader.downloadPreview(successor, readback.data(), readback.size()), RTX_OK);
+    RTX_CHECK(pixelAt(0u, 0u) != 0u);
+    RTX_CHECK(pixelAt(kW / 2u, kH / 2u) != 0u);
+    RTX_CHECK(pixelAt(kW - 1u, kH - 1u) != 0u);
+    loader.releaseBridge(successor);
+}
+
+RTX_TEST(playback_shot_group_hint_policy) {
+    // Mirrors the NVOFA branch in RemasterPipeline: the first pair of a shot drops
+    // temporal hints, pairs inside it keep them, and a hard cut starts a new group
+    // with the VSR temporal reset requested (SPEC §3.3 shot grouping).
+    rtx::ShotGroupSegmenter segmenter = rtx::makeShotSegmenter();
+    std::array<uint32_t, 64> identical{};
+    std::array<uint32_t, 64> hard_cut{};
+    // 8x8 block grid over 1920x1080 with maximal per-pixel difference.
+    hard_cut.fill(static_cast<uint32_t>((1920u / 8u) * (1080u / 8u) * 255u));
+    auto hint_for_next_pair = [&]() {
+        const auto& [group, frames, ema] = segmenter;
+        (void)group;
+        (void)ema;
+        return frames <= 1u ? 1 : 0;  // 1 = disable temporal hints
+    };
+    RTX_CHECK_EQ(hint_for_next_pair(), 1);
+    const auto steady = rtx::evaluateShot(segmenter, identical, 1920, 1080);
+    RTX_CHECK(!std::get<0>(steady));
+    RTX_CHECK_EQ(hint_for_next_pair(), 1);
+    (void)rtx::evaluateShot(segmenter, identical, 1920, 1080);
+    RTX_CHECK_EQ(hint_for_next_pair(), 0);
+    const auto cut = rtx::evaluateShot(segmenter, hard_cut, 1920, 1080);
+    RTX_CHECK(std::get<0>(cut));
+    RTX_CHECK(std::get<1>(cut));
+    RTX_CHECK_EQ(hint_for_next_pair(), 1);
+}
+
+RTX_TEST(playback_output_records_fragmented_mp4) {
+    // --play-output: the recorded file is a growing fragmented MP4 (empty moov + moof
+    // fragments), so a browser can start playing it before the session ends.
+    auto bytes = readFixture(fixtureName(VideoCodec::H264));
+    RTX_REQUIRE(bytes.has_value());
+    std::unique_ptr<FfmpegDemuxer> demuxer = makeMemoryDemuxer(std::move(*bytes));
+    RTX_REQUIRE(demuxer != nullptr);
+    Result<MediaInfo> opened = demuxer->open("fixture.mkv");
+    RTX_REQUIRE(opened.has_value());
+    rtx::PlayerEnhancement gears{};  // manual gears: no auto ladder, no VSR/HDR
+    gears.target_fps = 0;
+    Result<std::shared_ptr<PlaybackPipeline>> created =
+        PlaybackPipeline::create(opened.value(), {}, gears, false);
+    if (!created.has_value()) {
+        std::printf("[SKIP-GPU] play_output: pipeline unavailable (%s)\n", created.error().message.c_str());
+        return;
+    }
+    std::shared_ptr<PlaybackPipeline> pipeline = std::move(created.value());
+    const std::filesystem::path output = std::filesystem::temp_directory_path() /
+        ("cinertx_play_output_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
+         ".mp4");
+    pipeline->setOutput(output);
+    PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, /*enable_audio=*/false, /*null_sink=*/true, 0.0f};
+    Result<std::unique_ptr<MediaPlaybackSession>> session_result =
+        MediaPlaybackSession::create(std::move(demuxer), opened.value(), pipeline->sink(), options);
+    if (!session_result.has_value()) {
+        std::printf("[SKIP-GPU] play_output: NVDEC session unavailable (%s)\n",
+                    session_result.error().message.c_str());
+        return;
+    }
+    std::unique_ptr<MediaPlaybackSession> session = std::move(session_result.value());
+    RTX_REQUIRE(session->play().has_value());
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+    // One fragment per keyframe: cross at least two GOPs (the fixture loops like a playlist).
+    while (pipeline->framesPresented() < 30u && std::chrono::steady_clock::now() < deadline) {
+        if (session->state() == PlaybackState::Ended) {
+            (void)session->play();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    session->pause();
+    session.reset();    // joins the workers
+    pipeline.reset();   // finalises the muxer
+
+    std::vector<char> recorded;
+    {
+        std::ifstream in(output, std::ios::binary);
+        RTX_REQUIRE(in.good());
+        recorded.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    std::error_code remove_ec;
+    std::filesystem::remove(output, remove_ec);
+    RTX_CHECK(recorded.size() > 0u);
+    const std::string_view view(recorded.data(), recorded.size());
+    // At least two fragments were written while the file grew.
+    std::size_t fragments = 0;
+    for (std::size_t pos = view.find("moof"); pos != std::string_view::npos; pos = view.find("moof", pos + 4)) {
+        ++fragments;
+    }
+    RTX_CHECK(fragments >= 2u);
+    // The moov box is the empty header (well below one fragment's payload).
+    const std::size_t moov = view.find("moov");
+    RTX_REQUIRE(moov != std::string_view::npos && moov >= 4u);
+    const auto be32 = [&](std::size_t at) {
+        return (static_cast<std::uint32_t>(static_cast<std::uint8_t>(view[at])) << 24) |
+               (static_cast<std::uint32_t>(static_cast<std::uint8_t>(view[at + 1])) << 16) |
+               (static_cast<std::uint32_t>(static_cast<std::uint8_t>(view[at + 2])) << 8) |
+               static_cast<std::uint32_t>(static_cast<std::uint8_t>(view[at + 3]));
+    };
+    const std::uint32_t moov_size = be32(moov - 4u);
+    RTX_CHECK(moov_size > 0u && moov_size < 1024u);
+}
+
+RTX_TEST(playback_pause_resume_does_not_trip_the_governor) {
+    auto bytes = readFixture(fixtureName(VideoCodec::H264));
+    RTX_REQUIRE(bytes.has_value());
+    std::unique_ptr<FfmpegDemuxer> demuxer = makeMemoryDemuxer(std::move(*bytes));
+    RTX_REQUIRE(demuxer != nullptr);
+    Result<MediaInfo> opened = demuxer->open("fixture.mkv");
+    RTX_REQUIRE(opened.has_value());
+    PlayerEnhancement gears;  // auto gears: the 60 fps goal selects VSR, TrueHDR and interpolation
+    gears.target_fps = 60;
+    gears.truehdr = true;
+    Result<std::shared_ptr<PlaybackPipeline>> created = PlaybackPipeline::create(opened.value(), {}, gears, false);
+    if (!created.has_value()) {
+        std::printf("[SKIP-GPU] pause_resume_governor: pipeline unavailable (%s)\n",
+                    created.error().message.c_str());
+        return;
+    }
+    std::shared_ptr<PlaybackPipeline> pipeline = std::move(created.value());
+    PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, /*enable_audio=*/false, /*null_sink=*/true, 0.0f};
+    Result<std::unique_ptr<MediaPlaybackSession>> session_result =
+        MediaPlaybackSession::create(std::move(demuxer), opened.value(), pipeline->sink(), options);
+    if (!session_result.has_value()) {
+        std::printf("[SKIP-GPU] pause_resume_governor: NVDEC session unavailable (%s)\n",
+                    session_result.error().message.c_str());
+        return;
+    }
+    std::unique_ptr<MediaPlaybackSession> session = std::move(session_result.value());
+    std::atomic<int> holds{0};
+    pipeline->setHold([&holds, player = session.get()](bool on) {
+        if (on) holds.fetch_add(1);
+        player->hold(on);
+    });
+    session->setFrameInterpolation(PlaybackPipeline::interpolationFactor(gears, opened.value()),
+                                   pipeline->interpolator());
+    std::atomic<uint64_t> shown{0};
+    std::jthread ui = startUiBorrower(pipeline, shown);
+    // The 1 s fixture loops like a playlist: an ended session restarts from the top.
+    const auto restartAtEnd = [&] { if (session->state() == PlaybackState::Ended) (void)session->play(); };
+    const auto playFor = [&](int milliseconds) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
+        while (std::chrono::steady_clock::now() < until) {
+            restartAtEnd();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    };
+    const auto playUntil = [&](std::uint64_t target) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+        while (pipeline->framesPresented() < target) {
+            if (std::chrono::steady_clock::now() > deadline) return false;
+            restartAtEnd();
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return true;
+    };
+    const auto describe = [](const PlayerEnhancement& gear) {
+        return std::format("vsr={} q={} interp={} x{}", static_cast<int>(gear.vsr_scale), gear.vsr_quality,
+                           static_cast<int>(gear.interp), gear.interp_factor);
+    };
+    const auto sameGear = [](const PlayerEnhancement& a, const PlayerEnhancement& b) {
+        return a.vsr_scale == b.vsr_scale && a.vsr_quality == b.vsr_quality && a.interp == b.interp &&
+               a.interp_factor == b.interp_factor;
+    };
+    RTX_REQUIRE(session->play().has_value());
+    // Uninterrupted playback settles on the gears this machine sustains: a full governor window (2 s of media)
+    // passes without another rebuild.
+    int settled_holds = holds.load();
+    int settled_ms = 0;
+    for (int quiet = 0, i = 0; quiet < 2 && i < 24; ++i) {
+        playFor(1300);
+        settled_ms += 1300;
+        quiet = holds.load() == settled_holds ? quiet + 1 : 0;
+        settled_holds = holds.load();
+    }
+    const PlayerEnhancement settled = pipeline->applied();
+    std::printf("[PLAYBACK] settled after %d ms: %s (holds=%d, interpolated=%llu)\n", settled_ms,
+                describe(settled).c_str(), settled_holds,
+                static_cast<unsigned long long>(pipeline->framesInterpolated()));
+    // Pause and resume under a second: the governor must not read the pause as a drop in output rate.
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        session->pause();
+        std::this_thread::sleep_for(std::chrono::milliseconds(700));
+        const uint64_t before = pipeline->framesPresented();
+        const uint64_t shown_before = shown.load();
+        RTX_REQUIRE(session->play().has_value());
+        RTX_REQUIRE(playUntil(before + 10u));
+        playFor(2000);
+        const PlayerEnhancement now = pipeline->applied();
+        std::printf("[PLAYBACK] cycle %d: %s holds=%d presented=%llu shown=%llu\n", cycle, describe(now).c_str(),
+                    holds.load(), static_cast<unsigned long long>(pipeline->framesPresented()),
+                    static_cast<unsigned long long>(shown.load()));
+        RTX_CHECK(shown.load() > shown_before);
+        RTX_CHECK(sameGear(settled, now));
+        RTX_CHECK_EQ(holds.load(), settled_holds);
+        RTX_CHECK(session->lastError().code == ErrorCode::Ok);
+    }
 }

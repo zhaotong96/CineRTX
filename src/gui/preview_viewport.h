@@ -77,21 +77,26 @@ public:
 
     void presentShared(void* borrowed_d3d12_device, void* shared_resource,
                        std::uint32_t pitch, std::uint32_t src_width, std::uint32_t src_height,
+                       std::uint32_t src_origin_x, std::uint32_t src_origin_y,
                        bool input_is_pq, float max_nits,
                        const PreviewSlotTicket& ticket = {}) noexcept;
     void presentShared(void* borrowed_d3d12_device, void* shared_resource,
                        std::uint32_t pitch, std::uint32_t src_width, std::uint32_t src_height,
+                       std::uint32_t src_origin_x, std::uint32_t src_origin_y,
                        std::uint32_t color_flags, float left_max_nits, float right_max_nits,
                        const PreviewSlotTicket& ticket = {}) noexcept;
 
     [[nodiscard]] bool lastPresentSkipped() const noexcept { return last_present_skipped_; }
     [[nodiscard]] bool deviceLost() const noexcept { return device_lost_; }
-    [[nodiscard]] bool hdrOutput() const noexcept { return hdr_output_; }
     [[nodiscard]] HWND hwnd() const noexcept { return child_hwnd_.get(); }
     [[nodiscard]] int width() const noexcept { return width_; }
     [[nodiscard]] int height() const noexcept { return height_; }
 
     [[nodiscard]] Result<void> waitForGpuIdle(std::uint32_t timeout_ms) noexcept;
+    // A one-shot drain for another thread: waits (bounded like waitForGpuIdle(1000)) until every command submitted
+    // before this call completed. Owns its fence reference and event, so the viewport keeps presenting meanwhile.
+    // Empty when there is nothing to wait for or the device is gone.
+    [[nodiscard]] ReleaseHook takeDrain() noexcept;
 
 private:
     PreviewViewport() = default;
@@ -131,6 +136,8 @@ private:
     UINT view_descriptor_size_ = 0;
     int target_width_ = 960;
     int target_height_ = 540;
+    std::uint32_t logged_src_width_ = 0;
+    std::uint32_t logged_src_height_ = 0;
     int width_ = 960;
     int height_ = 540;
     float split_ratio_ = 0.5f;

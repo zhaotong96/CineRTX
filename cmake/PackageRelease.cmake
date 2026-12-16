@@ -25,13 +25,8 @@ if(NOT DEFINED VERSION OR "${VERSION}" STREQUAL "")
     endif()
 endif()
 
-if(CMAKE_HOST_WIN32 OR EXISTS "${BUILD_DIR}/CineRTX.exe")
-    set(PLATFORM "windows-x64")
-    set(EXE_NAME "CineRTX.exe")
-else()
-    set(PLATFORM "linux-x64")
-    set(EXE_NAME "CineRTX")
-endif()
+set(PLATFORM "windows-x64")
+set(EXE_NAME "CineRTX.exe")
 
 if(NOT EXISTS "${BUILD_DIR}/${EXE_NAME}")
     message(FATAL_ERROR "[PackageRelease] Primary executable not found: ${BUILD_DIR}/${EXE_NAME}")
@@ -49,6 +44,21 @@ foreach(_audit_script "AuditSpdx.cmake" "AuditTypes.cmake" "AuditSloc.cmake" "Au
         endif()
     endif()
 endforeach()
+
+file(GLOB _i18n_locale_files "${REPO_ROOT}/locales/*.json")
+list(SORT _i18n_locale_files)
+execute_process(
+    COMMAND "${CMAKE_COMMAND}"
+        "-DI18N_LOCALE_FILES=${_i18n_locale_files}"
+        "-DI18N_STRID_HEADER=${REPO_ROOT}/include/rtx/i18n.h"
+        -DI18N_REQUIRE_FINAL=ON
+        -DI18N_VALIDATE_ONLY=ON
+        -P "${CMAKE_CURRENT_LIST_DIR}/GenerateI18n.cmake"
+    WORKING_DIRECTORY "${REPO_ROOT}"
+    RESULT_VARIABLE _i18n_rc)
+if(NOT _i18n_rc EQUAL 0)
+    message(FATAL_ERROR "[PackageRelease] Locale validation failed; active messages must be reviewed and marked final")
+endif()
 
 if(PLATFORM STREQUAL "windows-x64" AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/AuditImports.cmake")
     execute_process(
@@ -83,11 +93,14 @@ if(EXISTS "${BUILD_DIR}/plugins")
     file(COPY "${BUILD_DIR}/plugins" DESTINATION "${STAGE_DIR}")
 endif()
 
-foreach(_doc "README.md" "README_zh.md" "LICENSE" "LICENSE-MIT" "LICENSE-APACHE" "COPYING.EXCEPTION")
+foreach(_doc "README.md" "LICENSE" "LICENSE-MIT" "LICENSE-APACHE" "COPYING.EXCEPTION")
     if(EXISTS "${REPO_ROOT}/${_doc}")
         file(COPY "${REPO_ROOT}/${_doc}" DESTINATION "${STAGE_DIR}")
     endif()
 endforeach()
+if(EXISTS "${REPO_ROOT}/docs/readme/README_zh.md")
+    file(COPY_FILE "${REPO_ROOT}/docs/readme/README_zh.md" "${STAGE_DIR}/README_zh.md")
+endif()
 
 if(EXISTS "${REPO_ROOT}/include")
     file(COPY "${REPO_ROOT}/include" DESTINATION "${STAGE_DIR}")
@@ -106,7 +119,8 @@ set(_release_notes
 
 2. Vendor Boundary Disclosure (rtx_ngx_bridge.dll)
    - rtx_ngx_bridge.dll is the isolated dynamic bridge for NVIDIA RTX Video SDK
-     and TensorRT RIFE under GPL-3.0-or-later WITH Plugin-Exception.
+     and TensorRT RIFE, licensed under MIT OR Apache-2.0 (its C ABI boundary),
+     while the CineRTX core that loads it remains GPL-3.0-or-later WITH Plugin-Exception.
    - Its static import table contains 3 Windows system DLLs required by NVIDIA's
      proprietary static stub library (nvsdk_ngx_s.lib, e.g. NGXGetPathFromRegistry):
        1) KERNEL32.dll

@@ -43,7 +43,6 @@ struct HwTranscodeOptions {
 
     VideoCodec codec = VideoCodec::AV1;  // AV1 10-bit (default) or HEVC Main10
     bool use_cpu_encoder = false;        // true = CPU SVT-AV1 / x265 encoder
-    std::string cpu_preset = "4";        // SVT-AV1 0..13 or x265 preset string
     int bitrate_kbps = 0;                // 0 = auto
     int preset = 5;                      // 1..7 (NVENC P1..P7, default P5)
     int rate_control = 3;                // 0 = CBR, 1 = VBR, 2 = const-QP, 3 = CQ, 4 = CRF
@@ -75,8 +74,7 @@ struct HwTranscodeOptions {
     bool fruc_enabled = true;
     Rational target_fps{60, 1};  // Default 60 FPS target
     std::filesystem::path rife_engine_path;  // Route B: TensorRT RIFE (.engine)
-
-    bool verbose = false;
+    bool rife_engine_auto = false;           // true: pick the engine by real source dimensions at run time
 
 // Polled once per frame by the container path. A set flag aborts the
 // transcode cleanly (flushing already encoded frames and writing the
@@ -85,10 +83,10 @@ struct HwTranscodeOptions {
 // Phase 7 realtime monitoring: the GUI publishes the A/B split position
 // (0..1) through this atomic; the transcode loop samples it per frame.
     const std::atomic<float>* split_ratio = nullptr;
-// Phase 7 realtime monitoring: invoked from the transcode thread at most
-// 15 times per second with the latest 960x540 R10G10B10A2 preview frame
-// already staged in host memory (pitch in bytes, rows padded).
-    std::function<void(const void* r10g10b10a2_data, std::uint32_t pitch)> preview;
+// Phase 7 realtime monitoring: enables the shared R10G10B10A2 preview output
+// (consumed by the GUI viewport / WebUI media route).  The 15 Hz callback form
+// is gone; this is an explicit flag, not a no-op function.
+    bool preview = false;
     std::function<void(const HwTranscodeProgress&)> progress;
 };
 
@@ -122,6 +120,9 @@ struct HwTranscodeReport {
     uint64_t decoder_host_pixel_copies = 0;
     uint64_t encoder_host_to_device_bytes = 0;
     uint64_t encoder_host_pixel_copies = 0;
+    // Preview BMP dump for the WebUI media route: synchronous D2H readback of the shared ring.
+    uint64_t preview_readback_bytes = 0;
+    uint64_t preview_readback_count = 0;
 
     bool zero_copy_main_loop = false;
     double elapsed_ms = 0.0;
@@ -153,7 +154,6 @@ Result<HwTranscodeReport> runNvidiaRemasterTranscode(const HwTranscodeOptions& o
 [[nodiscard]] Result<HwTranscodeReport> runNvidiaRemasterRenderGraph(
     const HwTranscodeOptions& options,
     std::span<const RenderGraphSegment> segments,
-    std::span<const AudioGraphSegment> audio_segments = {},
     std::stop_token stop_tok = {});
 
 // Phase 11.2 (Task 5-1 / C-02): runScrubPreview removed -- the fake-playback
@@ -195,6 +195,104 @@ using PipelinePlan = std::tuple<std::array<PipelineStage, 6>, uint8_t, uint64_t,
                         static_cast<uint64_t>(dst_h > 0 ? dst_h : 1080);
     const uint64_t est_vram = px * 16ULL + (opts.fruc_enabled ? 512ULL * 1024ULL * 1024ULL : 0ULL);
     return {stages, n, est_vram, opts.vsr_before_fg};
+}
+
+// Phase 14 (P-13): pipeline card editor model, shared by the Win32 GUI and the
+// WebUI (exported through --schema-json).  The track always has six cards;
+// only the two AI stages can exchange places, Decode/Encode are endpoints and
+// TrueHDR/3D LUT stay downstream of the AI stages (colour-domain rule).
+inline constexpr std::size_t kPipelineCardCount = 6;
+
+[[nodiscard]] constexpr const char* pipelineStageName(PipelineStage stage) noexcept {
+    switch (stage) {
+        case PipelineStage::Decode: return "decode";
+        case PipelineStage::Fruc: return "fruc";
+        case PipelineStage::Vsr: return "vsr";
+        case PipelineStage::TrueHdr: return "truehdr";
+        case PipelineStage::Lut3D: return "lut3d";
+        case PipelineStage::Encode: return "encode";
+    }
+    return "unknown";
+}
+
+// Requested card order: Decode, the AI stages in `vsr_before_fg` order,
+// TrueHDR, 3D LUT, Encode.  Disabled stages keep their card; the executable
+// plan simply omits them.
+[[nodiscard]] inline std::array<PipelineStage, kPipelineCardCount> pipelineCardTrack(
+    const HwTranscodeOptions& opts) noexcept {
+    const PipelineStage first = opts.vsr_before_fg ? PipelineStage::Vsr : PipelineStage::Fruc;
+    const PipelineStage second = opts.vsr_before_fg ? PipelineStage::Fruc : PipelineStage::Vsr;
+    return {PipelineStage::Decode, first, second, PipelineStage::TrueHdr,
+            PipelineStage::Lut3D, PipelineStage::Encode};
+}
+
+// Stable reject-reason tokens; the UI layer maps them to localised text.
+inline constexpr std::string_view kPipelineRejectEndpoints = "fixed-endpoints";
+inline constexpr std::string_view kPipelineRejectAiOrder = "ai-order";
+inline constexpr std::string_view kPipelineRejectColorAfterAi = "color-after-ai";
+inline constexpr std::string_view kPipelineRejectColorOrder = "color-order";
+inline constexpr std::string_view kPipelineRejectUnknownStage = "unknown-stage";
+
+// Validates a requested card order against the executable plan that
+// evaluatePipelinePlan() derives from the same options.  Returns an empty view
+// when the order is executable, otherwise the first conflict token.  Stages
+// disabled in the plan are ignored, so a VSR/FG swap with VSR disabled is
+// accepted (it has no effect).
+[[nodiscard]] inline std::string_view pipelineOrderRejectReason(
+    const HwTranscodeOptions& opts, std::span<const PipelineStage> requested,
+    int src_w, int src_h, int dst_w, int dst_h) noexcept {
+    if (requested.size() != kPipelineCardCount || requested.front() != PipelineStage::Decode ||
+        requested.back() != PipelineStage::Encode) {
+        return kPipelineRejectEndpoints;
+    }
+    std::array<bool, kPipelineCardCount> seen{};
+    for (const PipelineStage stage : requested) {
+        const auto index = static_cast<std::size_t>(stage);
+        if (index >= seen.size() || seen[index]) return kPipelineRejectUnknownStage;
+        seen[index] = true;
+    }
+    const PipelinePlan plan = evaluatePipelinePlan(opts, src_w, src_h, dst_w, dst_h);
+    const auto& stages = std::get<0>(plan);
+    const std::size_t count = std::get<1>(plan);
+    std::array<PipelineStage, kPipelineCardCount> filtered{};
+    std::size_t filtered_count = 0;
+    for (const PipelineStage stage : requested) {
+        for (std::size_t i = 0; i < count; ++i) {
+            if (stages[i] == stage) {
+                filtered[filtered_count++] = stage;
+                break;
+            }
+        }
+    }
+    if (filtered_count != count) return kPipelineRejectUnknownStage;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (filtered[i] == stages[i]) continue;
+        const bool requested_color =
+            filtered[i] == PipelineStage::TrueHdr || filtered[i] == PipelineStage::Lut3D;
+        const bool planned_ai = stages[i] == PipelineStage::Vsr || stages[i] == PipelineStage::Fruc;
+        const bool planned_color = stages[i] == PipelineStage::TrueHdr || stages[i] == PipelineStage::Lut3D;
+        if (requested_color && planned_ai) return kPipelineRejectColorAfterAi;
+        if (requested_color && planned_color) return kPipelineRejectColorOrder;
+        const bool ai_pair =
+            (filtered[i] == PipelineStage::Vsr && stages[i] == PipelineStage::Fruc) ||
+            (filtered[i] == PipelineStage::Fruc && stages[i] == PipelineStage::Vsr);
+        if (ai_pair) return kPipelineRejectAiOrder;
+        return kPipelineRejectEndpoints;
+    }
+    return {};
+}
+
+// Canonical single-line topology, used by the engine log and by the UI
+// acceptance check that compares the card order with the executed plan.
+[[nodiscard]] inline std::string formatPipelineTopology(const PipelinePlan& plan) {
+    const auto& stages = std::get<0>(plan);
+    const std::size_t count = std::get<1>(plan);
+    std::string out = "[Pipeline] Topology:";
+    for (std::size_t i = 0; i < count; ++i) {
+        out += (i == 0) ? " " : " > ";
+        out += pipelineStageName(stages[i]);
+    }
+    return out;
 }
 
 }  // namespace rtx

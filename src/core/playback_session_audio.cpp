@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH Plugin-Exception
 // Copyright (C) 2026 RTX Transcode Engine contributors
+// Phase 14 (G-5): MediaPlaybackSession::Impl flattened into MediaPlaybackSession.
 
-#include "playback_session_impl.h"
+#include "rtx/playback_session.h"
 
 #include <algorithm>
 #include <array>
@@ -10,6 +11,7 @@
 
 #include "rtx/audio_mixer_avx2.h"
 #include "rtx/flicks.h"
+#include "rtx/raii_owners.h"
 #include "rtx/status.h"
 
 extern "C" {
@@ -116,7 +118,7 @@ Result<void> drainAudioDecode(AVCodecContext* ctx, SwrContext* swr, AVFrame* fra
 }
 }  // namespace
 
-void MediaPlaybackSession::Impl::audioLoop(std::stop_token stop) {
+void MediaPlaybackSession::audioLoop(std::stop_token stop) {
 #if defined(_WIN32)
     if (!audio) {
         return;
@@ -191,7 +193,7 @@ void MediaPlaybackSession::Impl::audioLoop(std::stop_token stop) {
             wsola_state, decoded, stretched, static_cast<float>(applied), channels);
         feed.resize(produced);
         if (produced > 0) {
-            const float audio_gain = std::get<7>(options);
+            const float audio_gain = std::get<6>(options);
             if (audio_gain <= 0.0f) {
                 std::fill(feed.begin(), feed.end(), 0.0f);
             } else {

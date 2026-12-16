@@ -1,0 +1,1644 @@
+{
+  "schema_version": 1,
+  "locale": "ja-JP",
+  "messages": {
+    "AppTitle": {
+      "text": "CineRTX プロフェッショナル GPU リマスター & NLE エンジン",
+      "context": "Shared UI or CLI message AppTitle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusFrucEngine": {
+      "text": "フレーム補間",
+      "context": "Status or diagnostic text identified by StatusFrucEngine; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamInput": {
+      "text": "入力ファイル",
+      "context": "Label for the ParamInput field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamOutput": {
+      "text": "出力ファイル",
+      "context": "Label for the ParamOutput field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamCodec": {
+      "text": "ビデオ コーデック",
+      "context": "Label for the ParamCodec field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamResolution": {
+      "text": "解像度",
+      "context": "Label for the ParamResolution field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamPreset": {
+      "text": "NVENC プリセット",
+      "context": "Label for the ParamPreset field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamRateControl": {
+      "text": "レート制御",
+      "context": "Label for the ParamRateControl field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamBitrate": {
+      "text": "ビットレート (kbps)",
+      "context": "Label for the ParamBitrate field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamCq": {
+      "text": "固定 QP",
+      "context": "Label for the ParamCq field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamVsr": {
+      "text": "RTX VSR 超解像",
+      "context": "Label for the ParamVsr field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamVsrQuality": {
+      "text": "VSR 品質",
+      "context": "Label for the ParamVsrQuality field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamTrueHdr": {
+      "text": "RTX TrueHDR (SDR->HDR10)",
+      "context": "Label for the ParamTrueHdr field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamPeakNits": {
+      "text": "ピーク輝度 (nits)",
+      "context": "Label for the ParamPeakNits field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamAspect": {
+      "text": "アスペクト比と向き",
+      "context": "Label for the ParamAspect field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamAudioCopy": {
+      "text": "オーディオ ストリーム コピー (パススルー)",
+      "context": "Label for the ParamAudioCopy field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnBrowse": {
+      "text": "参照...",
+      "context": "Action label for BtnBrowse in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ButtonStart": {
+      "text": "ハードウェア トランスコードを開始",
+      "context": "Action label for ButtonStart in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ButtonStop": {
+      "text": "トランスコードを停止",
+      "context": "Action label for ButtonStop in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ButtonDropFirst": {
+      "text": "ファイルをドロップして開始",
+      "context": "Action label for ButtonDropFirst in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "TelemetryTitle": {
+      "text": "タスク テレメトリ",
+      "context": "Shared UI or CLI message TelemetryTitle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ProgressLabel": {
+      "text": "進捗",
+      "context": "Shared UI or CLI message ProgressLabel; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ProgressIdle": {
+      "text": "-",
+      "context": "Shared UI or CLI message ProgressIdle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatThroughput": {
+      "text": "スループット",
+      "context": "Shared UI or CLI message StatThroughput; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatFrames": {
+      "text": "フレーム数",
+      "context": "Shared UI or CLI message StatFrames; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatElapsed": {
+      "text": "経過時間",
+      "context": "Shared UI or CLI message StatElapsed; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatZeroCopy": {
+      "text": "ゼロコピー",
+      "context": "Shared UI or CLI message StatZeroCopy; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueZeroCopyClean": {
+      "text": "D2H 0 B - H2D 0 B",
+      "context": "Shared UI or CLI message ValueZeroCopyClean; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueHostCopies": {
+      "text": "ホスト コピーを検出",
+      "context": "Shared UI or CLI message ValueHostCopies; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueRunning": {
+      "text": "実行中",
+      "context": "Shared UI or CLI message ValueRunning; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueDash": {
+      "text": "-",
+      "context": "Shared UI or CLI message ValueDash; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusGpuProbing": {
+      "text": "ファイルのドロップ後に GPU / NVENC を調査中",
+      "context": "Status or diagnostic text identified by StatusGpuProbing; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusReady": {
+      "text": "準備完了。「ハードウェア トランスコードを開始」をクリックしてジョブを起動します。",
+      "context": "Status or diagnostic text identified by StatusReady; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusWorking": {
+      "text": "NVDEC / NVENC を初期化し、非同期ジョブを開始しています...",
+      "context": "Status or diagnostic text identified by StatusWorking; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusStopping": {
+      "text": "トランスコードを停止し、現在のフレームを待機しています...",
+      "context": "Status or diagnostic text identified by StatusStopping; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusCancelled": {
+      "text": "タスクがキャンセルされました",
+      "context": "Status or diagnostic text identified by StatusCancelled; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusFailed": {
+      "text": "トランスコードに失敗しました",
+      "context": "Status or diagnostic text identified by StatusFailed; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusDonePrefix": {
+      "text": "完了",
+      "context": "Status or diagnostic text identified by StatusDonePrefix; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusSamePath": {
+      "text": "入力パスと出力パスが同じです。別のファイルを選択してください。",
+      "context": "Status or diagnostic text identified by StatusSamePath; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusDropFileOnly": {
+      "text": "フォルダーではなく、動画ファイルをドロップしてください。",
+      "context": "Status or diagnostic text identified by StatusDropFileOnly; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusBusy": {
+      "text": "現在のジョブが完了していません。入力を変更する前に待機してください。",
+      "context": "Status or diagnostic text identified by StatusBusy; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "LangToggleHint": {
+      "text": "Ctrl+L で言語を切り替え",
+      "context": "Shared UI or CLI message LangToggleHint; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ViewportTitle": {
+      "text": "ライブ ビューポート",
+      "context": "Shared UI or CLI message ViewportTitle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorInvalidArgument": {
+      "text": "無効な引数",
+      "context": "Short user-facing error label for ErrorInvalidArgument.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorIo": {
+      "text": "I/O エラー",
+      "context": "Short user-facing error label for ErrorIo.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorOutOfMemory": {
+      "text": "メモリ不足",
+      "context": "Short user-facing error label for ErrorOutOfMemory.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorDeviceLost": {
+      "text": "デバイスが失われました",
+      "context": "Short user-facing error label for ErrorDeviceLost.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusProbeOk": {
+      "text": "ハードウェア プローブ OK",
+      "context": "Status or diagnostic text identified by StatusProbeOk; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiSubtitle": {
+      "text": "WebUI - JSON 状態ドリブン - バックエンドから完全に分離",
+      "context": "WebUI label for WuiSubtitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamsTitle": {
+      "text": "トランスコード パラメーター",
+      "context": "WebUI label for WuiParamsTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamFps": {
+      "text": "目標フレーム レート (FRUC 補間)",
+      "context": "WebUI label for WuiParamFps; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamRifeEngine": {
+      "text": "RIFE TensorRT エンジン パス",
+      "context": "WebUI label for WuiParamRifeEngine; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamHdr10plus": {
+      "text": "HDR10+ ダイナミック メタデータ (ST 2094-40)",
+      "context": "WebUI label for WuiParamHdr10plus; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiAutoOutput": {
+      "text": "出力ファイル名を自動入力",
+      "context": "WebUI label for WuiAutoOutput; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamLut": {
+      "text": "3D LUT (.cube、pack カーネルで適用)",
+      "context": "WebUI label for WuiParamLut; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamGpu": {
+      "text": "GPU デバイス インデックス",
+      "context": "WebUI label for WuiParamGpu; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamFrames": {
+      "text": "フレーム制限 (0 = ストリーム全体)",
+      "context": "WebUI label for WuiParamFrames; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiEngine": {
+      "text": "エンジン",
+      "context": "WebUI label for WuiEngine; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiProbeTitle": {
+      "text": "ハードウェア プローブ (--probe --json)",
+      "context": "WebUI label for WuiProbeTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiProbeRun": {
+      "text": "プローブを実行",
+      "context": "WebUI label for WuiProbeRun; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiReportTitle": {
+      "text": "ジョブ レポート",
+      "context": "WebUI label for WuiReportTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiLogTitle": {
+      "text": "エンジン ログ",
+      "context": "WebUI label for WuiLogTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFsGo": {
+      "text": "移動",
+      "context": "WebUI label for WuiFsGo; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFsUp": {
+      "text": "上へ",
+      "context": "WebUI label for WuiFsUp; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFsSelect": {
+      "text": "現在の項目を選択",
+      "context": "WebUI label for WuiFsSelect; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFoot": {
+      "text": "状態ドキュメント: state.json - フロントエンドとバックエンドは JSON (HTTP + SSE) でのみ通信します",
+      "context": "WebUI label for WuiFoot; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiProbeUnavailable": {
+      "text": "プローブを使用できません",
+      "context": "WebUI label for WuiProbeUnavailable; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiReqFailed": {
+      "text": "リクエストに失敗しました",
+      "context": "WebUI label for WuiReqFailed; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptCodecAv1": {
+      "text": "AV1 10 ビット (デフォルト)",
+      "context": "Choice label for OptCodecAv1 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptCodecHevc": {
+      "text": "HEVC Main10 (H.265)",
+      "context": "Choice label for OptCodecHevc in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP1": {
+      "text": "P1 (最速)",
+      "context": "Choice label for OptPresetP1 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP2": {
+      "text": "P2 (高速)",
+      "context": "Choice label for OptPresetP2 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP3": {
+      "text": "P3 (速い)",
+      "context": "Choice label for OptPresetP3 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP4": {
+      "text": "P4 (中)",
+      "context": "Choice label for OptPresetP4 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP5": {
+      "text": "P5 (バランス / デフォルト)",
+      "context": "Choice label for OptPresetP5 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP6": {
+      "text": "P6 (高画質)",
+      "context": "Choice label for OptPresetP6 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP7": {
+      "text": "P7 (最高画質)",
+      "context": "Choice label for OptPresetP7 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcCbr": {
+      "text": "CBR (固定ビットレート)",
+      "context": "Choice label for OptRcCbr in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcVbr": {
+      "text": "VBR (可変ビットレート)",
+      "context": "Choice label for OptRcVbr in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcQp": {
+      "text": "固定 QP",
+      "context": "Choice label for OptRcQp in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRes4k": {
+      "text": "4K UHD (3840x2160 / 2160x3840 自動)",
+      "context": "Choice label for OptRes4k in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRes2k": {
+      "text": "2K QHD (2560x1440)",
+      "context": "Choice label for OptRes2k in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptResFhd": {
+      "text": "FHD (1920x1080)",
+      "context": "Choice label for OptResFhd in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptResNative": {
+      "text": "ネイティブ (ソース解像度)",
+      "context": "Choice label for OptResNative in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptGeomAuto": {
+      "text": "自動ダイレクト (9:16 縦 / 16:9 横)",
+      "context": "Choice label for OptGeomAuto in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptGeomPillar": {
+      "text": "ピラーボックス (3840x2160 中央パッド)",
+      "context": "Choice label for OptGeomPillar in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ1": {
+      "text": "レベル 1 (基本)",
+      "context": "Choice label for OptVsrQ1 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ2": {
+      "text": "レベル 2 (標準)",
+      "context": "Choice label for OptVsrQ2 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ3": {
+      "text": "レベル 3 (高)",
+      "context": "Choice label for OptVsrQ3 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ4": {
+      "text": "レベル 4 (超高画質 - デフォルト)",
+      "context": "Choice label for OptVsrQ4 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFpsOriginal": {
+      "text": "元の FPS (FRUC なし)",
+      "context": "Choice label for OptFpsOriginal in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps60Nvofa": {
+      "text": "60 FPS (NVOFA オプティカル フロー - デフォルト)",
+      "context": "Choice label for OptFps60Nvofa in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps120Nvofa": {
+      "text": "120 FPS (NVOFA オプティカル フロー)",
+      "context": "Choice label for OptFps120Nvofa in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps60Rife": {
+      "text": "60 FPS (RIFE 深層学習 - TensorRT)",
+      "context": "Choice label for OptFps60Rife in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps120Rife": {
+      "text": "120 FPS (RIFE 深層学習 - TensorRT)",
+      "context": "Choice label for OptFps120Rife in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcCq": {
+      "text": "CQ (固定品質 + Spatial AQ - デフォルト)",
+      "context": "Choice label for OptRcCq in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcCrf": {
+      "text": "CRF (純粋 CPU ソフトウェア マスター)",
+      "context": "Choice label for OptRcCrf in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptCodecAv1Cpu": {
+      "text": "AV1 10 ビット CPU (SVT-AV1)",
+      "context": "Choice label for OptCodecAv1Cpu in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamPipelineOrder": {
+      "text": "パイプライン構成",
+      "context": "Label for the ParamPipelineOrder field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPipeVsrFirst": {
+      "text": "VSR -> FG (先にアップスケール - デフォルト)",
+      "context": "Choice label for OptPipeVsrFirst in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPipeFgFirst": {
+      "text": "FG -> VSR (先に補間)",
+      "context": "Choice label for OptPipeFgFirst in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueAdd": {
+      "text": "+ ジョブを追加",
+      "context": "Action label for BtnQueueAdd in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueRemove": {
+      "text": "- 削除",
+      "context": "Action label for BtnQueueRemove in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueUp": {
+      "text": "上へ移動",
+      "context": "Action label for BtnQueueUp in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueDown": {
+      "text": "下へ移動",
+      "context": "Action label for BtnQueueDown in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueSkip": {
+      "text": "現在のジョブをスキップ",
+      "context": "Action label for BtnQueueSkip in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiWorkspaceEncoder": {
+      "text": "1 · エンコーダー",
+      "context": "Win32 workstation label or status message (GuiWorkspaceEncoder); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiWorkspacePlayer": {
+      "text": "2 · プレイヤー",
+      "context": "Win32 workstation label or status message (GuiWorkspacePlayer); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiWorkspaceNle": {
+      "text": "3 · NLE",
+      "context": "Win32 workstation label or status message (GuiWorkspaceNle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetsTitle": {
+      "text": "ゴールデン プリセット",
+      "context": "Win32 workstation label or status message (GuiPresetsTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetMaster": {
+      "text": "マスター プリセット",
+      "context": "Win32 workstation label or status message (GuiPresetMaster); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetRife": {
+      "text": "RIFE 60fps",
+      "context": "Win32 workstation label or status message (GuiPresetRife); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetEsports": {
+      "text": "Esports 120",
+      "context": "Win32 workstation label or status message (GuiPresetEsports); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetCompat": {
+      "text": "HEVC 互換",
+      "context": "Win32 workstation label or status message (GuiPresetCompat); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetNative": {
+      "text": "ネイティブ パス",
+      "context": "Win32 workstation label or status message (GuiPresetNative); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueTitle": {
+      "text": "バッチ キュー",
+      "context": "Win32 workstation label or status message (GuiQueueTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueAdd": {
+      "text": "+ ファイルを追加",
+      "context": "Win32 workstation label or status message (GuiQueueAdd); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueRemove": {
+      "text": "- 削除",
+      "context": "Win32 workstation label or status message (GuiQueueRemove); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueClear": {
+      "text": "キューをクリア",
+      "context": "Win32 workstation label or status message (GuiQueueClear); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiBinTitle": {
+      "text": "メディア ビン",
+      "context": "Win32 workstation label or status message (GuiBinTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiMarkIn": {
+      "text": "マーク イン (I)",
+      "context": "Win32 workstation label or status message (GuiMarkIn); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiMarkOut": {
+      "text": "マーク アウト (O)",
+      "context": "Win32 workstation label or status message (GuiMarkOut); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiRazor": {
+      "text": "カット (C)",
+      "context": "Win32 workstation label or status message (GuiRazor); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiStepBack": {
+      "text": "<< -1f",
+      "context": "Win32 workstation label or status message (GuiStepBack); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiStepForward": {
+      "text": "+1f >>",
+      "context": "Win32 workstation label or status message (GuiStepForward); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "PlayerOpenInEncoder": {
+      "text": "エンコーダーで開く",
+      "context": "Win32 player button (PlayerOpenInEncoder): moves the current media into the encoder workspace; it does not start a job.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerVsrScale": {
+      "text": "超解像倍率",
+      "context": "Player gear label for the super-resolution scale factor (PlayerVsrScale).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerInterp": {
+      "text": "フレーム補間",
+      "context": "Player gear label for the frame interpolation method (PlayerInterp).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerInterpFactor": {
+      "text": "補間倍率",
+      "context": "Player gear label for the frame interpolation multiplier (PlayerInterpFactor).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptOff": {
+      "text": "オフ",
+      "context": "Player gear option: the enhancement is disabled (PlayerOptOff).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptOn": {
+      "text": "オン",
+      "context": "Player gear option: the enhancement is enabled (PlayerOptOn).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptNvofa": {
+      "text": "オプティカルフロー（NVOFA）",
+      "context": "Player interpolation option using the NVIDIA hardware optical flow engine (PlayerOptNvofa).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptRife": {
+      "text": "RIFE",
+      "context": "Player interpolation option using the RIFE TensorRT model (PlayerOptRife).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeLabel": {
+      "text": "テーマ",
+      "context": "WebUI label for the colour theme selector (WuiThemeLabel).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeCinema": {
+      "text": "シネマ",
+      "context": "WebUI theme option: warm near-black surfaces with an amber accent (WuiThemeCinema).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeGraphite": {
+      "text": "グラファイト",
+      "context": "WebUI theme option: neutral dark grey surfaces with a blue accent (WuiThemeGraphite).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeDaylight": {
+      "text": "デイライト",
+      "context": "WebUI theme option: light neutral surfaces with an indigo accent (WuiThemeDaylight).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeMidnight": {
+      "text": "ミッドナイト",
+      "context": "WebUI theme option: deep navy surfaces with a cyan accent (WuiThemeMidnight).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "GuiSendEncoder": {
+      "text": "🚀 エンコーダーへ書き出し",
+      "context": "Win32 workstation label or status message (GuiSendEncoder); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiProbe": {
+      "text": "GPU をプローブ",
+      "context": "Win32 workstation label or status message (GuiProbe); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiLanguageToggle": {
+      "text": "English",
+      "context": "Win32 workstation label or status message (GuiLanguageToggle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPlay": {
+      "text": "▶ 再生",
+      "context": "Win32 workstation label or status message (GuiPlay); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPause": {
+      "text": "⏸ 一時停止",
+      "context": "Win32 workstation label or status message (GuiPause); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFullscreenHint": {
+      "text": "全画面: F11 / ダブルクリック / Esc で終了",
+      "context": "Win32 workstation label or status message (GuiFullscreenHint); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiTimelineTitle": {
+      "text": "タイムライン (V2/V1/A1/S1 · Flicks 706,305,600,000 Hz)",
+      "context": "Win32 workstation label or status message (GuiTimelineTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiSubtitle": {
+      "text": "NVIDIA RTX Studio ネイティブ ワークステーション · C++23 SSOT",
+      "context": "Win32 workstation label or status message (GuiSubtitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiNleTimecode": {
+      "text": "SMPTE {timecode} | {flicks} Flicks (706,305,600,000 Hz)",
+      "context": "Win32 workstation label or status message (GuiNleTimecode); account for available control width.",
+      "placeholders": [
+        "flicks",
+        "timecode"
+      ],
+      "status": "final"
+    },
+    "GuiNleExportFailed": {
+      "text": "NLE 書き出しに失敗しました: {detail}",
+      "context": "Win32 workstation label or status message (GuiNleExportFailed); account for available control width.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "GuiNleExportCancelled": {
+      "text": "NLE 書き出しがキャンセルされました",
+      "context": "Win32 workstation label or status message (GuiNleExportCancelled); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiNleExportComplete": {
+      "text": "NLE 書き出し完了 ({video_tracks}V / {audio_tracks}A、{frames} フレーム)",
+      "context": "Win32 workstation label or status message (GuiNleExportComplete); account for available control width.",
+      "placeholders": [
+        "audio_tracks",
+        "frames",
+        "video_tracks"
+      ],
+      "status": "final"
+    },
+    "GuiProbeDialogTitle": {
+      "text": "NVIDIA shim プローブ",
+      "context": "Win32 workstation label or status message (GuiProbeDialogTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiVsrActive": {
+      "text": "RTX VSR {scale} -> {width} x {height}",
+      "context": "Win32 workstation label or status message (GuiVsrActive); account for available control width.",
+      "placeholders": [
+        "height",
+        "scale",
+        "width"
+      ],
+      "status": "final"
+    },
+    "GuiVsrBypass": {
+      "text": "RTX VSR バイパス (倍率 {scale} <= 1.00x)",
+      "context": "Win32 workstation label or status message (GuiVsrBypass); account for available control width.",
+      "placeholders": [
+        "scale"
+      ],
+      "status": "final"
+    },
+    "GuiQueuePending": {
+      "text": "[保留中] ",
+      "context": "Win32 workstation label or status message (GuiQueuePending); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueDone": {
+      "text": "[完了] ",
+      "context": "Win32 workstation label or status message (GuiQueueDone); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueFailed": {
+      "text": "[失敗] ",
+      "context": "Win32 workstation label or status message (GuiQueueFailed); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueCancelled": {
+      "text": "[キャンセル] ",
+      "context": "Win32 workstation label or status message (GuiQueueCancelled); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueRunning": {
+      "text": "[実行中 {percent}%] ",
+      "context": "Win32 workstation label or status message (GuiQueueRunning); account for available control width.",
+      "placeholders": [
+        "percent"
+      ],
+      "status": "final"
+    },
+    "GuiTelemetryBatch": {
+      "text": "バッチ {current}/{total} | 進捗: {percent}% | 速度: {fps} FPS",
+      "context": "Win32 workstation label or status message (GuiTelemetryBatch); account for available control width.",
+      "placeholders": [
+        "current",
+        "fps",
+        "percent",
+        "total"
+      ],
+      "status": "final"
+    },
+    "GuiTelemetryProgress": {
+      "text": "進捗: {percent}% | 速度: {fps} FPS",
+      "context": "Win32 workstation label or status message (GuiTelemetryProgress); account for available control width.",
+      "placeholders": [
+        "fps",
+        "percent"
+      ],
+      "status": "final"
+    },
+    "GuiInputFileNotFound": {
+      "text": "入力ファイルが見つかりません: {path}",
+      "context": "Win32 workstation label or status message (GuiInputFileNotFound); account for available control width.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "GuiRifeConfigValidationFailed": {
+      "text": "RIFE 構成の検証に失敗しました (NVOFA フォールバックなしで中止します)。",
+      "context": "Win32 workstation label or status message (GuiRifeConfigValidationFailed); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiRifeBanner": {
+      "text": "エンジン: RIFE | 目標 FPS: {fps} | 状態: 準備完了",
+      "context": "Win32 workstation label or status message (GuiRifeBanner); account for available control width.",
+      "placeholders": [
+        "fps"
+      ],
+      "status": "final"
+    },
+    "CliErrorPrefix": {
+      "text": "エラー",
+      "context": "Human-readable CLI output (CliErrorPrefix); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliRequiresValue": {
+      "text": "{argument} には値が必要です",
+      "context": "Human-readable CLI output (CliRequiresValue); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument"
+      ],
+      "status": "final"
+    },
+    "CliUnknownLanguage": {
+      "text": "不明な言語: {tag}",
+      "context": "Human-readable CLI output (CliUnknownLanguage); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "tag"
+      ],
+      "status": "final"
+    },
+    "CliInvalidInteger": {
+      "text": "{argument} の整数が無効です: {value}",
+      "context": "Human-readable CLI output (CliInvalidInteger); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliInvalidFrameRate": {
+      "text": "{argument} のフレーム レートが無効です: {value}",
+      "context": "Human-readable CLI output (CliInvalidFrameRate); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliInvalidProfile": {
+      "text": "無効なプロファイル: {detail}",
+      "context": "Human-readable CLI output (CliInvalidProfile); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliUnknownArgument": {
+      "text": "不明な引数: {argument}",
+      "context": "Human-readable CLI output (CliUnknownArgument); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument"
+      ],
+      "status": "final"
+    },
+    "CliNoCommand": {
+      "text": "コマンドが指定されていません (--help を試してください)",
+      "context": "Human-readable CLI output (CliNoCommand); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBuildRequiresOnnx": {
+      "text": "--build-rife-engine には --onnx <path> が必要です",
+      "context": "Human-readable CLI output (CliBuildRequiresOnnx); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBuildRequiresEngine": {
+      "text": "--build-rife-engine には --engine <path> が必要です",
+      "context": "Human-readable CLI output (CliBuildRequiresEngine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliSchemaOptionsHeading": {
+      "text": "スキーマ駆動オプション (SSOT kParamDescriptors):",
+      "context": "Human-readable CLI output (CliSchemaOptionsHeading); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliDefault": {
+      "text": "デフォルト",
+      "context": "Human-readable CLI output (CliDefault); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBoolean": {
+      "text": "真偽値",
+      "context": "Human-readable CLI output (CliBoolean); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliString": {
+      "text": "文字列",
+      "context": "Human-readable CLI output (CliString); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNgxBridgeProbeTitle": {
+      "text": "NGX ブリッジ プローブ",
+      "context": "Human-readable CLI output (CliNgxBridgeProbeTitle); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliShimProbeTitle": {
+      "text": "NVIDIA shim プローブ",
+      "context": "Human-readable CLI output (CliShimProbeTitle); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliStatusLabel": {
+      "text": "状態: {status}",
+      "context": "Human-readable CLI output (CliStatusLabel); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "status"
+      ],
+      "status": "final"
+    },
+    "CliDetailLine": {
+      "text": "詳細: {detail}",
+      "context": "Human-readable CLI output (CliDetailLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliBridgeLine": {
+      "text": "ブリッジ: {path}",
+      "context": "Human-readable CLI output (CliBridgeLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliBridgeFeaturesLine": {
+      "text": "VSR: {vsr}; TrueHDR: {truehdr}; D3D12: {d3d12}; CUDA 相互運用: {cuda_interop}",
+      "context": "Human-readable CLI output (CliBridgeFeaturesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "cuda_interop",
+        "d3d12",
+        "truehdr",
+        "vsr"
+      ],
+      "status": "final"
+    },
+    "CliQueryCapsError": {
+      "text": "query_caps: エラー {code}",
+      "context": "Human-readable CLI output (CliQueryCapsError); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "code"
+      ],
+      "status": "final"
+    },
+    "CliAvailable": {
+      "text": "利用可能",
+      "context": "Human-readable CLI output (CliAvailable); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliMissing": {
+      "text": "見つかりません",
+      "context": "Human-readable CLI output (CliMissing); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliCreated": {
+      "text": "作成済み",
+      "context": "Human-readable CLI output (CliCreated); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNotCreated": {
+      "text": "未作成",
+      "context": "Human-readable CLI output (CliNotCreated); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliUnavailable": {
+      "text": "利用不可",
+      "context": "Human-readable CLI output (CliUnavailable); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBackendLine": {
+      "text": "バックエンド: {backend} ({device})",
+      "context": "Human-readable CLI output (CliBackendLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "backend",
+        "device"
+      ],
+      "status": "final"
+    },
+    "CliPathLine": {
+      "text": "パス: {path}",
+      "context": "Human-readable CLI output (CliPathLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliInputLine": {
+      "text": "入力: {codec} {width}x{height} ({container})",
+      "context": "Human-readable CLI output (CliInputLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "codec",
+        "container",
+        "height",
+        "width"
+      ],
+      "status": "final"
+    },
+    "CliOutputLine": {
+      "text": "出力: {codec} {width}x{height} ({bit_depth} ビット, {container})",
+      "context": "Human-readable CLI output (CliOutputLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "bit_depth",
+        "codec",
+        "container",
+        "height",
+        "width"
+      ],
+      "status": "final"
+    },
+    "CliFramesLine": {
+      "text": "フレーム: {decoded} 復号, {encoded} 符号化; パケット: {packets_read} 読み取り, {packets_written} 書き込み",
+      "context": "Human-readable CLI output (CliFramesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "decoded",
+        "encoded",
+        "packets_read",
+        "packets_written"
+      ],
+      "status": "final"
+    },
+    "CliBitstreamLine": {
+      "text": "ビットストリーム バイト数: {bytes}",
+      "context": "Human-readable CLI output (CliBitstreamLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "bytes"
+      ],
+      "status": "final"
+    },
+    "CliZeroCopyLine": {
+      "text": "ゼロコピー メイン ループ: {status}",
+      "context": "Human-readable CLI output (CliZeroCopyLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "status"
+      ],
+      "status": "final"
+    },
+    "CliYes": {
+      "text": "はい",
+      "context": "Human-readable CLI output (CliYes); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNo": {
+      "text": "いいえ",
+      "context": "Human-readable CLI output (CliNo); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliHostCopiesLine": {
+      "text": "ホスト ピクセル コピー: decoder={decoder}, encoder={encoder}",
+      "context": "Human-readable CLI output (CliHostCopiesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "decoder",
+        "encoder"
+      ],
+      "status": "final"
+    },
+    "CliFrucLine": {
+      "text": "fruc: backend={backend}, interpolated={interpolated}, scene cuts={scene_cuts}, failures={failures}",
+      "context": "Human-readable CLI output (CliFrucLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "backend",
+        "failures",
+        "interpolated",
+        "scene_cuts"
+      ],
+      "status": "final"
+    },
+    "CliElapsedLine": {
+      "text": "経過時間: {milliseconds} ms",
+      "context": "Human-readable CLI output (CliElapsedLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "milliseconds"
+      ],
+      "status": "final"
+    },
+    "CliProgressKnown": {
+      "text": "\r[トランスコード] {percent}% ({encoded}/{total} frames, {fps} FPS)",
+      "context": "Human-readable CLI output (CliProgressKnown); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "encoded",
+        "fps",
+        "percent",
+        "total"
+      ],
+      "status": "final"
+    },
+    "CliProgressUnknown": {
+      "text": "\r[トランスコード] {encoded} frames encoded ({fps} FPS)",
+      "context": "Human-readable CLI output (CliProgressUnknown); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "encoded",
+        "fps"
+      ],
+      "status": "final"
+    },
+    "CliShimLine": {
+      "text": "shim: {path} (ABI {version})",
+      "context": "Human-readable CLI output (CliShimLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path",
+        "version"
+      ],
+      "status": "final"
+    },
+    "CliResultLine": {
+      "text": "結果: {result} ({label})",
+      "context": "Human-readable CLI output (CliResultLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "label",
+        "result"
+      ],
+      "status": "final"
+    },
+    "CliDiagnosticLine": {
+      "text": "診断: {detail}",
+      "context": "Human-readable CLI output (CliDiagnosticLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliSummaryLine": {
+      "text": "要約: {summary}",
+      "context": "Human-readable CLI output (CliSummaryLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "summary"
+      ],
+      "status": "final"
+    },
+    "CliDeviceLine": {
+      "text": "デバイス: {device}",
+      "context": "Human-readable CLI output (CliDeviceLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "device"
+      ],
+      "status": "final"
+    },
+    "CliComputeLine": {
+      "text": "計算: sm_{major}{minor}",
+      "context": "Human-readable CLI output (CliComputeLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "major",
+        "minor"
+      ],
+      "status": "final"
+    },
+    "CliVramLine": {
+      "text": "VRAM: {mib} MiB",
+      "context": "Human-readable CLI output (CliVramLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "mib"
+      ],
+      "status": "final"
+    },
+    "CliCudaLine": {
+      "text": "CUDA: {version}",
+      "context": "Human-readable CLI output (CliCudaLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "version"
+      ],
+      "status": "final"
+    },
+    "CliCapabilitiesLine": {
+      "text": "機能: {capabilities}",
+      "context": "Human-readable CLI output (CliCapabilitiesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "capabilities"
+      ],
+      "status": "final"
+    },
+    "CliComponentsTitle": {
+      "text": "コンポーネント:",
+      "context": "Human-readable CLI output (CliComponentsTitle); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliComponentLine": {
+      "text": "[{present}] {name}{version}{note}",
+      "context": "Human-readable CLI output (CliComponentLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "name",
+        "note",
+        "present",
+        "version"
+      ],
+      "status": "final"
+    },
+    "CliBuildingRifeEngine": {
+      "text": "RIFE TensorRT エンジンを構築しています...",
+      "context": "Human-readable CLI output (CliBuildingRifeEngine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliOnnxLine": {
+      "text": "ONNX: {path}",
+      "context": "Human-readable CLI output (CliOnnxLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliEngineLine": {
+      "text": "エンジン: {path}",
+      "context": "Human-readable CLI output (CliEngineLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliProfileOptLine": {
+      "text": "プロファイル (Opt): {width}x{height}",
+      "context": "Human-readable CLI output (CliProfileOptLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "height",
+        "width"
+      ],
+      "status": "final"
+    },
+    "CliBuildFailed": {
+      "text": "RIFE エンジンの構築に失敗しました (コード {code}): {detail}",
+      "context": "Human-readable CLI output (CliBuildFailed); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "code",
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliBuildSucceeded": {
+      "text": "構築に成功しました。",
+      "context": "Human-readable CLI output (CliBuildSucceeded); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBridgeLoadFailed": {
+      "text": "NGX ブリッジ DLL を読み込めません: {detail}",
+      "context": "Human-readable CLI output (CliBridgeLoadFailed); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliRifeApiUnsupported": {
+      "text": "読み込まれた NGX ブリッジ DLL は RIFE API をサポートしていません",
+      "context": "Human-readable CLI output (CliRifeApiUnsupported); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterSupportedMedia": {
+      "text": "サポートされているすべてのメディア",
+      "context": "File type label in the Win32 file picker (GuiFilterSupportedMedia).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterMp4": {
+      "text": "MP4 ビデオ",
+      "context": "File type label in the Win32 file picker (GuiFilterMp4).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterMatroska": {
+      "text": "Matroska ビデオ",
+      "context": "File type label in the Win32 file picker (GuiFilterMatroska).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterLut": {
+      "text": "3D LUT",
+      "context": "File type label in the Win32 file picker (GuiFilterLut).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterEngine": {
+      "text": "TensorRT エンジン",
+      "context": "File type label in the Win32 file picker (GuiFilterEngine).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterAllFiles": {
+      "text": "すべてのファイル",
+      "context": "File type label in the Win32 file picker (GuiFilterAllFiles).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNoCapabilities": {
+      "text": "なし",
+      "context": "Human-readable CLI text when the detected device exposes no optional capabilities.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliIntegerConstraint": {
+      "text": "[{min}..{max}, {default_label}={value}]",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "default_label",
+        "max",
+        "min",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliEnumConstraint": {
+      "text": "{{{options}, {default_label}={value}}}",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "default_label",
+        "options",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliBooleanConstraint": {
+      "text": "[{type}, {default_label}={value}]",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "default_label",
+        "type",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliStringConstraint": {
+      "text": "[{type}]",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "type"
+      ],
+      "status": "final"
+    },
+    "GuiJobEnqueueFailed": {
+      "text": "ジョブを追加できませんでした: {detail}",
+      "context": "Win32 dialog shown when the job queue rejects a new job.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "GuiTranscodeFailed": {
+      "text": "トランスコードに失敗しました: {detail}",
+      "context": "Win32 dialog shown after a transcode job fails.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "GuiUnknownError": {
+      "text": "不明なエラー",
+      "context": "Fallback detail for a failed job that provides no diagnostic text.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "PipelineCardDecode": {
+      "text": "デコード",
+      "context": "Pipeline card title for the decode stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardVsr": {
+      "text": "RTX VSR",
+      "context": "Pipeline card title for the VSR stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardFg": {
+      "text": "フレーム生成",
+      "context": "Pipeline card title for the frame generation stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardTrueHdr": {
+      "text": "TrueHDR",
+      "context": "Pipeline card title for the TrueHDR stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardLut": {
+      "text": "3D LUT",
+      "context": "Pipeline card title for the 3D LUT stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardEncode": {
+      "text": "エンコード",
+      "context": "Pipeline card title for the encode stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectEndpoints": {
+      "text": "デコードとエンコードのカードは両端に固定されています。",
+      "context": "Reason shown when a dropped pipeline card order is rejected: decode and encode are fixed endpoints.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectAiOrder": {
+      "text": "VSR とフレーム生成の順序はパイプライン計画と一致する必要があります。",
+      "context": "Reason shown when a dropped pipeline card order is rejected: the VSR and frame generation order conflicts with the plan.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectColorAfterAi": {
+      "text": "TrueHDR と 3D LUT は AI ステージの後に配置する必要があります。",
+      "context": "Reason shown when a dropped pipeline card order is rejected: TrueHDR or 3D LUT placed before the AI stages.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectColorOrder": {
+      "text": "TrueHDR must stay before the 3D LUT.",
+      "context": "Reason shown when a dropped pipeline card order is rejected: TrueHDR placed after the 3D LUT.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectUnknownStage": {
+      "text": "このカード順は有効なパイプラインではありません。",
+      "context": "Reason shown when a dropped pipeline card order is rejected: the order is not a valid pipeline.",
+      "placeholders": [],
+      "status": "draft"
+    }
+  }
+}

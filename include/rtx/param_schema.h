@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -96,17 +97,19 @@ using ProfileMemberPtr = std::variant<std::string TranscodeProfile::*,
 inline constexpr std::array<std::pair<ParamMeta, ProfileMemberPtr>, 20> kParamDescriptors{{
     {makeParamMeta("input",         "--input",          ParamKind::String, StrId::ParamInput), &TranscodeProfile::input},
     {makeParamMeta("output",        "--output",         ParamKind::String, StrId::ParamOutput), &TranscodeProfile::output},
-    {makeParamMeta("codec",         "--codec",          ParamKind::Enum,   StrId::ParamCodec, 0, 0, 0, false, "av1", "av1,hevc,av1_cpu,hevc_cpu", true), &TranscodeProfile::codec},
+    {makeParamMeta("codec",         "--codec",          ParamKind::Enum,   StrId::ParamCodec, 0, 0, 0, false, "av1", "av1,hevc,av1_cpu", true), &TranscodeProfile::codec},
     {makeParamMeta("preset",        "--preset",         ParamKind::Int,    StrId::ParamPreset, 1, 7, 5), &TranscodeProfile::preset},
     {makeParamMeta("rateControl",   "--rate-control",   ParamKind::Enum,   StrId::ParamRateControl, 0, 0, 0, false, "cq", "cq,vbr,cbr,qp,crf", true), &TranscodeProfile::rate_control},
     {makeParamMeta("bitrateKbps",   "--bitrate",        ParamKind::Int,    StrId::ParamBitrate, 0, 200000, 0), &TranscodeProfile::bitrate_kbps},
-    {makeParamMeta("qp",            "--qp",             ParamKind::Int,    StrId::ParamCq, 0, 51, 22), &TranscodeProfile::qp},
+    {makeParamMeta("qp",            "--qp",             ParamKind::Int,    StrId::ParamCq, 0, 63, 22), &TranscodeProfile::qp},
     {makeParamMeta("resolution",    "--resolution",     ParamKind::Enum,   StrId::ParamResolution, 0, 0, 0, false, "4k", "4k,2k,fhd,native", true), &TranscodeProfile::resolution},
     {makeParamMeta("geometry",      "--pillarbox",      ParamKind::Enum,   StrId::ParamAspect, 0, 0, 0, false, "auto", "auto,pillarbox", true), &TranscodeProfile::geometry},
     {makeParamMeta("vsrEnabled",    "--no-vsr",         ParamKind::Bool,   StrId::ParamVsr, 0, 0, 0, true), &TranscodeProfile::vsr_enabled},
     {makeParamMeta("vsrQuality",    "--vsr-quality",    ParamKind::Int,    StrId::ParamVsrQuality, 1, 4, 4), &TranscodeProfile::vsr_quality},
     {makeParamMeta("peakNits",      "--peak-nits",      ParamKind::Int,    StrId::ParamPeakNits, 400, 4000, 1000), &TranscodeProfile::peak_nits},
     {makeParamMeta("fpsMode",       "--target-fps",     ParamKind::Enum,   StrId::WuiParamFps, 0, 0, 0, false, "60-nvofa", "original,60-nvofa,120-nvofa,60-rife,120-rife", true), &TranscodeProfile::fps_mode},
+    // Note: the `options` above are the profile/JSON tokens consumed by the WebUI.  The CLI
+    // `--target-fps` flag accepts the strict literal set in kTargetFpsCliOptions below.
     {makeParamMeta("pipelineOrder", "--pipeline-order", ParamKind::Enum,   StrId::ParamPipelineOrder, 0, 0, 0, false, "vsr-first", "vsr-first,fg-first", true), &TranscodeProfile::pipeline_order},
     {makeParamMeta("rifeEngine",    "--rife-engine",    ParamKind::String, StrId::WuiParamRifeEngine), &TranscodeProfile::rife_engine},
     {makeParamMeta("copyAudio",     "--no-audio",       ParamKind::Bool,   StrId::ParamAudioCopy, 0, 0, 0, true), &TranscodeProfile::copy_audio},
@@ -154,14 +157,15 @@ consteval bool validateParamDescriptors() {
 }
 static_assert(validateParamDescriptors(), "Duplicate or out-of-range SSOT parameter descriptor");
 
-// Compile-time projection of kParamDescriptors metadata for legacy callers.
-inline constexpr std::array<ParamMeta, 20> kParamSchema = []() consteval {
-    std::array<ParamMeta, 20> out{};
-    for (std::size_t i = 0; i < kParamDescriptors.size(); ++i) {
-        out[i] = kParamDescriptors[i].first;
-    }
-    return out;
-}();
+// Literal values accepted by the CLI `--target-fps` flag. The profile keeps the
+// internal fps_mode tokens; --target-fps never maps a nearby rate onto a gear.
+inline constexpr std::string_view kTargetFpsCliOptions = "original,60,120";
+
+[[nodiscard]] bool isTargetFpsCliValue(std::string_view value) noexcept;
+
+// Maps a `--target-fps` literal to its fps_mode token, or nullopt when rejected.
+[[nodiscard]] std::optional<std::string> targetFpsToFpsMode(std::string_view value,
+                                                           bool rife_engine);
 
 // Regular single-value CLI flags only; valueless inversion flags and subcommands
 // stay handwritten in src/cli/main.cpp.
@@ -228,14 +232,11 @@ template <class Profile>
                                            std::string_view current_output = {},
                                            bool auto_output = true);
 
-// Resolves the RIFE TensorRT engine path using the project's canonical search order:
-//   1. Explicit user path (if non-empty)
-//   2. <exe_dir>/models/rife_v4.25.engine
-//   3. models/rife_v4.25.engine
-//   4. <exe_dir>/rife.engine
-//   5. rife.engine
+// Resolves the RIFE TensorRT engine path. An explicit path always wins. Otherwise the engine is chosen
+// by the source aspect bucket (shim/rife_bucket.h): <exe_dir>/models or models, then the legacy
+// single-engine names (wide only). Unknown dimensions (0) select the wide bucket.
 [[nodiscard]] std::filesystem::path resolveDefaultRifeEnginePath(
-    std::string_view explicit_path = {});
+    std::string_view explicit_path = {}, uint32_t src_w = 0, uint32_t src_h = 0);
 
 // Validates all fields of `profile` against `kParamDescriptors`, normalizes case and
 // derived geometry/FPS/output fields, and returns an Error on any contract violation.
@@ -257,6 +258,10 @@ template <class Profile>
 // Exports the complete SSOT contract JSON (`schema` + `defaults` + `i18n`) for
 // `CineRTX.exe --schema-json`.
 [[nodiscard]] std::string exportSchemaJson();
+
+// Exports the pipeline card model (card list with labels/draggable flags and
+// the order each pipeline_order value produces) for the same schema document.
+[[nodiscard]] std::string exportPipelineSchemaJson();
 
 // Generates the CLI option help block directly from kParamDescriptors + i18n labels
 // so CLI help text never drifts from the SSOT schema contract (Wave 12.2-4).

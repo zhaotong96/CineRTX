@@ -21,14 +21,10 @@
 #include <cstring>
 #include <string>
 
-#if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
-#else
-#include <dlfcn.h>
-#endif
 
 #include "dyn_library.h"
 #include "shim/ngx_bridge_abi.h"
@@ -43,28 +39,16 @@ namespace {
 // below.  The loader is exercised against it because the engine drives the very
 // same code path for every driver module it touches.
 const char* probeLibraryName() {
-#if defined(_WIN32)
     return "kernel32.dll";
-#elif defined(__APPLE__)
-    return "libSystem.dylib";
-#else
-    return "libm.so.6";
-#endif
 }
 const char* probeSymbolName() {
-#if defined(_WIN32)
     return "GetProcAddress";
-#else
-    return "cos";
-#endif
 }
-bool systemLibraryLoadable(const char* windows_name, const char* posix_name) {
-    (void)posix_name;
+bool systemLibraryLoadable(const char* windows_name) {
 // Probes whether a system library is loadable, without keeping a reference.
 // Used to decide whether the D3D12/CUDA interop self-test is expected to run
 // on this host at all: a machine without the NVIDIA driver must observe the
 // structured RTX_ERR_DLL_MISSING, never a silent pass.
-#if defined(_WIN32)
     wchar_t wide[64] = {};
     size_t index = 0;
     for (const char* cursor = windows_name; *cursor != '\0' && index + 1 < 64; ++cursor) {
@@ -76,17 +60,7 @@ bool systemLibraryLoadable(const char* windows_name, const char* posix_name) {
     }
     FreeLibrary(module);
     return true;
-#else
-    if (posix_name == nullptr) {
-        return false;  // D3D12 has no POSIX counterpart
-    }
-    void* handle = dlopen(posix_name, RTLD_NOW | RTLD_LOCAL);
-    if (handle == nullptr) {
-        return false;
-    }
-    dlclose(handle);
-    return true;
-#endif
+
 }
 RtxBackendConfig validBackendConfig() {
     RtxBackendConfig config{};
@@ -111,11 +85,8 @@ RTX_TEST(shim_dynamic_library_loading) {
     RTX_CHECK(!dynPath(library).empty());
     RTX_CHECK(error.empty());
     const std::string platform = dynPlatformName();
-    RTX_CHECK(platform == "windows" || platform == "linux" || platform == "macos" ||
-              platform == "posix");
+    RTX_CHECK(platform == "windows");
     RTX_CHECK(dynSymbol(library, probeSymbolName()) != nullptr);
-// "posix" is what dyn_library_posix.cpp reports; the loader has no separate
-// linux/macos implementation, so both spellings are part of the contract.
     RTX_CHECK(dynSymbol(library, "this_symbol_does_not_exist") == nullptr);
 
     DynLibrary missing;
@@ -355,7 +326,7 @@ RTX_TEST(shim_ngx_bridge_remaster_abi) {
                  RTX_ERR_INVALID_ARGUMENT);
 }
 RTX_TEST(shim_ngx_d3d12_interop_selftest) {
-    const bool have_cuda = systemLibraryLoadable("nvcuda.dll", "libcuda.so.1");
+    const bool have_cuda = systemLibraryLoadable("nvcuda.dll");
     const RtxResult pack_avail = rtx_ngx_pack_available();
     if (have_cuda) {
 // Zero pitches are rejected as well.
@@ -401,7 +372,6 @@ RTX_TEST(shim_probe_json_is_ascii_safe) {
     RTX_CHECK(ascii_only);
 }
 RTX_TEST(shim_pe_static_import_table_zero_leak_gate) {
-#if defined(_WIN32)
     HMODULE self_mod = GetModuleHandleW(nullptr);
     RTX_REQUIRE(self_mod != nullptr);
     const auto* base = reinterpret_cast<const uint8_t*>(self_mod);
@@ -437,7 +407,4 @@ RTX_TEST(shim_pe_static_import_table_zero_leak_gate) {
             RTX_CHECK(lower.find("ws2_32") == std::string::npos);
         }
     }
-#else
-    RTX_CHECK(true);
-#endif
 }

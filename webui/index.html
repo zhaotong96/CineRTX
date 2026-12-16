@@ -7,15 +7,28 @@
   Glass-morphism dark theme with NVIDIA RTX signature accents.
   Same JSON SSOT contract, same data-bind / data-i18n architecture.
 -->
-<html lang="zh">
+<html lang="zh" data-theme="graphite">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CineRTX WebUI</title>
+<script>
+  (function () {
+    try {
+      var stored = localStorage.getItem("cinertx.webui.theme");
+      if (stored === "cinema" || stored === "daylight" || stored === "midnight" || stored === "graphite") {
+        document.documentElement.dataset.theme = stored;
+      }
+    } catch (error) {
+      // Storage unavailable: the default palette stays.
+    }
+  })();
+</script>
 <link rel="stylesheet" href="app.css">
 <script src="app.js" defer></script>
 </head>
 <body data-status="idle" data-workspace="encoder">
+<div id="schema-error" class="schema-error" role="alert" hidden></div>
 
 <!-- ═══════════ AMBIENT BACKGROUND ═══════════ -->
 <div class="ambient-bg" aria-hidden="true">
@@ -52,21 +65,21 @@
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
         <rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/><path d="M7 8l3 2-3 2V8zM14 8h3M14 12h3"/>
       </svg>
-      <span data-i18n="WuiNavEncoder">转码器</span>
+      <span data-i18n="WuiNavEncoder"></span>
       <kbd>1</kbd>
     </button>
     <button type="button" class="nav-item" data-workspace-tab="player" title="Alt+2">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="12" r="10"/><polygon points="10,8 16,12 10,16"/>
       </svg>
-      <span data-i18n="WuiNavPlayer">播放器</span>
+      <span data-i18n="WuiNavPlayer"></span>
       <kbd>2</kbd>
     </button>
     <button type="button" class="nav-item" data-workspace-tab="nle" title="Alt+3">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
         <rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 10h20M9 4v16"/>
       </svg>
-      <span data-i18n="WuiNavNle">非编</span>
+      <span data-i18n="WuiNavNle"></span>
       <kbd>3</kbd>
     </button>
   </nav>
@@ -75,15 +88,15 @@
     <div class="engine-status" id="engine-chip" title="">
       <div class="engine-dot" id="engine-dot"></div>
       <div class="engine-info">
-        <span class="engine-label" data-i18n="WuiEngine">引擎</span>
+        <span class="engine-label" data-i18n="WuiEngine"></span>
         <span class="engine-state" id="engine-state">—</span>
       </div>
     </div>
     <div class="sidebar-actions">
-      <button id="btn-probe" class="sidebar-btn" data-i18n-title="WuiProbeRun" title="运行探针">
+      <button id="btn-probe" class="sidebar-btn" data-i18n-title="WuiProbeRun">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
       </button>
-      <button id="btn-lang" class="sidebar-btn" data-i18n-title="LangToggleHint" title="Ctrl+L 切换语言">
+      <button id="btn-lang" class="sidebar-btn" data-i18n-title="LangToggleHint">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
       </button>
     </div>
@@ -96,14 +109,23 @@
   <!-- ── HEADER BAR ── -->
   <header class="topbar">
     <div class="topbar-left">
-      <h1 class="page-title" id="page-title" data-i18n="AppTitle">CineRTX 纯 GPU 专业转码与非编引擎</h1>
-      <p class="page-sub" data-i18n="WuiSubtitle">WebUI · JSON 状态驱动 · 与后端彻底解耦</p>
+      <h1 class="page-title" id="page-title" data-i18n="AppTitle"></h1>
+      <p class="page-sub" data-i18n="WuiSubtitle"></p>
     </div>
     <div class="topbar-right">
+      <label class="theme-picker">
+        <span data-i18n="WuiThemeLabel"></span>
+        <select id="theme-select">
+          <option value="graphite" data-i18n="WuiThemeGraphite"></option>
+          <option value="cinema" data-i18n="WuiThemeCinema"></option>
+          <option value="daylight" data-i18n="WuiThemeDaylight"></option>
+          <option value="midnight" data-i18n="WuiThemeMidnight"></option>
+        </select>
+      </label>
       <div class="global-progress" id="global-progress">
         <div class="gp-ring" id="gp-ring">
           <svg viewBox="0 0 44 44" width="44" height="44">
-            <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="3"/>
+            <circle cx="22" cy="22" r="18" fill="none" stroke-width="3"/>
             <circle id="gp-circle" cx="22" cy="22" r="18" fill="none" stroke="var(--accent)" stroke-width="3"
                     stroke-dasharray="113.1" stroke-dashoffset="113.1" stroke-linecap="round"
                     transform="rotate(-90 22 22)"/>
@@ -111,7 +133,7 @@
           <span class="gp-pct" id="gp-pct">—</span>
         </div>
         <div class="gp-info">
-          <span class="gp-status" id="gp-status" data-i18n="StatusReady">就绪</span>
+          <span class="gp-status" id="gp-status" data-i18n="StatusReady"></span>
           <span class="gp-detail" id="gp-detail">—</span>
         </div>
       </div>
@@ -125,7 +147,7 @@
       <!-- Left: Presets -->
       <aside class="enc-presets glass-panel" id="panel-presets">
         <div class="panel-header">
-          <h2 class="panel-title" data-i18n="WuiPresetsTitle">RTX 预设</h2>
+          <h2 class="panel-title" data-i18n="WuiPresetsTitle"></h2>
           <span class="badge-glow">PRESETS</span>
         </div>
         <div class="preset-list" id="preset-list">
@@ -135,8 +157,8 @@
                   data-fps-mode="60-nvofa" data-pipeline-order="vsr-first" data-peak-nits="1000">
             <div class="preset-icon-wrap"><span class="preset-icon">★</span></div>
             <div class="preset-text">
-              <span class="preset-name" data-i18n="WuiPresetMasterName">4K 60fps AV1 HDR10 母版</span>
-              <span class="preset-meta" data-i18n="WuiPresetMasterMeta">默认最优 · AV1 CQ22 / 4K / NVOFA 60</span>
+              <span class="preset-name" data-i18n="WuiPresetMasterName"></span>
+              <span class="preset-meta">AV1 CQ22 / 4K / NVOFA 60</span>
             </div>
           </button>
           <button type="button" class="preset-card" data-preset="rife"
@@ -145,8 +167,8 @@
                   data-fps-mode="60-rife" data-pipeline-order="vsr-first" data-peak-nits="1000">
             <div class="preset-icon-wrap"><span class="preset-icon">◆</span></div>
             <div class="preset-text">
-              <span class="preset-name" data-i18n="WuiPresetRifeName">4K 60fps RIFE 深度学习臻彩</span>
-              <span class="preset-meta" data-i18n="WuiPresetRifeMeta">RIFE v4.25 · VSR->FG · CQ20</span>
+              <span class="preset-name" data-i18n="WuiPresetRifeName"></span>
+              <span class="preset-meta">RIFE v4.25 · VSR->FG · CQ20</span>
             </div>
           </button>
           <button type="button" class="preset-card" data-preset="esports"
@@ -155,8 +177,8 @@
                   data-fps-mode="120-nvofa" data-pipeline-order="vsr-first" data-peak-nits="1000">
             <div class="preset-icon-wrap"><span class="preset-icon">⚡</span></div>
             <div class="preset-text">
-              <span class="preset-name" data-i18n="WuiPresetEsportsName">4K 120fps 电竞高帧率</span>
-              <span class="preset-meta" data-i18n="WuiPresetEsportsMeta">120 FPS · VSR->FG 极速拓扑</span>
+              <span class="preset-name" data-i18n="WuiPresetEsportsName"></span>
+              <span class="preset-meta">120 FPS · VSR->FG</span>
             </div>
           </button>
           <button type="button" class="preset-card" data-preset="compat"
@@ -165,8 +187,8 @@
                   data-fps-mode="60-nvofa" data-pipeline-order="vsr-first" data-peak-nits="1000">
             <div class="preset-icon-wrap"><span class="preset-icon">🎬</span></div>
             <div class="preset-text">
-              <span class="preset-name" data-i18n="WuiPresetCompatName">2K 60fps HEVC 广泛兼容</span>
-              <span class="preset-meta" data-i18n="WuiPresetCompatMeta">HEVC Main10 CQ22 / 2K / VSR L3</span>
+              <span class="preset-name" data-i18n="WuiPresetCompatName"></span>
+              <span class="preset-meta">HEVC Main10 CQ22 / 2K / VSR L3</span>
             </div>
           </button>
           <button type="button" class="preset-card" data-preset="cpu-master"
@@ -175,8 +197,8 @@
                   data-fps-mode="original" data-pipeline-order="vsr-first" data-peak-nits="1000">
             <div class="preset-icon-wrap"><span class="preset-icon">🎞</span></div>
             <div class="preset-text">
-              <span class="preset-name" data-i18n="WuiPresetCpuMasterName">原生分辨率 CPU CRF 母版</span>
-              <span class="preset-meta" data-i18n="WuiPresetCpuMasterMeta">libsvtav1 CRF20 · TrueHDR 无损</span>
+              <span class="preset-name" data-i18n="WuiPresetCpuMasterName"></span>
+              <span class="preset-meta">libsvtav1 CRF20 · TrueHDR</span>
             </div>
           </button>
         </div>
@@ -186,32 +208,32 @@
       <div class="enc-center">
         <section class="glass-panel" id="panel-queue">
           <div class="panel-header">
-            <h2 class="panel-title" data-i18n="WuiQueueTitle">编码队列</h2>
+            <h2 class="panel-title" data-i18n="WuiQueueTitle"></h2>
             <span class="badge-glow">BATCH QUEUE</span>
           </div>
           <div class="queue-toolbar">
-            <button id="btn-queue-add" class="btn btn-sm btn-ghost" data-i18n="BtnQueueAdd">+ 加入队列</button>
-            <button id="btn-queue-import" class="btn btn-sm btn-ghost" data-browse="queue.pendingImport" data-browse-mode="queue-import" data-i18n="WuiBtnBatchImport">批量多选导入</button>
-            <button id="btn-queue-up" class="btn btn-sm btn-ghost" data-i18n="BtnQueueUp">↑ 上移</button>
-            <button id="btn-queue-down" class="btn btn-sm btn-ghost" data-i18n="BtnQueueDown">↓ 下移</button>
-            <button id="btn-queue-remove" class="btn btn-sm btn-ghost" data-i18n="BtnQueueRemove">- 移除任务</button>
-            <button id="btn-queue-retry" class="btn btn-sm btn-ghost" data-i18n="WuiBtnQueueRetry">↻ 重试</button>
-            <button id="btn-queue-clear" class="btn btn-sm btn-ghost" data-i18n="WuiBtnQueueClear">清空已完成</button>
+            <button id="btn-queue-add" class="btn btn-sm btn-ghost" data-i18n="BtnQueueAdd">+ </button>
+            <button id="btn-queue-import" class="btn btn-sm btn-ghost" data-browse="queue.pendingImport" data-browse-mode="queue-import" data-i18n="WuiBtnBatchImport"></button>
+            <button id="btn-queue-up" class="btn btn-sm btn-ghost" data-i18n="BtnQueueUp">↑ </button>
+            <button id="btn-queue-down" class="btn btn-sm btn-ghost" data-i18n="BtnQueueDown">↓ </button>
+            <button id="btn-queue-remove" class="btn btn-sm btn-ghost" data-i18n="BtnQueueRemove">- </button>
+            <button id="btn-queue-retry" class="btn btn-sm btn-ghost">↻ RETRY</button>
+            <button id="btn-queue-clear" class="btn btn-sm btn-ghost" data-i18n="WuiBtnQueueClear"></button>
             <span class="spacer"></span>
-            <button id="btn-skip" class="btn btn-sm btn-ghost" data-i18n="BtnQueueSkip" disabled>⏭ 跳过当前</button>
-            <button id="btn-stop" class="btn btn-sm btn-danger" data-i18n="ButtonStop" disabled>⏹ 停止队列</button>
-            <button id="btn-start" class="btn btn-primary" data-i18n="ButtonStart">▶ 开始转码</button>
+            <button id="btn-skip" class="btn btn-sm btn-ghost" data-i18n="BtnQueueSkip" disabled>⏭ </button>
+            <button id="btn-stop" class="btn btn-sm btn-danger" data-i18n="ButtonStop" disabled>⏹ </button>
+            <button id="btn-start" class="btn btn-primary" data-i18n="ButtonStart">▶ </button>
           </div>
           <div class="queue-scroll">
             <table class="queue-table">
               <thead><tr>
-                <th data-i18n="WuiColStatus">状态</th>
-                <th data-i18n="WuiColInput">输入文件</th>
-                <th data-i18n="WuiColPreset">编码预设</th>
+                <th>STATUS</th>
+                <th data-i18n="WuiColInput"></th>
+                <th data-i18n="WuiColPreset"></th>
                 <th data-i18n="WuiColFruc">FRUC</th>
-                <th data-i18n="WuiColHdr">HDR 峰值</th>
-                <th data-i18n="WuiColOutput">输出</th>
-                <th data-i18n="WuiColProgress">进度</th>
+                <th data-i18n="WuiColHdr"></th>
+                <th data-i18n="WuiColOutput"></th>
+                <th data-i18n="WuiColProgress"></th>
               </tr></thead>
               <tbody id="queue-body"></tbody>
             </table>
@@ -221,12 +243,12 @@
                   <rect x="6" y="6" width="36" height="36" rx="6"/><path d="M24 16v8M24 32h.02"/>
                 </svg>
               </div>
-              <p data-i18n="WuiQueueEmptyTitle">队列为空</p>
-              <span data-i18n="WuiQueueEmptyHint">直接点击「开始转码」以当前配置单任务启动</span>
+              <p data-i18n="WuiQueueEmptyTitle"></p>
+              <span data-i18n="WuiQueueEmptyHint"></span>
             </div>
           </div>
           <div class="queue-footer">
-            <span id="status-line" class="status-text" data-i18n="StatusReady">已就绪</span>
+            <span id="status-line" class="status-text" data-i18n="StatusReady"></span>
             <div class="progress-bar">
               <div id="progress-fill" class="progress-fill" style="width:0%"></div>
             </div>
@@ -236,13 +258,13 @@
 
         <section class="glass-panel" id="panel-monitor">
           <div class="panel-header">
-            <h2 class="panel-title" data-i18n="TelemetryTitle">任务遥测</h2>
+            <h2 class="panel-title" data-i18n="TelemetryTitle"></h2>
             <span class="badge-glow">TELEMETRY</span>
           </div>
           <div class="telemetry-grid">
             <div class="tele-card">
               <div class="ab-viewport" id="encoder-ab">
-                <div class="ab-fallback" data-i18n="WuiAbViewport">A/B 对比视口</div>
+                <div class="ab-fallback" data-i18n="WuiAbViewport"></div>
                 <img id="sdr-proxy-preview" alt="SDR Proxy Preview" style="display:none;width:100%;height:100%;object-fit:contain;" />
                 <video id="encoder-video" muted playsinline preload="metadata"></video>
                 <span class="ab-label left">ORIGINAL</span>
@@ -251,14 +273,14 @@
             </div>
             <div class="tele-stats">
               <div class="stat-tiles">
-                <div class="stat-tile"><span class="stat-label" data-i18n="StatThroughput">吞吐</span><span class="stat-value" id="tile-fps">—</span></div>
-                <div class="stat-tile"><span class="stat-label" data-i18n="StatFrames">帧数</span><span class="stat-value" id="tile-frames">—</span></div>
-                <div class="stat-tile"><span class="stat-label" data-i18n="StatElapsed">耗时</span><span class="stat-value" id="tile-elapsed">—</span></div>
-                <div class="stat-tile"><span class="stat-label" data-i18n="StatZeroCopy">零拷贝</span><span class="stat-value" id="tile-zero">—</span></div>
+                <div class="stat-tile"><span class="stat-label" data-i18n="StatThroughput"></span><span class="stat-value" id="tile-fps">—</span></div>
+                <div class="stat-tile"><span class="stat-label" data-i18n="StatFrames"></span><span class="stat-value" id="tile-frames">—</span></div>
+                <div class="stat-tile"><span class="stat-label" data-i18n="StatElapsed"></span><span class="stat-value" id="tile-elapsed">—</span></div>
+                <div class="stat-tile"><span class="stat-label" data-i18n="StatZeroCopy"></span><span class="stat-value" id="tile-zero">—</span></div>
               </div>
-              <div class="probe-section"><h3 data-i18n="WuiProbeTitle">硬件探针</h3><span id="probe-quick" class="probe-summary"></span><pre id="probe-view" class="code-block" hidden></pre></div>
-              <div class="report-section"><h3 data-i18n="WuiReportTitle">任务报告</h3><pre id="report-view" class="code-block" data-i18n="ValueDash">—</pre></div>
-              <div class="log-section" id="log-section"><h3><span data-i18n="WuiLogTitle">引擎日志</span><label class="toggle-switch"><input type="checkbox" data-bind="ui.showLog"><span class="toggle-slider"></span></label></h3><pre id="log-view" class="log-block"></pre></div>
+              <div class="probe-section"><h3 data-i18n="WuiProbeTitle"></h3><span id="probe-quick" class="probe-summary"></span><pre id="probe-view" class="code-block" hidden></pre></div>
+              <div class="report-section"><h3 data-i18n="WuiReportTitle"></h3><pre id="report-view" class="code-block" data-i18n="ValueDash">—</pre></div>
+              <div class="log-section" id="log-section"><h3><span data-i18n="WuiLogTitle"></span><label class="toggle-switch"><input type="checkbox" data-bind="ui.showLog"><span class="toggle-slider"></span></label></h3><pre id="log-view" class="log-block"></pre></div>
             </div>
           </div>
         </section>
@@ -267,51 +289,51 @@
       <!-- Right: Parameter Inspector -->
       <aside class="enc-inspector glass-panel" id="panel-params">
         <div class="panel-header">
-          <h2 id="params-title" class="panel-title" data-i18n="WuiParamsTitle">参数</h2>
+          <h2 id="params-title" class="panel-title" data-i18n="WuiParamsTitle"></h2>
           <span class="badge-glow" id="inspector-badge">20 · SSOT</span>
         </div>
         <div id="inspector-context-bar" class="context-bar">
-          <span id="inspector-mode-text" class="sub" data-i18n="WuiInspectorDraft">草稿模式 · 修改后点击「+ 加入队列」</span>
-          <button id="btn-queue-deselect" class="btn btn-xs btn-ghost" data-i18n="WuiBtnQueueDeselect" hidden>返回新任务草稿</button>
+          <span id="inspector-mode-text" class="sub" data-i18n="WuiInspectorDraft"></span>
+          <button id="btn-queue-deselect" class="btn btn-xs btn-ghost" data-i18n="WuiBtnQueueDeselect" hidden></button>
         </div>
         <div class="inspector-scroll">
           <div class="param-group">
-            <div class="param-group-title" data-i18n="WuiGroupIo">输入 / 输出</div>
-            <div class="param-row"><label for="ctl-input" data-i18n="ParamInput">输入文件</label><div class="param-input-wrap"><input id="ctl-input" type="text" spellcheck="false" data-bind="profile.input" placeholder="拖拽文件或点击浏览"><button class="btn-icon" data-browse="profile.input" data-i18n="BtnBrowse" title="浏览"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div>
-            <div class="param-row"><label for="ctl-output" data-i18n="ParamOutput">输出文件</label><div class="param-input-wrap"><input id="ctl-output" type="text" spellcheck="false" data-bind="profile.output"><button class="btn-icon" data-browse="profile.output" data-i18n="BtnBrowse" title="浏览"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div>
+            <div class="param-group-title" data-i18n="WuiGroupIo"></div>
+            <div class="param-row"><label for="ctl-input" data-i18n="ParamInput"></label><div class="param-input-wrap"><input id="ctl-input" type="text" spellcheck="false" data-bind="profile.input"             placeholder=""><button class="btn-icon" data-browse="profile.input" data-i18n="BtnBrowse"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div>
+            <div class="param-row"><label for="ctl-output" data-i18n="ParamOutput"></label><div class="param-input-wrap"><input id="ctl-output" type="text" spellcheck="false" data-bind="profile.output"><button class="btn-icon" data-browse="profile.output" data-i18n="BtnBrowse"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div>
           </div>
           <div class="param-group">
-            <div class="param-group-title" data-i18n="WuiGroupEncoder">编码器</div>
+            <div class="param-group-title" data-i18n="WuiGroupEncoder"></div>
             <div class="param-grid">
-              <div class="param-cell"><label for="ctl-codec" data-i18n="ParamCodec">编码格式</label><select id="ctl-codec" data-bind="profile.codec"><option value="av1" data-i18n="OptCodecAv1">AV1 10-bit (NVENC)</option><option value="hevc" data-i18n="OptCodecHevc">HEVC Main10 (NVENC)</option><option value="av1_cpu" data-i18n="OptCodecAv1Cpu">AV1 10-bit CPU (libsvtav1)</option><option value="hevc_cpu" data-i18n="OptCodecHevcCpu">HEVC 10-bit CPU (libx265)</option></select></div>
-              <div class="param-cell"><label for="ctl-preset" data-i18n="ParamPreset">预设</label><select id="ctl-preset" data-bind="profile.preset" data-type="number"><option value="1" data-i18n="OptPresetP1">P1 最快</option><option value="2" data-i18n="OptPresetP2">P2 更快</option><option value="3" data-i18n="OptPresetP3">P3 快速</option><option value="4" data-i18n="OptPresetP4">P4 中等</option><option value="5" data-i18n="OptPresetP5">P5 平衡</option><option value="6" data-i18n="OptPresetP6">P6 高质</option><option value="7" data-i18n="OptPresetP7">P7 极致</option></select></div>
-              <div class="param-cell"><label for="ctl-rc" data-i18n="ParamRateControl">码率控制</label><select id="ctl-rc" data-bind="profile.rateControl"><option value="cq" data-i18n="OptRcCq">CQ 恒定感知画质 (Spatial AQ)</option><option value="vbr" data-i18n="OptRcVbr">VBR 动态码率</option><option value="cbr" data-i18n="OptRcCbr">CBR 恒定码率</option><option value="qp" data-i18n="OptRcQp">Constant QP (I/P/B 阶梯)</option><option value="crf" data-i18n="OptRcCrf">CRF 纯 CPU 母版软编</option></select></div>
-              <div class="param-cell" data-visible-when="profile.rateControl=cbr||profile.rateControl=vbr"><label for="ctl-bitrate" data-i18n="ParamBitrate">码率 (kbps)</label><input id="ctl-bitrate" type="number" min="0" max="200000" step="500" data-bind="profile.bitrateKbps" data-type="number"></div>
-              <div class="param-cell" data-visible-when="profile.rateControl=cq||profile.rateControl=qp||profile.rateControl=crf"><label for="ctl-qp" data-i18n="ParamCq">CQ / QP / CRF 值</label><input id="ctl-qp" type="number" min="0" max="51" data-bind="profile.qp" data-type="number"></div>
+              <div class="param-cell"><label for="ctl-codec" data-i18n="ParamCodec"></label><select id="ctl-codec" data-bind="profile.codec"><option value="av1" data-i18n="OptCodecAv1">AV1 10-bit (NVENC)</option><option value="hevc" data-i18n="OptCodecHevc">HEVC Main10 (NVENC)</option><option value="av1_cpu" data-i18n="OptCodecAv1Cpu">AV1 10-bit CPU (libsvtav1)</option></select></div>
+              <div class="param-cell"><label for="ctl-preset" data-i18n="ParamPreset"></label><select id="ctl-preset" data-bind="profile.preset" data-type="number"><option value="1" data-i18n="OptPresetP1"></option><option value="2" data-i18n="OptPresetP2"></option><option value="3" data-i18n="OptPresetP3"></option><option value="4" data-i18n="OptPresetP4"></option><option value="5" data-i18n="OptPresetP5"></option><option value="6" data-i18n="OptPresetP6"></option><option value="7" data-i18n="OptPresetP7"></option></select></div>
+              <div class="param-cell"><label for="ctl-rc" data-i18n="ParamRateControl"></label><select id="ctl-rc" data-bind="profile.rateControl"><option value="cq" data-i18n="OptRcCq"></option><option value="vbr" data-i18n="OptRcVbr"></option><option value="cbr" data-i18n="OptRcCbr"></option><option value="qp" data-i18n="OptRcQp">Constant QP (I/P/B)</option><option value="crf" data-i18n="OptRcCrf"></option></select></div>
+              <div class="param-cell" data-visible-when="profile.rateControl=cbr||profile.rateControl=vbr"><label for="ctl-bitrate" data-i18n="ParamBitrate"></label><input id="ctl-bitrate" type="number" min="0" max="200000" step="500" data-bind="profile.bitrateKbps" data-type="number"></div>
+              <div class="param-cell" data-visible-when="profile.rateControl=cq||profile.rateControl=qp||profile.rateControl=crf"><label for="ctl-qp" data-i18n="ParamCq"></label><input id="ctl-qp" type="number" min="0" max="51" data-bind="profile.qp" data-type="number"></div>
             </div>
           </div>
           <div class="param-group">
-            <div class="param-group-title" data-i18n="WuiGroupVsrFruc">超分与补帧</div>
+            <div class="param-group-title" data-i18n="WuiGroupVsrFruc"></div>
             <div class="param-grid">
-              <div class="param-cell"><label for="ctl-res" data-i18n="ParamResolution">分辨率</label><select id="ctl-res" data-bind="profile.resolution"><option value="4k" data-i18n="OptRes4k">4K UHD</option><option value="2k" data-i18n="OptRes2k">2K QHD</option><option value="fhd" data-i18n="OptResFhd">FHD 1080p</option><option value="native" data-i18n="OptResNative">原生</option></select></div>
-              <div class="param-cell"><label for="ctl-geom" data-i18n="ParamAspect">画幅</label><select id="ctl-geom" data-bind="profile.geometry"><option value="auto" data-i18n="OptGeomAuto">自动检测</option><option value="pillarbox" data-i18n="OptGeomPillar">Pillarbox</option></select></div>
-              <div class="param-cell"><label for="ctl-vsrq" data-i18n="ParamVsrQuality">VSR 档位</label><select id="ctl-vsrq" data-bind="profile.vsrQuality" data-type="number"><option value="1" data-i18n="OptVsrQ1">Level 1</option><option value="2" data-i18n="OptVsrQ2">Level 2</option><option value="3" data-i18n="OptVsrQ3">Level 3</option><option value="4" data-i18n="OptVsrQ4">Level 4</option></select></div>
-              <div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.vsrEnabled"><span data-i18n="ParamVsr">启用 RTX VSR</span></label></div>
-              <div class="param-cell full"><label for="ctl-fps" data-i18n="WuiParamFps">帧率 (FRUC)</label><select id="ctl-fps" data-bind="profile.fpsMode"><option value="original" data-i18n="OptFpsOriginal">原帧率</option><option value="60-nvofa" data-i18n="OptFps60Nvofa">60 FPS NVOFA</option><option value="120-nvofa" data-i18n="OptFps120Nvofa">120 FPS NVOFA</option><option value="60-rife" data-i18n="OptFps60Rife">60 FPS RIFE</option><option value="120-rife" data-i18n="OptFps120Rife">120 FPS RIFE</option></select></div>
-              <div class="param-cell full"><label for="ctl-pipeline-order" data-i18n="ParamPipelineOrder">管线拓扑顺序</label><select id="ctl-pipeline-order" data-bind="profile.pipelineOrder"><option value="vsr-first" data-i18n="OptPipeVsrFirst">VSR -> FG (先超分后补帧 - 默认)</option><option value="fg-first" data-i18n="OptPipeFgFirst">FG -> VSR (先补帧后超分)</option></select></div>
-              <div class="param-cell full" data-visible-when="profile.fpsMode=60-rife||profile.fpsMode=120-rife"><label for="ctl-rife" data-i18n="WuiParamRifeEngine">RIFE 引擎</label><div class="param-input-wrap"><input id="ctl-rife" type="text" spellcheck="false" placeholder="models/rife_v4.25.engine" data-bind="profile.rifeEngine"><button class="btn-icon" data-browse="profile.rifeEngine" data-i18n="BtnBrowse" title="浏览"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div>
+              <div class="param-cell"><label for="ctl-res" data-i18n="ParamResolution"></label><select id="ctl-res" data-bind="profile.resolution"><option value="4k" data-i18n="OptRes4k">4K UHD</option><option value="2k" data-i18n="OptRes2k">2K QHD</option><option value="fhd" data-i18n="OptResFhd">FHD 1080p</option><option value="native" data-i18n="OptResNative"></option></select></div>
+              <div class="param-cell"><label for="ctl-geom" data-i18n="ParamAspect"></label><select id="ctl-geom" data-bind="profile.geometry"><option value="auto" data-i18n="OptGeomAuto"></option><option value="pillarbox" data-i18n="OptGeomPillar">Pillarbox</option></select></div>
+              <div class="param-cell"><label for="ctl-vsrq" data-i18n="ParamVsrQuality"></label><select id="ctl-vsrq" data-bind="profile.vsrQuality" data-type="number"><option value="1" data-i18n="OptVsrQ1">Level 1</option><option value="2" data-i18n="OptVsrQ2">Level 2</option><option value="3" data-i18n="OptVsrQ3">Level 3</option><option value="4" data-i18n="OptVsrQ4">Level 4</option></select></div>
+              <div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.vsrEnabled"><span data-i18n="ParamVsr"></span></label></div>
+              <div class="param-cell full"><label for="ctl-fps" data-i18n="WuiParamFps"></label><select id="ctl-fps" data-bind="profile.fpsMode"><option value="original" data-i18n="OptFpsOriginal"></option><option value="60-nvofa" data-i18n="OptFps60Nvofa">60 FPS NVOFA</option><option value="120-nvofa" data-i18n="OptFps120Nvofa">120 FPS NVOFA</option><option value="60-rife" data-i18n="OptFps60Rife">60 FPS RIFE</option><option value="120-rife" data-i18n="OptFps120Rife">120 FPS RIFE</option></select></div>
+              <div class="param-cell full"><label data-i18n="ParamPipelineOrder"></label><div id="pipeline-cards" class="pipeline-cards"></div><div id="pipeline-reject" class="pipeline-reject" hidden></div></div>
+              <div class="param-cell full" data-visible-when="profile.fpsMode=60-rife||profile.fpsMode=120-rife"><label for="ctl-rife" data-i18n="WuiParamRifeEngine"></label><div class="param-input-wrap"><input id="ctl-rife" type="text" spellcheck="false" placeholder="models/rife_v4.25.engine" data-bind="profile.rifeEngine"><button class="btn-icon" data-browse="profile.rifeEngine" data-i18n="BtnBrowse"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div>
             </div>
           </div>
           <div class="param-group">
-            <div class="param-group-title" data-i18n="WuiGroupHdr">HDR 色彩科学</div>
+            <div class="param-group-title" data-i18n="WuiGroupHdr"></div>
             <div class="param-grid">
-              <div class="param-cell"><label for="ctl-nits" data-i18n="ParamPeakNits">峰值亮度 (nits)</label><input id="ctl-nits" type="number" min="400" max="4000" step="50" data-bind="profile.peakNits" data-type="number"></div>
-              <div class="param-cell"><label for="ctl-gpu" data-i18n="WuiParamGpu">GPU 序号</label><input id="ctl-gpu" type="number" min="0" max="15" data-bind="profile.gpu" data-type="number"></div>
-              <div class="param-cell"><label for="ctl-frames" data-i18n="WuiParamFrames">帧数上限</label><input id="ctl-frames" type="number" min="0" max="100000000" data-bind="profile.frames" data-type="number"></div>
-              <div class="param-cell full"><label for="ctl-lut" data-i18n="WuiParamLut">3D LUT</label><div class="param-input-wrap"><input id="ctl-lut" type="text" spellcheck="false" data-bind="profile.lut"><button class="btn-icon" data-browse="profile.lut" data-i18n="BtnBrowse" title="浏览"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div>
-              <div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.copyAudio"><span data-i18n="ParamAudioCopy">音频直通</span></label></div>
+              <div class="param-cell"><label for="ctl-nits" data-i18n="ParamPeakNits"></label><input id="ctl-nits" type="number" min="400" max="4000" step="50" data-bind="profile.peakNits" data-type="number"></div>
+              <div class="param-cell"><label for="ctl-gpu" data-i18n="WuiParamGpu"></label><input id="ctl-gpu" type="number" min="0" max="15" data-bind="profile.gpu" data-type="number"></div>
+              <div class="param-cell"><label for="ctl-frames" data-i18n="WuiParamFrames"></label><input id="ctl-frames" type="number" min="0" max="100000000" data-bind="profile.frames" data-type="number"></div>
+              <div class="param-cell full"><label for="ctl-lut" data-i18n="WuiParamLut">3D LUT</label><div class="param-input-wrap"><input id="ctl-lut" type="text" spellcheck="false" data-bind="profile.lut"><button class="btn-icon" data-browse="profile.lut" data-i18n="BtnBrowse"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div>
+              <div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.copyAudio"><span data-i18n="ParamAudioCopy"></span></label></div>
               <div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.hdr10plus"><span data-i18n="WuiParamHdr10plus">HDR10+</span></label></div>
-              <div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="ui.autoOutput"><span data-i18n="WuiAutoOutput">自动输出名</span></label></div>
+              <div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="ui.autoOutput"><span data-i18n="WuiAutoOutput"></span></label></div>
             </div>
           </div>
         </div>
@@ -328,21 +350,22 @@
           <video id="player-video-remaster" muted playsinline preload="metadata"></video>
           <div class="stage-placeholder" id="player-placeholder">
             <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="var(--text-muted)" stroke-width="1" opacity="0.3"><circle cx="12" cy="12" r="10"/><polygon points="10,8 16,12 10,16"/></svg>
-            <span data-i18n="WuiPlayerPlaceholder">打开媒体开始 A/B 画质审看</span>
+            <span data-i18n="WuiPlayerPlaceholder"></span>
           </div>
           <span class="ab-tag left">ORIGINAL</span>
           <span class="ab-tag right">RTX REMASTER</span>
           <div id="player-osd" class="player-osd"></div>
-          <div id="ab-handle" class="ab-handle" role="slider" aria-label="A/B 分屏" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
+          <div id="ab-handle" class="ab-handle" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
+          <video id="player-engine-video" muted playsinline hidden></video>
         </div>
         <div class="transport">
           <div class="scrubber-row">
-            <input id="player-scrub" type="range" min="0" max="1000" value="0" aria-label="时间轴">
+            <input id="player-scrub" type="range" min="0" max="1000" value="0">
             <span class="timecode"><b id="player-tc">00:00:00.000</b> / <span id="player-duration">00:00:00.000</span> · <span id="player-frame">frame 0</span></span>
           </div>
           <div class="transport-row">
             <div class="transport-group">
-              <button id="btn-player-open" class="t-btn" data-browse="player.input" data-i18n="WuiPlayerOpen">📂 打开</button>
+              <button id="btn-player-open" class="t-btn" data-browse="player.input" data-i18n="WuiPlayerOpen"></button>
               <button id="btn-player-head" class="t-btn">⏮</button>
               <button id="btn-player-prev" class="t-btn">⏪</button>
               <button id="btn-player-play" class="t-btn t-btn-play">▶</button>
@@ -351,31 +374,22 @@
             </div>
             <div class="transport-group">
               <span class="group-label">A/B</span>
-              <button class="capsule active" data-ab-mode="split" data-i18n="WuiAbSplit">分屏</button>
-              <button class="capsule" data-ab-mode="remaster" data-i18n="WuiAbRemaster">重制</button>
-              <button class="capsule" data-ab-mode="original" data-i18n="WuiAbOriginal">原片</button>
-              <input id="player-split" type="range" min="0" max="100" step="1" class="split-range" data-bind="player.splitPos" data-type="number" aria-label="分屏位置">
+              <button class="capsule active" data-ab-mode="split">SPLIT</button>
+              <button class="capsule" data-ab-mode="remaster">REMASTER</button>
+              <button class="capsule" data-ab-mode="original">ORIGINAL</button>
+              <input id="player-split" type="range" min="0" max="100" step="1" class="split-range" data-bind="player.splitPos" data-type="number">
             </div>
+            <div id="player-gears" class="transport-group engine-gears"></div>
             <div class="transport-group">
-              <span class="group-label">VSR</span>
-              <button class="capsule" data-vsr-level="1">L1</button>
-              <button class="capsule" data-vsr-level="2">L2</button>
-              <button class="capsule" data-vsr-level="3">L3</button>
-              <button class="capsule" data-vsr-level="4">L4</button>
-            </div>
-            <div class="transport-group">
-              <span class="group-label">FRUC</span>
-              <button class="capsule" data-fps-mode="60-nvofa">OFA 60</button>
-              <button class="capsule" data-fps-mode="60-rife">RIFE 60</button>
-              <button class="capsule" data-fps-mode="120-nvofa">120fps</button>
-              <select id="player-speed" data-bind="player.speed" data-type="number" aria-label="倍速">
+              <select id="player-speed" data-bind="player.speed" data-type="number">
                 <option value="0.25">0.25x</option><option value="0.5">0.5x</option>
                 <option value="1">1.0x</option><option value="1.5">1.5x</option><option value="2">2.0x</option>
               </select>
             </div>
             <span class="spacer"></span>
             <button id="btn-player-osd" class="t-btn">OSD</button>
-            <button id="btn-player-send" class="btn btn-primary btn-sm" data-i18n="WuiPlayerSend">⚡ 送入转码器</button>
+            <button id="btn-player-engine" class="btn btn-sm"></button>
+            <button id="btn-player-send" class="btn btn-primary btn-sm" data-i18n="WuiPlayerSend"></button>
           </div>
         </div>
       </div>
@@ -386,17 +400,17 @@
   <section id="ws-nle" class="workspace" data-workspace-panel="nle">
     <div class="nle-layout">
       <aside class="glass-panel nle-bin" id="nle-bin">
-        <div class="panel-header"><h2 class="panel-title" data-i18n="WuiNleBinTitle">素材箱</h2><span class="badge-glow">PROJECT</span></div>
+        <div class="panel-header"><h2 class="panel-title" data-i18n="WuiNleBinTitle"></h2><span class="badge-glow">PROJECT</span></div>
         <div class="bin-tabs">
-          <button class="capsule active" data-bin-tab="media" data-i18n="WuiNleTabMedia">素材</button>
+          <button class="capsule active" data-bin-tab="media" data-i18n="WuiNleTabMedia"></button>
           <button class="capsule" data-bin-tab="lut">LUT</button>
           <button class="capsule" data-bin-tab="fx">RTX FX</button>
         </div>
         <div class="bin-list" id="bin-list"></div>
-        <button id="btn-nle-import" class="btn btn-sm btn-ghost full-w" data-browse="nle.pendingImport" data-browse-mode="nle-bin" data-i18n="WuiNleImport">+ 导入素材</button>
+        <button id="btn-nle-import" class="btn btn-sm btn-ghost full-w" data-browse="nle.pendingImport" data-browse-mode="nle-bin" data-i18n="WuiNleImport"></button>
       </aside>
       <section class="glass-panel nle-monitor" id="nle-monitor">
-        <div class="panel-header"><h2 class="panel-title" data-i18n="WuiNleMonitorTitle">节目监视器</h2><span class="badge-glow">PROGRAM</span></div>
+        <div class="panel-header"><h2 class="panel-title" data-i18n="WuiNleMonitorTitle"></h2><span class="badge-glow">PROGRAM</span></div>
         <div class="nle-tc-bar"><span>SMPTE <b id="nle-tc">00:00:00:00</b></span><span class="flicks-label" id="nle-flicks">0 Flicks</span><span class="seq-name" id="nle-seq-name">4K_60FPS_HDR10_Master_Seq</span></div>
         <div class="nle-viewport"><video id="nle-video" muted playsinline preload="metadata"></video><div class="stage-placeholder">PROGRAM MONITOR</div></div>
         <div class="nle-transport">
@@ -406,17 +420,17 @@
         </div>
       </section>
       <aside class="glass-panel nle-effects" id="nle-effects">
-        <div class="panel-header"><h2 class="panel-title" data-i18n="WuiNleEffectsTitle">特效控制台</h2><span class="badge-glow">LUMETRI</span></div>
+        <div class="panel-header"><h2 class="panel-title" data-i18n="WuiNleEffectsTitle"></h2><span class="badge-glow">LUMETRI</span></div>
         <div class="fx-scroll">
-          <div class="param-group"><div class="param-group-title" data-i18n="WuiNleGroupTrim">时间裁剪</div><div class="param-grid"><div class="param-cell"><label for="nle-in-ms" data-i18n="WuiNleInMs">入点 (ms)</label><input id="nle-in-ms" type="number" min="0" max="600000" data-bind="nle.inMs" data-type="number"></div><div class="param-cell"><label for="nle-out-ms" data-i18n="WuiNleOutMs">出点 (ms)</label><input id="nle-out-ms" type="number" min="0" max="600000" data-bind="nle.outMs" data-type="number"></div><div class="param-cell full"><label for="nle-frames" data-i18n="WuiParamFrames">帧数上限</label><input id="nle-frames" type="number" min="0" max="100000000" data-bind="profile.frames" data-type="number"></div></div></div>
-          <div class="param-group"><div class="param-group-title">RTX AI</div><div class="param-grid"><div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.vsrEnabled"> VSR</label></div><div class="param-cell"><label for="nle-vsrq" data-i18n="ParamVsrQuality">档位</label><select id="nle-vsrq" data-bind="profile.vsrQuality" data-type="number"><option value="1">L1</option><option value="2">L2</option><option value="3">L3</option><option value="4">L4</option></select></div><div class="param-cell"><label for="nle-fps" data-i18n="WuiParamFps">补帧</label><select id="nle-fps" data-bind="profile.fpsMode"><option value="original" data-i18n="OptFpsOriginal">原始</option><option value="60-nvofa" data-i18n="OptFps60Nvofa">OFA 60</option><option value="120-nvofa" data-i18n="OptFps120Nvofa">OFA 120</option><option value="60-rife" data-i18n="OptFps60Rife">RIFE 60</option><option value="120-rife" data-i18n="OptFps120Rife">RIFE 120</option></select></div><div class="param-cell full"><label for="nle-pipeline-order" data-i18n="ParamPipelineOrder">管线拓扑顺序</label><select id="nle-pipeline-order" data-bind="profile.pipelineOrder"><option value="vsr-first" data-i18n="OptPipeVsrFirst">VSR -> FG (先超分后补帧 - 默认)</option><option value="fg-first" data-i18n="OptPipeFgFirst">FG -> VSR (先补帧后超分)</option></select></div><div class="param-cell full"><label for="nle-rife" data-i18n="WuiParamRifeEngine">RIFE 引擎</label><input id="nle-rife" type="text" data-bind="profile.rifeEngine" placeholder="models/rife_v4.25.engine"></div></div></div>
-          <div class="param-group"><div class="param-group-title" data-i18n="WuiGroupHdr">TrueHDR 色彩</div><div class="param-grid"><div class="param-cell full"><label for="nle-nits-range">Peak Nits <span id="nle-nits-value">1000</span></label><input id="nle-nits-range" type="range" min="400" max="4000" step="50" data-bind="profile.peakNits" data-type="number"><input id="nle-nits" type="number" min="400" max="4000" step="50" data-bind="profile.peakNits" data-type="number"></div><div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.hdr10plus"> HDR10+</label></div><div class="param-cell full"><label for="nle-lut">3D LUT</label><div class="param-input-wrap"><input id="nle-lut" type="text" data-bind="profile.lut"><button class="btn-icon" data-browse="profile.lut" title="浏览"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div></div></div>
-          <button id="btn-nle-export" class="btn btn-primary full-w" data-i18n="WuiNleExport">🚀 导出至转码器渲染</button>
+          <div class="param-group"><div class="param-group-title">TRIM</div><div class="param-grid"><div class="param-cell"><label for="nle-in-ms" data-i18n="WuiNleInMs"></label><input id="nle-in-ms" type="number" min="0" max="600000" data-bind="nle.inMs" data-type="number"></div><div class="param-cell"><label for="nle-out-ms" data-i18n="WuiNleOutMs"></label><input id="nle-out-ms" type="number" min="0" max="600000" data-bind="nle.outMs" data-type="number"></div><div class="param-cell full"><label for="nle-frames" data-i18n="WuiParamFrames"></label><input id="nle-frames" type="number" min="0" max="100000000" data-bind="profile.frames" data-type="number"></div></div></div>
+          <div class="param-group"><div class="param-group-title">RTX AI</div><div class="param-grid"><div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.vsrEnabled"> VSR</label></div><div class="param-cell"><label for="nle-vsrq" data-i18n="ParamVsrQuality"></label><select id="nle-vsrq" data-bind="profile.vsrQuality" data-type="number"><option value="1">L1</option><option value="2">L2</option><option value="3">L3</option><option value="4">L4</option></select></div><div class="param-cell"><label for="nle-fps" data-i18n="WuiParamFps"></label><select id="nle-fps" data-bind="profile.fpsMode"><option value="original" data-i18n="OptFpsOriginal"></option><option value="60-nvofa" data-i18n="OptFps60Nvofa">OFA 60</option><option value="120-nvofa" data-i18n="OptFps120Nvofa">OFA 120</option><option value="60-rife" data-i18n="OptFps60Rife">RIFE 60</option><option value="120-rife" data-i18n="OptFps120Rife">RIFE 120</option></select></div><div class="param-cell full"><label for="nle-pipeline-order" data-i18n="ParamPipelineOrder"></label><select id="nle-pipeline-order" data-bind="profile.pipelineOrder"><option value="vsr-first" data-i18n="OptPipeVsrFirst"></option><option value="fg-first" data-i18n="OptPipeFgFirst"></option></select></div><div class="param-cell full"><label for="nle-rife" data-i18n="WuiParamRifeEngine"></label><input id="nle-rife" type="text" data-bind="profile.rifeEngine" placeholder="models/rife_v4.25.engine"></div></div></div>
+          <div class="param-group"><div class="param-group-title" data-i18n="WuiGroupHdr"></div><div class="param-grid"><div class="param-cell full"><label for="nle-nits-range">Peak Nits <span id="nle-nits-value">1000</span></label><input id="nle-nits-range" type="range" min="400" max="4000" step="50" data-bind="profile.peakNits" data-type="number"><input id="nle-nits" type="number" min="400" max="4000" step="50" data-bind="profile.peakNits" data-type="number"></div><div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.hdr10plus"> HDR10+</label></div><div class="param-cell full"><label for="nle-lut">3D LUT</label><div class="param-input-wrap"><input id="nle-lut" type="text" data-bind="profile.lut"><button class="btn-icon" data-browse="profile.lut"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div></div></div>
+          <button id="btn-nle-export" class="btn btn-primary full-w" data-i18n="WuiNleExport"></button>
         </div>
       </aside>
       <section class="glass-panel nle-timeline" id="nle-timeline">
         <div class="tl-header">
-          <div class="tl-tools"><button class="capsule active" data-nle-tool="select" id="nle-tool-select" data-i18n="WuiNleToolSelect">V 选择</button><button class="capsule" data-nle-tool="razor" id="nle-tool-razor" data-i18n="WuiNleToolRazor">C 剃刀</button><button class="capsule" data-nle-tool="snap" id="nle-tool-snap">Snap</button></div>
+          <div class="tl-tools"><button class="capsule active" data-nle-tool="select" id="nle-tool-select">V SELECT</button><button class="capsule" data-nle-tool="razor" id="nle-tool-razor" data-i18n="WuiNleToolRazor"></button><button class="capsule" data-nle-tool="snap" id="nle-tool-snap">Snap</button></div>
           <div class="tl-zoom"><label for="nle-zoom">Zoom <span id="nle-zoom-value">100</span>%</label><input id="nle-zoom" type="range" min="50" max="200" step="10" data-bind="nle.zoom" data-type="number"></div>
           <span class="badge-glow">705,600,000 Hz</span>
         </div>
@@ -426,7 +440,7 @@
   </section>
 
   <footer class="app-footer">
-    <span data-i18n="WuiFoot">state.json · JSON 通信 (HTTP + SSE)</span>
+    <span data-i18n="WuiFoot"></span>
     · NVIDIA RTX Studio · SSOT
   </footer>
 
@@ -435,10 +449,10 @@
 <!-- ═══════════ FILE BROWSER MODAL ═══════════ -->
 <div id="fs-modal" class="modal-overlay" hidden>
   <div class="modal-dialog">
-    <div class="modal-head"><strong id="fs-title">…</strong><button id="fs-close" class="btn-icon" aria-label="关闭"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
-    <div class="modal-path"><input id="fs-path" type="text" spellcheck="false" placeholder="输入路径..."><button id="fs-go" class="btn btn-sm" data-i18n="WuiFsGo">跳转</button><button id="fs-up" class="btn btn-sm" data-i18n="WuiFsUp">上级</button><button id="fs-select-all" class="btn btn-sm btn-ghost" data-i18n="WuiFsSelectAll" hidden>全选视频</button></div>
+    <div class="modal-head"><strong id="fs-title">…</strong><button id="fs-close" class="btn-icon"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button></div>
+    <div class="modal-path"><input id="fs-path" type="text" spellcheck="false" placeholder=""><button id="fs-go" class="btn btn-sm" data-i18n="WuiFsGo"></button><button id="fs-up" class="btn btn-sm" data-i18n="WuiFsUp"></button><button id="fs-select-all" class="btn btn-sm btn-ghost" data-i18n="WuiFsSelectAll" hidden></button></div>
     <div id="fs-list" class="fs-list" role="listbox"></div>
-    <div class="modal-foot"><span id="fs-hint" class="hint-text"></span><button id="fs-select" class="btn btn-primary" data-i18n="WuiFsSelect">选择</button></div>
+    <div class="modal-foot"><span id="fs-hint" class="hint-text"></span><button id="fs-select" class="btn btn-primary" data-i18n="WuiFsSelect"></button></div>
   </div>
 </div>
 

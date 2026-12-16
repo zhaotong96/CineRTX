@@ -73,11 +73,31 @@ template <typename IntT = int>
     const std::u8string u8 = p.u8string();
     return std::string(reinterpret_cast<const char*>(u8.data()), u8.size());
 }
+[[nodiscard]] inline std::filesystem::path moduleDirectory() {
+#if defined(_WIN32)
+    wchar_t buffer[32768] = {};
+    const DWORD length = ::GetModuleFileNameW(nullptr, buffer, 32768);
+    if (length == 0 || length >= 32768) return {};
+    return std::filesystem::path(std::wstring(buffer, length)).parent_path();
+#else
+    return {};
+#endif
+}
 [[nodiscard]] inline std::filesystem::path utf8ToPath(std::string_view s) {
     const std::u8string_view u8(reinterpret_cast<const char8_t*>(s.data()), s.size());
     return std::filesystem::path(u8);
 }
 #if defined(_WIN32)
+[[nodiscard]] inline std::wstring utf8ToWideStrict(std::string_view utf8) {
+    if (utf8.empty()) return {};
+    const int len = ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+                                          static_cast<int>(utf8.size()), nullptr, 0);
+    if (len <= 0) return {};
+    std::wstring out(static_cast<size_t>(len), L'\0');
+    ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(),
+                          static_cast<int>(utf8.size()), out.data(), len);
+    return out;
+}
 [[nodiscard]] inline std::wstring utf8ToWide(std::string_view utf8) {
     if (utf8.empty()) return {};
     const int len = ::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);

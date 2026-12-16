@@ -3,7 +3,6 @@
 #pragma once
 
 #include "rtx/hw_transcode.h"
-#include "rtx/vram_scheduler.h"
 #include "rtx/cpu_video_encoder.h"
 #include "rtx/geometry.h"
 #include "bitstream.h"
@@ -204,8 +203,8 @@ private:
     int measured_max_fall_nits_ = 0;
 };
 
-// Phase 12 (Wave 12.2-B2): tuple alias (remaster_out, pts, hdr10plus_prefix, force_keyframe, pinned_slot).
-using PendingEncodeItem = std::tuple<RtxNgxRemasterOutput, int64_t, std::vector<uint8_t>, bool, uint32_t>;
+// Phase 12 (Wave 12.2-B2): tuple alias (remaster_out, pts, hdr10plus_prefix, force_keyframe).
+using PendingEncodeItem = std::tuple<RtxNgxRemasterOutput, int64_t, std::vector<uint8_t>, bool>;
 
 // @rtx-type-justification
 // Category: NonTrivial-StateMachine
@@ -218,7 +217,6 @@ public:
 
     Result<HwTranscodeReport> run();
     [[nodiscard]] Result<void> runRenderGraph(std::span<const RenderGraphSegment> segments,
-                                              std::span<const AudioGraphSegment> audio_segments = {},
                                               std::stop_token stop_tok = {});
     [[nodiscard]] const HwTranscodeReport& report() const noexcept { return report_; }
 
@@ -226,6 +224,10 @@ public:
     Result<void> initRemasterAndFgStage();
     Result<void> initEncoderAndMuxerStage();
     Result<void> handleDecodedFrame(const RtxFrameDesc& frame);
+    Result<void> handleDecodedFrameVsrFirst(const RtxFrameDesc& frame);
+    Result<RtxNgxRemasterOutput> remasterFrame(const RtxFrameDesc& frame, bool release_slot,
+                                               bool force_reset_temporal,
+                                               std::vector<uint8_t>* hdr10plus, bool* force_key);
     Result<void> synthesizeAndRemasterWindow(const RtxFrameDesc& prev_f, const RtxFrameDesc& curr_f,
                                              int64_t out_pts_90k, float alpha);
     Result<void> remasterAndEnqueueFrame(const RtxFrameDesc& frame, int64_t pts_override,
@@ -245,14 +247,18 @@ private:
 
     bool has_prev_frame_ = false;
     RtxFrameDesc prev_frame_{};
+    RtxNgxRemasterOutput prev_remaster_out_{};
+    std::vector<uint8_t> prev_remaster_hdr_;
+    uint64_t p010_interp_y_ = 0;
+    uint64_t p010_interp_uv_ = 0;
+    uint32_t p010_interp_pitch_ = 0;
+    bool vsr_first_active_ = false;
     int64_t prev_pts_flicks_ = 0;
     int64_t next_out_pts_flicks_ = -1;
     int64_t delta_out_flicks_ = 11760000LL;
     int fruc_error_logs_ = 0;
 
-    // Phase 11.4-F (PKG-G4): Dead anchor_p010_[2] removed (+49.76 MiB VRAM saved);
-    // VramScheduler promoted to persistent per-pipeline member driving per-frame hysteresis.
-    VramScheduler vram_scheduler_ = makeVramScheduler(kDefaultDxgiVramBudgetBytes, kVramMinDwellFrames);
+    // Phase 11.4-F (PKG-G4): Dead anchor_p010_[2] removed (+49.76 MiB VRAM saved).
 
     CudaPinnedHostBuffer pinned_host_buf_[2];
     size_t pinned_buf_bytes_ = 0;

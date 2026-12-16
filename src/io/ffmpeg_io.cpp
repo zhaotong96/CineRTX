@@ -921,7 +921,7 @@ FfmpegMuxer::FfmpegMuxer(std::vector<uint8_t>* memory_target, std::string format
 FfmpegMuxer::~FfmpegMuxer() noexcept { (void)finalize(); }
 
 Result<void> FfmpegMuxer::open(const std::filesystem::path& path, const MediaInfo& info,
-                  const Hdr10Metadata& hdr) {
+                  const Hdr10Metadata& hdr, bool fragmented) {
     const std::string path_str = path.string();
     if (format_ != nullptr) {
         return err(ErrorCode::State, "muxer is already open", path_str);
@@ -1122,7 +1122,7 @@ Result<void> FfmpegMuxer::open(const std::filesystem::path& path, const MediaInf
         format_->oformat && format_->oformat->name &&
         (std::strstr(format_->oformat->name, "mp4") != nullptr ||
          std::strstr(format_->oformat->name, "mov") != nullptr)) {
-        av_dict_set(&mux_opts, "movflags", "+faststart", 0);
+        av_dict_set(&mux_opts, "movflags", fragmented ? "+empty_moov+frag_keyframe" : "+faststart", 0);
     }
     status = avformat_write_header(format_, &mux_opts);
     av_dict_free(&mux_opts);

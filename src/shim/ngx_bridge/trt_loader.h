@@ -16,8 +16,6 @@ namespace rtx_ngx::trt_loader {
 [[nodiscard]] bool loadRuntime(std::string* error = nullptr);
 [[nodiscard]] bool loadParser(std::string* error = nullptr);
 
-[[nodiscard]] bool isRuntimeLoaded() noexcept;
-[[nodiscard]] bool isParserLoaded() noexcept;
 [[nodiscard]] int32_t getVersion() noexcept;
 
 [[nodiscard]] void* createInferRuntime(void* logger) noexcept;

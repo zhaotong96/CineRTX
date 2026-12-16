@@ -1,0 +1,1644 @@
+{
+  "schema_version": 1,
+  "locale": "vi-VN",
+  "messages": {
+    "AppTitle": {
+      "text": "CineRTX Remaster GPU chuyên nghiệp & Engine NLE",
+      "context": "Shared UI or CLI message AppTitle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusFrucEngine": {
+      "text": "Nội suy khung hình",
+      "context": "Status or diagnostic text identified by StatusFrucEngine; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamInput": {
+      "text": "Tệp đầu vào",
+      "context": "Label for the ParamInput field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamOutput": {
+      "text": "Tệp đầu ra",
+      "context": "Label for the ParamOutput field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamCodec": {
+      "text": "Codec video",
+      "context": "Label for the ParamCodec field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamResolution": {
+      "text": "Độ phân giải",
+      "context": "Label for the ParamResolution field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamPreset": {
+      "text": "Preset NVENC",
+      "context": "Label for the ParamPreset field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamRateControl": {
+      "text": "Kiểm soát tốc độ",
+      "context": "Label for the ParamRateControl field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamBitrate": {
+      "text": "Bitrate (kbps)",
+      "context": "Label for the ParamBitrate field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamCq": {
+      "text": "QP không đổi",
+      "context": "Label for the ParamCq field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamVsr": {
+      "text": "Siêu phân giải RTX VSR",
+      "context": "Label for the ParamVsr field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamVsrQuality": {
+      "text": "Chất lượng VSR",
+      "context": "Label for the ParamVsrQuality field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamTrueHdr": {
+      "text": "RTX TrueHDR (SDR->HDR10)",
+      "context": "Label for the ParamTrueHdr field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamPeakNits": {
+      "text": "Độ sáng đỉnh (nits)",
+      "context": "Label for the ParamPeakNits field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamAspect": {
+      "text": "Tỷ lệ & Hướng",
+      "context": "Label for the ParamAspect field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamAudioCopy": {
+      "text": "Sao chép luồng âm thanh (Passthrough)",
+      "context": "Label for the ParamAudioCopy field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnBrowse": {
+      "text": "Duyệt...",
+      "context": "Action label for BtnBrowse in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ButtonStart": {
+      "text": "Bắt đầu chuyển mã phần cứng",
+      "context": "Action label for ButtonStart in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ButtonStop": {
+      "text": "Dừng chuyển mã",
+      "context": "Action label for ButtonStop in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ButtonDropFirst": {
+      "text": "Thả tệp để bắt đầu",
+      "context": "Action label for ButtonDropFirst in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "TelemetryTitle": {
+      "text": "Telemetry tác vụ",
+      "context": "Shared UI or CLI message TelemetryTitle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ProgressLabel": {
+      "text": "Tiến độ",
+      "context": "Shared UI or CLI message ProgressLabel; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ProgressIdle": {
+      "text": "-",
+      "context": "Shared UI or CLI message ProgressIdle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatThroughput": {
+      "text": "Thông lượng",
+      "context": "Shared UI or CLI message StatThroughput; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatFrames": {
+      "text": "Khung hình",
+      "context": "Shared UI or CLI message StatFrames; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatElapsed": {
+      "text": "Thời gian",
+      "context": "Shared UI or CLI message StatElapsed; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatZeroCopy": {
+      "text": "Zero-copy",
+      "context": "Shared UI or CLI message StatZeroCopy; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueZeroCopyClean": {
+      "text": "D2H 0 B - H2D 0 B",
+      "context": "Shared UI or CLI message ValueZeroCopyClean; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueHostCopies": {
+      "text": "Phát hiện bản sao host",
+      "context": "Shared UI or CLI message ValueHostCopies; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueRunning": {
+      "text": "đang chạy",
+      "context": "Shared UI or CLI message ValueRunning; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueDash": {
+      "text": "-",
+      "context": "Shared UI or CLI message ValueDash; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusGpuProbing": {
+      "text": "Đang dò GPU / NVENC sau khi thả tệp",
+      "context": "Status or diagnostic text identified by StatusGpuProbing; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusReady": {
+      "text": "Sẵn sàng. Nhấn 'Bắt đầu chuyển mã phần cứng' để chạy tác vụ.",
+      "context": "Status or diagnostic text identified by StatusReady; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusWorking": {
+      "text": "Đang khởi tạo NVDEC / NVENC và bắt đầu tác vụ async...",
+      "context": "Status or diagnostic text identified by StatusWorking; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusStopping": {
+      "text": "Đang dừng chuyển mã, chờ khung hình hiện tại...",
+      "context": "Status or diagnostic text identified by StatusStopping; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusCancelled": {
+      "text": "Tác vụ đã hủy",
+      "context": "Status or diagnostic text identified by StatusCancelled; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusFailed": {
+      "text": "Chuyển mã thất bại",
+      "context": "Status or diagnostic text identified by StatusFailed; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusDonePrefix": {
+      "text": "Hoàn thành",
+      "context": "Status or diagnostic text identified by StatusDonePrefix; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusSamePath": {
+      "text": "Đường dẫn đầu vào và đầu ra giống nhau; hãy chọn tệp khác.",
+      "context": "Status or diagnostic text identified by StatusSamePath; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusDropFileOnly": {
+      "text": "Hãy thả tệp video, không phải thư mục.",
+      "context": "Status or diagnostic text identified by StatusDropFileOnly; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusBusy": {
+      "text": "Tác vụ hiện chưa kết thúc; hãy đợi trước khi đổi đầu vào.",
+      "context": "Status or diagnostic text identified by StatusBusy; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "LangToggleHint": {
+      "text": "Ctrl+L chuyển đổi ngôn ngữ",
+      "context": "Shared UI or CLI message LangToggleHint; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ViewportTitle": {
+      "text": "Viewport trực tiếp",
+      "context": "Shared UI or CLI message ViewportTitle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorInvalidArgument": {
+      "text": "Đối số không hợp lệ",
+      "context": "Short user-facing error label for ErrorInvalidArgument.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorIo": {
+      "text": "Lỗi I/O",
+      "context": "Short user-facing error label for ErrorIo.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorOutOfMemory": {
+      "text": "Hết bộ nhớ",
+      "context": "Short user-facing error label for ErrorOutOfMemory.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorDeviceLost": {
+      "text": "Mất thiết bị",
+      "context": "Short user-facing error label for ErrorDeviceLost.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusProbeOk": {
+      "text": "Dò phần cứng OK",
+      "context": "Status or diagnostic text identified by StatusProbeOk; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiSubtitle": {
+      "text": "WebUI - điều khiển bằng trạng thái JSON - tách rời hoàn toàn khỏi backend",
+      "context": "WebUI label for WuiSubtitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamsTitle": {
+      "text": "Tham số chuyển mã",
+      "context": "WebUI label for WuiParamsTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamFps": {
+      "text": "Tốc độ khung hình mục tiêu (nội suy FRUC)",
+      "context": "WebUI label for WuiParamFps; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamRifeEngine": {
+      "text": "Đường dẫn engine RIFE TensorRT",
+      "context": "WebUI label for WuiParamRifeEngine; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamHdr10plus": {
+      "text": "Metadata động HDR10+ (ST 2094-40)",
+      "context": "WebUI label for WuiParamHdr10plus; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiAutoOutput": {
+      "text": "Tự điền tên tệp đầu ra",
+      "context": "WebUI label for WuiAutoOutput; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamLut": {
+      "text": "3D LUT (.cube, áp dụng trong pack kernel)",
+      "context": "WebUI label for WuiParamLut; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamGpu": {
+      "text": "Chỉ số thiết bị GPU",
+      "context": "WebUI label for WuiParamGpu; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamFrames": {
+      "text": "Giới hạn khung hình (0 = toàn bộ luồng)",
+      "context": "WebUI label for WuiParamFrames; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiEngine": {
+      "text": "Engine",
+      "context": "WebUI label for WuiEngine; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiProbeTitle": {
+      "text": "Dò phần cứng (--probe --json)",
+      "context": "WebUI label for WuiProbeTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiProbeRun": {
+      "text": "Chạy dò",
+      "context": "WebUI label for WuiProbeRun; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiReportTitle": {
+      "text": "Báo cáo tác vụ",
+      "context": "WebUI label for WuiReportTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiLogTitle": {
+      "text": "Nhật ký engine",
+      "context": "WebUI label for WuiLogTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFsGo": {
+      "text": "Đi",
+      "context": "WebUI label for WuiFsGo; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFsUp": {
+      "text": "Lên",
+      "context": "WebUI label for WuiFsUp; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFsSelect": {
+      "text": "Chọn thư mục hiện tại",
+      "context": "WebUI label for WuiFsSelect; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFoot": {
+      "text": "Tài liệu trạng thái: state.json - frontend/backend chỉ giao tiếp bằng JSON (HTTP + SSE)",
+      "context": "WebUI label for WuiFoot; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiProbeUnavailable": {
+      "text": "Không thể dò",
+      "context": "WebUI label for WuiProbeUnavailable; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiReqFailed": {
+      "text": "Yêu cầu thất bại",
+      "context": "WebUI label for WuiReqFailed; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptCodecAv1": {
+      "text": "AV1 10-bit (Mặc định)",
+      "context": "Choice label for OptCodecAv1 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptCodecHevc": {
+      "text": "HEVC Main10 (H.265)",
+      "context": "Choice label for OptCodecHevc in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP1": {
+      "text": "P1 (Nhanh nhất)",
+      "context": "Choice label for OptPresetP1 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP2": {
+      "text": "P2 (Nhanh hơn)",
+      "context": "Choice label for OptPresetP2 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP3": {
+      "text": "P3 (Nhanh)",
+      "context": "Choice label for OptPresetP3 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP4": {
+      "text": "P4 (Trung bình)",
+      "context": "Choice label for OptPresetP4 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP5": {
+      "text": "P5 (Cân bằng / Mặc định)",
+      "context": "Choice label for OptPresetP5 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP6": {
+      "text": "P6 (Chất lượng tốt hơn)",
+      "context": "Choice label for OptPresetP6 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP7": {
+      "text": "P7 (Chất lượng cao nhất)",
+      "context": "Choice label for OptPresetP7 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcCbr": {
+      "text": "CBR (Bitrate không đổi)",
+      "context": "Choice label for OptRcCbr in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcVbr": {
+      "text": "VBR (Bitrate thay đổi)",
+      "context": "Choice label for OptRcVbr in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcQp": {
+      "text": "QP không đổi",
+      "context": "Choice label for OptRcQp in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRes4k": {
+      "text": "4K UHD (3840x2160 / 2160x3840 Tự động)",
+      "context": "Choice label for OptRes4k in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRes2k": {
+      "text": "2K QHD (2560x1440)",
+      "context": "Choice label for OptRes2k in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptResFhd": {
+      "text": "FHD (1920x1080)",
+      "context": "Choice label for OptResFhd in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptResNative": {
+      "text": "Gốc (Độ phân giải nguồn)",
+      "context": "Choice label for OptResNative in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptGeomAuto": {
+      "text": "Tự động trực tiếp (9:16 Dọc / 16:9 Ngang)",
+      "context": "Choice label for OptGeomAuto in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptGeomPillar": {
+      "text": "Pillarbox (Đệm giữa 3840x2160)",
+      "context": "Choice label for OptGeomPillar in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ1": {
+      "text": "Cấp 1 (Cơ bản)",
+      "context": "Choice label for OptVsrQ1 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ2": {
+      "text": "Cấp 2 (Tiêu chuẩn)",
+      "context": "Choice label for OptVsrQ2 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ3": {
+      "text": "Cấp 3 (Cao)",
+      "context": "Choice label for OptVsrQ3 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ4": {
+      "text": "Cấp 4 (Chất lượng cực cao - Mặc định)",
+      "context": "Choice label for OptVsrQ4 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFpsOriginal": {
+      "text": "FPS gốc (Không FRUC)",
+      "context": "Choice label for OptFpsOriginal in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps60Nvofa": {
+      "text": "60 FPS (NVOFA Optical Flow - Mặc định)",
+      "context": "Choice label for OptFps60Nvofa in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps120Nvofa": {
+      "text": "120 FPS (NVOFA Optical Flow)",
+      "context": "Choice label for OptFps120Nvofa in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps60Rife": {
+      "text": "60 FPS (RIFE Deep Learning - TensorRT)",
+      "context": "Choice label for OptFps60Rife in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps120Rife": {
+      "text": "120 FPS (RIFE Deep Learning - TensorRT)",
+      "context": "Choice label for OptFps120Rife in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcCq": {
+      "text": "CQ (Chất lượng không đổi + Spatial AQ - Mặc định)",
+      "context": "Choice label for OptRcCq in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcCrf": {
+      "text": "CRF (Master phần mềm CPU thuần)",
+      "context": "Choice label for OptRcCrf in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptCodecAv1Cpu": {
+      "text": "AV1 10-bit CPU (SVT-AV1)",
+      "context": "Choice label for OptCodecAv1Cpu in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamPipelineOrder": {
+      "text": "Cấu trúc pipeline",
+      "context": "Label for the ParamPipelineOrder field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPipeVsrFirst": {
+      "text": "VSR -> FG (Upscale trước - Mặc định)",
+      "context": "Choice label for OptPipeVsrFirst in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPipeFgFirst": {
+      "text": "FG -> VSR (Nội suy trước)",
+      "context": "Choice label for OptPipeFgFirst in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueAdd": {
+      "text": "+ Thêm tác vụ",
+      "context": "Action label for BtnQueueAdd in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueRemove": {
+      "text": "- Xóa",
+      "context": "Action label for BtnQueueRemove in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueUp": {
+      "text": "Di chuyển lên",
+      "context": "Action label for BtnQueueUp in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueDown": {
+      "text": "Di chuyển xuống",
+      "context": "Action label for BtnQueueDown in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueSkip": {
+      "text": "Bỏ qua hiện tại",
+      "context": "Action label for BtnQueueSkip in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiWorkspaceEncoder": {
+      "text": "1 · Bộ mã hóa",
+      "context": "Win32 workstation label or status message (GuiWorkspaceEncoder); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiWorkspacePlayer": {
+      "text": "2 · Trình phát",
+      "context": "Win32 workstation label or status message (GuiWorkspacePlayer); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiWorkspaceNle": {
+      "text": "3 · NLE",
+      "context": "Win32 workstation label or status message (GuiWorkspaceNle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetsTitle": {
+      "text": "Preset vàng",
+      "context": "Win32 workstation label or status message (GuiPresetsTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetMaster": {
+      "text": "Preset Master",
+      "context": "Win32 workstation label or status message (GuiPresetMaster); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetRife": {
+      "text": "RIFE 60fps",
+      "context": "Win32 workstation label or status message (GuiPresetRife); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetEsports": {
+      "text": "Esports 120",
+      "context": "Win32 workstation label or status message (GuiPresetEsports); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetCompat": {
+      "text": "Tương thích HEVC",
+      "context": "Win32 workstation label or status message (GuiPresetCompat); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetNative": {
+      "text": "Pass-through gốc",
+      "context": "Win32 workstation label or status message (GuiPresetNative); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueTitle": {
+      "text": "Hàng đợi hàng loạt",
+      "context": "Win32 workstation label or status message (GuiQueueTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueAdd": {
+      "text": "+ Thêm tệp",
+      "context": "Win32 workstation label or status message (GuiQueueAdd); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueRemove": {
+      "text": "- Xóa",
+      "context": "Win32 workstation label or status message (GuiQueueRemove); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueClear": {
+      "text": "Xóa hàng đợi",
+      "context": "Win32 workstation label or status message (GuiQueueClear); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiBinTitle": {
+      "text": "Khung chứa media",
+      "context": "Win32 workstation label or status message (GuiBinTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiMarkIn": {
+      "text": "Đánh dấu In (I)",
+      "context": "Win32 workstation label or status message (GuiMarkIn); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiMarkOut": {
+      "text": "Đánh dấu Out (O)",
+      "context": "Win32 workstation label or status message (GuiMarkOut); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiRazor": {
+      "text": "Dao cắt (C)",
+      "context": "Win32 workstation label or status message (GuiRazor); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiStepBack": {
+      "text": "<< -1f",
+      "context": "Win32 workstation label or status message (GuiStepBack); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiStepForward": {
+      "text": "+1f >>",
+      "context": "Win32 workstation label or status message (GuiStepForward); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "PlayerOpenInEncoder": {
+      "text": "Mở trong bộ mã hóa",
+      "context": "Win32 player button (PlayerOpenInEncoder): moves the current media into the encoder workspace; it does not start a job.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerVsrScale": {
+      "text": "Tỷ lệ siêu phân giải",
+      "context": "Player gear label for the super-resolution scale factor (PlayerVsrScale).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerInterp": {
+      "text": "Nội suy khung hình",
+      "context": "Player gear label for the frame interpolation method (PlayerInterp).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerInterpFactor": {
+      "text": "Hệ số nội suy",
+      "context": "Player gear label for the frame interpolation multiplier (PlayerInterpFactor).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptOff": {
+      "text": "Tắt",
+      "context": "Player gear option: the enhancement is disabled (PlayerOptOff).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptOn": {
+      "text": "Bật",
+      "context": "Player gear option: the enhancement is enabled (PlayerOptOn).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptNvofa": {
+      "text": "Luồng quang học (NVOFA)",
+      "context": "Player interpolation option using the NVIDIA hardware optical flow engine (PlayerOptNvofa).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptRife": {
+      "text": "RIFE",
+      "context": "Player interpolation option using the RIFE TensorRT model (PlayerOptRife).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeLabel": {
+      "text": "Giao diện",
+      "context": "WebUI label for the colour theme selector (WuiThemeLabel).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeCinema": {
+      "text": "Rạp chiếu phim",
+      "context": "WebUI theme option: warm near-black surfaces with an amber accent (WuiThemeCinema).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeGraphite": {
+      "text": "Graphite",
+      "context": "WebUI theme option: neutral dark grey surfaces with a blue accent (WuiThemeGraphite).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeDaylight": {
+      "text": "Ánh sáng ban ngày",
+      "context": "WebUI theme option: light neutral surfaces with an indigo accent (WuiThemeDaylight).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeMidnight": {
+      "text": "Nửa đêm",
+      "context": "WebUI theme option: deep navy surfaces with a cyan accent (WuiThemeMidnight).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "GuiSendEncoder": {
+      "text": "🚀 Xuất sang Encoder",
+      "context": "Win32 workstation label or status message (GuiSendEncoder); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiProbe": {
+      "text": "Dò GPU",
+      "context": "Win32 workstation label or status message (GuiProbe); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiLanguageToggle": {
+      "text": "English",
+      "context": "Win32 workstation label or status message (GuiLanguageToggle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPlay": {
+      "text": "▶ Phát",
+      "context": "Win32 workstation label or status message (GuiPlay); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPause": {
+      "text": "⏸ Tạm dừng",
+      "context": "Win32 workstation label or status message (GuiPause); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFullscreenHint": {
+      "text": "Toàn màn hình: F11 / nhấp đôi / Esc để thoát",
+      "context": "Win32 workstation label or status message (GuiFullscreenHint); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiTimelineTitle": {
+      "text": "Timeline (V2/V1/A1/S1 · Flicks 706,305,600,000 Hz)",
+      "context": "Win32 workstation label or status message (GuiTimelineTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiSubtitle": {
+      "text": "NVIDIA RTX Studio Native Workstation · C++23 SSOT",
+      "context": "Win32 workstation label or status message (GuiSubtitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiNleTimecode": {
+      "text": "SMPTE {timecode} | {flicks} Flicks (706,305,600,000 Hz)",
+      "context": "Win32 workstation label or status message (GuiNleTimecode); account for available control width.",
+      "placeholders": [
+        "flicks",
+        "timecode"
+      ],
+      "status": "final"
+    },
+    "GuiNleExportFailed": {
+      "text": "Xuất NLE thất bại: {detail}",
+      "context": "Win32 workstation label or status message (GuiNleExportFailed); account for available control width.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "GuiNleExportCancelled": {
+      "text": "Xuất NLE đã hủy",
+      "context": "Win32 workstation label or status message (GuiNleExportCancelled); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiNleExportComplete": {
+      "text": "Xuất NLE hoàn thành ({video_tracks}V / {audio_tracks}A, {frames} khung hình)",
+      "context": "Win32 workstation label or status message (GuiNleExportComplete); account for available control width.",
+      "placeholders": [
+        "audio_tracks",
+        "frames",
+        "video_tracks"
+      ],
+      "status": "final"
+    },
+    "GuiProbeDialogTitle": {
+      "text": "Dò shim NVIDIA",
+      "context": "Win32 workstation label or status message (GuiProbeDialogTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiVsrActive": {
+      "text": "RTX VSR {scale} -> {width} x {height}",
+      "context": "Win32 workstation label or status message (GuiVsrActive); account for available control width.",
+      "placeholders": [
+        "height",
+        "scale",
+        "width"
+      ],
+      "status": "final"
+    },
+    "GuiVsrBypass": {
+      "text": "RTX VSR bỏ qua (tỷ lệ {scale} <= 1.00x)",
+      "context": "Win32 workstation label or status message (GuiVsrBypass); account for available control width.",
+      "placeholders": [
+        "scale"
+      ],
+      "status": "final"
+    },
+    "GuiQueuePending": {
+      "text": "[Đang chờ] ",
+      "context": "Win32 workstation label or status message (GuiQueuePending); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueDone": {
+      "text": "[Hoàn thành] ",
+      "context": "Win32 workstation label or status message (GuiQueueDone); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueFailed": {
+      "text": "[Thất bại] ",
+      "context": "Win32 workstation label or status message (GuiQueueFailed); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueCancelled": {
+      "text": "[Đã hủy] ",
+      "context": "Win32 workstation label or status message (GuiQueueCancelled); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueRunning": {
+      "text": "[Đang chạy {percent}%] ",
+      "context": "Win32 workstation label or status message (GuiQueueRunning); account for available control width.",
+      "placeholders": [
+        "percent"
+      ],
+      "status": "final"
+    },
+    "GuiTelemetryBatch": {
+      "text": "Batch {current}/{total} | Tiến độ: {percent}% | Tốc độ: {fps} FPS",
+      "context": "Win32 workstation label or status message (GuiTelemetryBatch); account for available control width.",
+      "placeholders": [
+        "current",
+        "fps",
+        "percent",
+        "total"
+      ],
+      "status": "final"
+    },
+    "GuiTelemetryProgress": {
+      "text": "Tiến độ: {percent}% | Tốc độ: {fps} FPS",
+      "context": "Win32 workstation label or status message (GuiTelemetryProgress); account for available control width.",
+      "placeholders": [
+        "fps",
+        "percent"
+      ],
+      "status": "final"
+    },
+    "GuiInputFileNotFound": {
+      "text": "Không tìm thấy tệp đầu vào: {path}",
+      "context": "Win32 workstation label or status message (GuiInputFileNotFound); account for available control width.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "GuiRifeConfigValidationFailed": {
+      "text": "Xác thực cấu hình RIFE thất bại (đã hủy, không dự phòng NVOFA).",
+      "context": "Win32 workstation label or status message (GuiRifeConfigValidationFailed); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiRifeBanner": {
+      "text": "Engine: RIFE | FPS mục tiêu: {fps} | Trạng thái: Sẵn sàng",
+      "context": "Win32 workstation label or status message (GuiRifeBanner); account for available control width.",
+      "placeholders": [
+        "fps"
+      ],
+      "status": "final"
+    },
+    "CliErrorPrefix": {
+      "text": "lỗi",
+      "context": "Human-readable CLI output (CliErrorPrefix); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliRequiresValue": {
+      "text": "{argument} cần một giá trị",
+      "context": "Human-readable CLI output (CliRequiresValue); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument"
+      ],
+      "status": "final"
+    },
+    "CliUnknownLanguage": {
+      "text": "ngôn ngữ không biết: {tag}",
+      "context": "Human-readable CLI output (CliUnknownLanguage); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "tag"
+      ],
+      "status": "final"
+    },
+    "CliInvalidInteger": {
+      "text": "số nguyên không hợp lệ cho {argument}: {value}",
+      "context": "Human-readable CLI output (CliInvalidInteger); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliInvalidFrameRate": {
+      "text": "tốc độ khung hình không hợp lệ cho {argument}: {value}",
+      "context": "Human-readable CLI output (CliInvalidFrameRate); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliInvalidProfile": {
+      "text": "profile không hợp lệ: {detail}",
+      "context": "Human-readable CLI output (CliInvalidProfile); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliUnknownArgument": {
+      "text": "đối số không biết: {argument}",
+      "context": "Human-readable CLI output (CliUnknownArgument); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument"
+      ],
+      "status": "final"
+    },
+    "CliNoCommand": {
+      "text": "chưa chỉ định lệnh (thử --help)",
+      "context": "Human-readable CLI output (CliNoCommand); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBuildRequiresOnnx": {
+      "text": "--build-rife-engine cần --onnx <path>",
+      "context": "Human-readable CLI output (CliBuildRequiresOnnx); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBuildRequiresEngine": {
+      "text": "--build-rife-engine cần --engine <path>",
+      "context": "Human-readable CLI output (CliBuildRequiresEngine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliSchemaOptionsHeading": {
+      "text": "Tùy chọn theo schema (SSOT kParamDescriptors):",
+      "context": "Human-readable CLI output (CliSchemaOptionsHeading); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliDefault": {
+      "text": "mặc định",
+      "context": "Human-readable CLI output (CliDefault); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBoolean": {
+      "text": "boolean",
+      "context": "Human-readable CLI output (CliBoolean); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliString": {
+      "text": "chuỗi",
+      "context": "Human-readable CLI output (CliString); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNgxBridgeProbeTitle": {
+      "text": "Dò bridge NGX",
+      "context": "Human-readable CLI output (CliNgxBridgeProbeTitle); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliShimProbeTitle": {
+      "text": "Dò shim NVIDIA",
+      "context": "Human-readable CLI output (CliShimProbeTitle); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliStatusLabel": {
+      "text": "trạng thái: {status}",
+      "context": "Human-readable CLI output (CliStatusLabel); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "status"
+      ],
+      "status": "final"
+    },
+    "CliDetailLine": {
+      "text": "chi tiết: {detail}",
+      "context": "Human-readable CLI output (CliDetailLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliBridgeLine": {
+      "text": "bridge: {path}",
+      "context": "Human-readable CLI output (CliBridgeLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliBridgeFeaturesLine": {
+      "text": "VSR: {vsr}; TrueHDR: {truehdr}; D3D12: {d3d12}; CUDA interop: {cuda_interop}",
+      "context": "Human-readable CLI output (CliBridgeFeaturesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "cuda_interop",
+        "d3d12",
+        "truehdr",
+        "vsr"
+      ],
+      "status": "final"
+    },
+    "CliQueryCapsError": {
+      "text": "query_caps: lỗi {code}",
+      "context": "Human-readable CLI output (CliQueryCapsError); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "code"
+      ],
+      "status": "final"
+    },
+    "CliAvailable": {
+      "text": "có sẵn",
+      "context": "Human-readable CLI output (CliAvailable); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliMissing": {
+      "text": "thiếu",
+      "context": "Human-readable CLI output (CliMissing); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliCreated": {
+      "text": "đã tạo",
+      "context": "Human-readable CLI output (CliCreated); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNotCreated": {
+      "text": "chưa tạo",
+      "context": "Human-readable CLI output (CliNotCreated); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliUnavailable": {
+      "text": "không khả dụng",
+      "context": "Human-readable CLI output (CliUnavailable); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBackendLine": {
+      "text": "backend: {backend} ({device})",
+      "context": "Human-readable CLI output (CliBackendLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "backend",
+        "device"
+      ],
+      "status": "final"
+    },
+    "CliPathLine": {
+      "text": "đường dẫn: {path}",
+      "context": "Human-readable CLI output (CliPathLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliInputLine": {
+      "text": "đầu vào: {codec} {width}x{height} ({container})",
+      "context": "Human-readable CLI output (CliInputLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "codec",
+        "container",
+        "height",
+        "width"
+      ],
+      "status": "final"
+    },
+    "CliOutputLine": {
+      "text": "đầu ra: {codec} {width}x{height} ({bit_depth}-bit, {container})",
+      "context": "Human-readable CLI output (CliOutputLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "bit_depth",
+        "codec",
+        "container",
+        "height",
+        "width"
+      ],
+      "status": "final"
+    },
+    "CliFramesLine": {
+      "text": "khung hình: {decoded} giải mã, {encoded} mã hóa; gói: {packets_read} đọc, {packets_written} ghi",
+      "context": "Human-readable CLI output (CliFramesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "decoded",
+        "encoded",
+        "packets_read",
+        "packets_written"
+      ],
+      "status": "final"
+    },
+    "CliBitstreamLine": {
+      "text": "byte bitstream: {bytes}",
+      "context": "Human-readable CLI output (CliBitstreamLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "bytes"
+      ],
+      "status": "final"
+    },
+    "CliZeroCopyLine": {
+      "text": "vòng lặp chính zero-copy: {status}",
+      "context": "Human-readable CLI output (CliZeroCopyLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "status"
+      ],
+      "status": "final"
+    },
+    "CliYes": {
+      "text": "có",
+      "context": "Human-readable CLI output (CliYes); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNo": {
+      "text": "không",
+      "context": "Human-readable CLI output (CliNo); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliHostCopiesLine": {
+      "text": "bản sao pixel host: decoder={decoder}, encoder={encoder}",
+      "context": "Human-readable CLI output (CliHostCopiesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "decoder",
+        "encoder"
+      ],
+      "status": "final"
+    },
+    "CliFrucLine": {
+      "text": "fruc: backend={backend}, interpolated={interpolated}, scene cuts={scene_cuts}, failures={failures}",
+      "context": "Human-readable CLI output (CliFrucLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "backend",
+        "failures",
+        "interpolated",
+        "scene_cuts"
+      ],
+      "status": "final"
+    },
+    "CliElapsedLine": {
+      "text": "thời gian: {milliseconds} ms",
+      "context": "Human-readable CLI output (CliElapsedLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "milliseconds"
+      ],
+      "status": "final"
+    },
+    "CliProgressKnown": {
+      "text": "\r[Chuyển mã] {percent}% ({encoded}/{total} khung hình, {fps} FPS)",
+      "context": "Human-readable CLI output (CliProgressKnown); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "encoded",
+        "fps",
+        "percent",
+        "total"
+      ],
+      "status": "final"
+    },
+    "CliProgressUnknown": {
+      "text": "\r[Chuyển mã] {encoded} khung hình đã mã hóa ({fps} FPS)",
+      "context": "Human-readable CLI output (CliProgressUnknown); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "encoded",
+        "fps"
+      ],
+      "status": "final"
+    },
+    "CliShimLine": {
+      "text": "shim: {path} (ABI {version})",
+      "context": "Human-readable CLI output (CliShimLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path",
+        "version"
+      ],
+      "status": "final"
+    },
+    "CliResultLine": {
+      "text": "kết quả: {result} ({label})",
+      "context": "Human-readable CLI output (CliResultLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "label",
+        "result"
+      ],
+      "status": "final"
+    },
+    "CliDiagnosticLine": {
+      "text": "chẩn đoán: {detail}",
+      "context": "Human-readable CLI output (CliDiagnosticLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliSummaryLine": {
+      "text": "tóm tắt: {summary}",
+      "context": "Human-readable CLI output (CliSummaryLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "summary"
+      ],
+      "status": "final"
+    },
+    "CliDeviceLine": {
+      "text": "thiết bị: {device}",
+      "context": "Human-readable CLI output (CliDeviceLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "device"
+      ],
+      "status": "final"
+    },
+    "CliComputeLine": {
+      "text": "compute: sm_{major}{minor}",
+      "context": "Human-readable CLI output (CliComputeLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "major",
+        "minor"
+      ],
+      "status": "final"
+    },
+    "CliVramLine": {
+      "text": "vram: {mib} MiB",
+      "context": "Human-readable CLI output (CliVramLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "mib"
+      ],
+      "status": "final"
+    },
+    "CliCudaLine": {
+      "text": "cuda: {version}",
+      "context": "Human-readable CLI output (CliCudaLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "version"
+      ],
+      "status": "final"
+    },
+    "CliCapabilitiesLine": {
+      "text": "khả năng: {capabilities}",
+      "context": "Human-readable CLI output (CliCapabilitiesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "capabilities"
+      ],
+      "status": "final"
+    },
+    "CliComponentsTitle": {
+      "text": "thành phần:",
+      "context": "Human-readable CLI output (CliComponentsTitle); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliComponentLine": {
+      "text": "[{present}] {name}{version}{note}",
+      "context": "Human-readable CLI output (CliComponentLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "name",
+        "note",
+        "present",
+        "version"
+      ],
+      "status": "final"
+    },
+    "CliBuildingRifeEngine": {
+      "text": "Đang xây dựng engine RIFE TensorRT...",
+      "context": "Human-readable CLI output (CliBuildingRifeEngine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliOnnxLine": {
+      "text": "ONNX: {path}",
+      "context": "Human-readable CLI output (CliOnnxLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliEngineLine": {
+      "text": "Engine: {path}",
+      "context": "Human-readable CLI output (CliEngineLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliProfileOptLine": {
+      "text": "Profile (Opt): {width}x{height}",
+      "context": "Human-readable CLI output (CliProfileOptLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "height",
+        "width"
+      ],
+      "status": "final"
+    },
+    "CliBuildFailed": {
+      "text": "Xây dựng engine RIFE thất bại (mã {code}): {detail}",
+      "context": "Human-readable CLI output (CliBuildFailed); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "code",
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliBuildSucceeded": {
+      "text": "Xây dựng thành công.",
+      "context": "Human-readable CLI output (CliBuildSucceeded); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBridgeLoadFailed": {
+      "text": "không thể tải DLL bridge NGX: {detail}",
+      "context": "Human-readable CLI output (CliBridgeLoadFailed); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliRifeApiUnsupported": {
+      "text": "DLL bridge NGX đã tải không hỗ trợ RIFE API",
+      "context": "Human-readable CLI output (CliRifeApiUnsupported); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterSupportedMedia": {
+      "text": "Tất cả media được hỗ trợ",
+      "context": "File type label in the Win32 file picker (GuiFilterSupportedMedia).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterMp4": {
+      "text": "Video MP4",
+      "context": "File type label in the Win32 file picker (GuiFilterMp4).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterMatroska": {
+      "text": "Video Matroska",
+      "context": "File type label in the Win32 file picker (GuiFilterMatroska).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterLut": {
+      "text": "3D LUT",
+      "context": "File type label in the Win32 file picker (GuiFilterLut).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterEngine": {
+      "text": "Engine TensorRT",
+      "context": "File type label in the Win32 file picker (GuiFilterEngine).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterAllFiles": {
+      "text": "Tất cả tệp",
+      "context": "File type label in the Win32 file picker (GuiFilterAllFiles).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNoCapabilities": {
+      "text": "không có",
+      "context": "Human-readable CLI text when the detected device exposes no optional capabilities.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliIntegerConstraint": {
+      "text": "[{min}..{max}, {default_label}={value}]",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "default_label",
+        "max",
+        "min",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliEnumConstraint": {
+      "text": "{{{options}, {default_label}={value}}}",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "default_label",
+        "options",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliBooleanConstraint": {
+      "text": "[{type}, {default_label}={value}]",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "default_label",
+        "type",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliStringConstraint": {
+      "text": "[{type}]",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "type"
+      ],
+      "status": "final"
+    },
+    "GuiJobEnqueueFailed": {
+      "text": "Không thể thêm tác vụ: {detail}",
+      "context": "Win32 dialog shown when the job queue rejects a new job.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "GuiTranscodeFailed": {
+      "text": "Chuyển mã thất bại: {detail}",
+      "context": "Win32 dialog shown after a transcode job fails.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "GuiUnknownError": {
+      "text": "Lỗi không xác định",
+      "context": "Fallback detail for a failed job that provides no diagnostic text.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "PipelineCardDecode": {
+      "text": "Giải mã",
+      "context": "Pipeline card title for the decode stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardVsr": {
+      "text": "RTX VSR",
+      "context": "Pipeline card title for the VSR stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardFg": {
+      "text": "Tạo khung hình",
+      "context": "Pipeline card title for the frame generation stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardTrueHdr": {
+      "text": "TrueHDR",
+      "context": "Pipeline card title for the TrueHDR stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardLut": {
+      "text": "3D LUT",
+      "context": "Pipeline card title for the 3D LUT stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardEncode": {
+      "text": "Mã hóa",
+      "context": "Pipeline card title for the encode stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectEndpoints": {
+      "text": "Thẻ giải mã và mã hóa được cố định ở hai đầu.",
+      "context": "Reason shown when a dropped pipeline card order is rejected: decode and encode are fixed endpoints.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectAiOrder": {
+      "text": "Thứ tự VSR và tạo khung hình phải khớp với kế hoạch đường ống.",
+      "context": "Reason shown when a dropped pipeline card order is rejected: the VSR and frame generation order conflicts with the plan.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectColorAfterAi": {
+      "text": "TrueHDR và 3D LUT phải nằm sau các giai đoạn AI.",
+      "context": "Reason shown when a dropped pipeline card order is rejected: TrueHDR or 3D LUT placed before the AI stages.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectColorOrder": {
+      "text": "TrueHDR must stay before the 3D LUT.",
+      "context": "Reason shown when a dropped pipeline card order is rejected: TrueHDR placed after the 3D LUT.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectUnknownStage": {
+      "text": "Thứ tự thẻ này không phải là đường ống hợp lệ.",
+      "context": "Reason shown when a dropped pipeline card order is rejected: the order is not a valid pipeline.",
+      "placeholders": [],
+      "status": "draft"
+    }
+  }
+}

@@ -131,6 +131,12 @@ public:
     void skipCurrentJob();
     void stopQueue(bool wait_for_idle = true);
 
+    // Phase 14 (P-2): bounded concurrent worker pool.  The cap is the NVENC
+    // session admission (one encoder per running job); VRAM pressure is handled
+    // by the out-of-memory retry gate inside the worker loop.
+    void setMaxConcurrentJobs(std::uint32_t max_jobs) noexcept;
+    [[nodiscard]] std::uint32_t maxConcurrentJobs() const noexcept;
+
     void start() { startWorker(); }
     void cancelCurrent() { skipCurrentJob(); }
     void clearCompleted() { clearNonRunningJobs(true); }
@@ -164,9 +170,12 @@ private:
 
     std::atomic<bool> worker_active_{false};
     std::atomic<bool> stop_all_requested_{false};
-    std::atomic<bool> skip_current_requested_{false};
     std::atomic<float> active_split_ratio_{0.5f};
-    std::thread worker_thread_;
+    std::atomic<std::uint32_t> live_workers_{0};
+    std::uint32_t max_concurrent_jobs_ = 1;
+    bool preview_in_use_ = false;
+    std::vector<std::thread> worker_threads_;
+    std::vector<std::atomic<bool>*> running_cancel_;  // mutex_-guarded; flags owned by worker stacks
 
     RunnerFunc runner_;
     EventCallback on_event_;

@@ -13,8 +13,8 @@ to as "CineRTX Plugin-Exception") refers to this document.
 0. DEFINITIONS
 
 "Plugin Interface" means the pure C application binary interface declared in
-include/shim/rtx_shim_abi.h, include/shim/ngx_bridge_abi.h and
-include/shim/fruc_bridge_abi.h, as distributed with the Covered Work.
+include/shim/rtx_shim_abi.h and include/shim/ngx_bridge_abi.h, as distributed
+with the Covered Work.
 
 "Independent Module" means a software component that
 
@@ -29,10 +29,8 @@ NVIDIA CUDA, the Video Codec SDK (NVDEC/NVENC), the Optical Flow SDK
 (NvOFFRUC), TensorRT, and the RTX Video SDK (NGX, including standalone plugin
 bridge modules such as rtx_ngx_bridge.dll that may internally link vendor
 static stub libraries such as nvsdk_ngx_s.lib) are examples of Independent
-Modules.  The same applies to optical flow frame rate up-conversion bridge
-modules such as rtx_fruc_bridge.dll that may internally link vendor stub
-libraries (NvOFFRUC, nvinfer, nvonnxparser) while exporting only the pure C
-ABI of include/shim/fruc_bridge_abi.h to the Covered Work.
+Modules.  The same applies to other bridge modules that may internally link
+vendor stub libraries while exporting only a pure C ABI to the Covered Work.
 
 The statically linked, surgically trimmed FFmpeg archives
 (libavformat/libavcodec/libavutil/libswresample, built without --enable-gpl and

@@ -8,6 +8,7 @@
 // test can compare against a CPU reference without drift.
 
 #include "rtx/lut3d.h"
+#include "rtx/string_utils.h"
 
 #include <algorithm>
 #include <charconv>
@@ -82,10 +83,10 @@ uint16_t floatToHalf(float value) noexcept {
 namespace {
 
 bool parseIntegerToken(const std::string& token, int& value) {
-    const char* begin = token.c_str();
-    const char* end = begin + token.size();
-    const auto result = std::from_chars(begin, end, value);
-    return result.ec == std::errc{} && result.ptr == end;
+    const auto parsed = rtx::str::parseInt<int>(token);
+    if (!parsed.has_value()) return false;
+    value = *parsed;
+    return true;
 }
 bool parseFloatToken(const std::string& token, float& value) {
     try {

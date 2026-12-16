@@ -227,38 +227,9 @@ extern "C" {
 RTX_SHIM_API uint32_t RTX_SHIM_CALL rtx_shim_abi_version(void) { return RTX_SHIM_ABI_VERSION; }
 
 RTX_SHIM_API const char* RTX_SHIM_CALL rtx_shim_result_name(RtxResult result) {
-    switch (result) {
-        case RTX_OK:
-            return "RTX_OK";
-        case RTX_ERR_INVALID_ARGUMENT:
-            return "RTX_ERR_INVALID_ARGUMENT";
-        case RTX_ERR_NOT_FOUND:
-            return "RTX_ERR_NOT_FOUND";
-        case RTX_ERR_IO:
-            return "RTX_ERR_IO";
-        case RTX_ERR_UNSUPPORTED:
-            return "RTX_ERR_UNSUPPORTED";
-        case RTX_ERR_DLL_MISSING:
-            return "RTX_ERR_DLL_MISSING";
-        case RTX_ERR_ARCH_UNSUPPORTED:
-            return "RTX_ERR_ARCH_UNSUPPORTED";
-        case RTX_ERR_DRIVER_TOO_OLD:
-            return "RTX_ERR_DRIVER_TOO_OLD";
-        case RTX_ERR_DEVICE_LOST:
-            return "RTX_ERR_DEVICE_LOST";
-        case RTX_ERR_OUT_OF_MEMORY:
-            return "RTX_ERR_OUT_OF_MEMORY";
-        case RTX_ERR_NGX:
-            return "RTX_ERR_NGX";
-        case RTX_ERR_RESERVED_11:
-            return "RTX_ERR_RESERVED_11";
-        case RTX_ERR_NOT_IMPLEMENTED:
-            return "RTX_ERR_NOT_IMPLEMENTED";
-        case RTX_ERR_INTERNAL:
-            return "RTX_ERR_INTERNAL";
-    }
-    return "RTX_ERR_UNKNOWN";
+    return rtxResultName(result);
 }
+
 RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_shim_probe(RtxDiagnostics* diagnostics) {
     const RtxBackend state = probeNvidia();
     fillDiagnostics(state, diagnostics);

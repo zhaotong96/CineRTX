@@ -423,20 +423,6 @@ std::vector<uint8_t> lengthPrefixedToAnnexB(const uint8_t* data, size_t size) {
     return out;
 }
 
-std::vector<uint8_t> extractParameterSets(const uint8_t* annexb, size_t size) {
-    std::vector<uint8_t> out;
-    static constexpr uint8_t kStartCode[4] = {0x00, 0x00, 0x00, 0x01};
-    for (const auto& unit : splitAnnexB(annexb, size)) {
-        if (unit.size() < 2) continue;
-        const int hevc_t = (unit[0] >> 1) & 0x3F;
-        const int avc_t = unit[0] & 0x1F;
-        if ((hevc_t != 32 && hevc_t != 33 && hevc_t != 34) && (avc_t != 7 && avc_t != 8)) continue;
-        out.insert(out.end(), kStartCode, kStartCode + 4);
-        out.insert(out.end(), unit.begin(), unit.end());
-    }
-    return out;
-}
-
 std::vector<uint8_t> makeHevcConfigRecord(const uint8_t* annexb, size_t size) {
     std::vector<uint8_t> vps, sps, pps;
     for (const auto& unit : splitAnnexB(annexb, size)) {

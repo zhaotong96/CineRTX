@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later WITH Plugin-Exception
 # Copyright (C) 2026 RTX Transcode Engine contributors
 #
-# Toolchain selector behind the `zig-windows` / `zig-linux` presets.
+# Toolchain selector behind the `zig-windows` preset.
 #
-# Priority, per docs/phase3/cinertx_unified_zero_assumption_and_single_exe_construction_plan.md:
+# Priority, per docs/HISTORY_SUMMARY.md (P3):
 #   1. An explicitly requested Zig: the RTX_ZIG_EXECUTABLE cache variable or
 #      the RTX_ZIG environment variable. CI takes this path, so a Zig build is
 #      always bit-for-bit reproducible.

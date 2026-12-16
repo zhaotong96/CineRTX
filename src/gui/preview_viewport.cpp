@@ -282,6 +282,24 @@ Result<void> PreviewViewport::waitForGpuIdle(std::uint32_t timeout_ms) noexcept 
     gpuReleaseAll(retirement_);
     return markDeviceLost("the preview D3D12 device was removed while draining");
 }
+ReleaseHook PreviewViewport::takeDrain() noexcept {
+    if (device_lost_ || !cmd_fence_ || fence_value_ == 0) return nullptr;
+    UniqueHandle event{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
+    if (!event) return nullptr;
+    // Raw handles keep the callable copyable (ReleaseHook may be std::function); it is called exactly once.
+    ID3D12Fence* fence = cmd_fence_.get();
+    fence->AddRef();
+    HANDLE raw_event = event.release();
+    const std::uint64_t value = fence_value_;
+    return [fence, value, raw_event]() noexcept {
+        if (SUCCEEDED(fence->SetEventOnCompletion(value, raw_event))) {
+            (void)WaitForSingleObject(raw_event, 1000);
+        }
+        fence->Release();
+        CloseHandle(raw_event);
+    };
+}
+
 void PreviewViewport::retireAllGpuResources() noexcept {
     const std::uint64_t bound = fence_value_;
     for (auto& rt : render_targets_) {
@@ -397,6 +415,9 @@ bool PreviewViewport::createCompositionSwapChain() noexcept {
                                   static_cast<unsigned long>(hr), desc.Width, desc.Height));
         return false;
     }
+    rtx::logInfo(std::format("preview viewport: composition swap chain {}x{} (dpi {})", desc.Width, desc.Height,
+                             child_hwnd_ ? rtx::sys::getDpiForWindow(child_hwnd_.get())
+                                         : rtx::sys::getDpiForSystem()));
     IDXGISwapChain4* raw_swap = nullptr;
     const bool queried = SUCCEEDED(raw_chain->QueryInterface(
         __uuidof(IDXGISwapChain4), reinterpret_cast<void**>(&raw_swap)));
@@ -606,19 +627,21 @@ void PreviewViewport::resizeSwapChain(int width, int height) noexcept {
 }
 void PreviewViewport::presentShared(void* borrowed_d3d12_device, void* shared_resource,
                                     std::uint32_t pitch, std::uint32_t src_width,
-                                    std::uint32_t src_height, bool input_is_pq, float max_nits,
+                                    std::uint32_t src_height, std::uint32_t src_origin_x,
+                                    std::uint32_t src_origin_y, bool input_is_pq, float max_nits,
                                     const PreviewSlotTicket& ticket) noexcept {
     const std::uint32_t color_flags = input_is_pq
         ? (kPreviewLeftPq | kPreviewLeftBt2020 | kPreviewRightPq | kPreviewRightBt2020)
         : 0u;
     const float nits = (max_nits > 0.0f) ? max_nits : kSdrReferenceNits;
     presentShared(borrowed_d3d12_device, shared_resource, pitch, src_width, src_height,
-                  color_flags, nits, nits, ticket);
+                  src_origin_x, src_origin_y, color_flags, nits, nits, ticket);
 }
 
 void PreviewViewport::presentShared(void* borrowed_d3d12_device, void* shared_resource,
                                     std::uint32_t pitch, std::uint32_t src_width,
-                                    std::uint32_t src_height, std::uint32_t color_flags,
+                                    std::uint32_t src_height, std::uint32_t src_origin_x,
+                                    std::uint32_t src_origin_y, std::uint32_t color_flags,
                                     float left_max_nits, float right_max_nits,
                                     const PreviewSlotTicket& ticket) noexcept {
     last_present_skipped_ = true;
@@ -635,8 +658,20 @@ void PreviewViewport::presentShared(void* borrowed_d3d12_device, void* shared_re
     if (device_lost_) {
         return;
     }
+    if (src_width != logged_src_width_ || src_height != logged_src_height_) {
+        logged_src_width_ = src_width;
+        logged_src_height_ = src_height;
+        rtx::logInfo(std::format("preview viewport: presenting {}x{} into {}x{} (dpi {})", src_width, src_height,
+                                 width_, height_,
+                                 child_hwnd_ ? rtx::sys::getDpiForWindow(child_hwnd_.get())
+                                             : rtx::sys::getDpiForSystem()));
+    }
     if (device_.get() != static_cast<ID3D12Device*>(borrowed_d3d12_device)) {
         if (!adoptDevice(borrowed_d3d12_device)) {
+            // Every rebuilt playback bridge brings a new device. A half-adopted device would compare equal on all
+            // later frames and present nothing until the session restarts, so drop it and adopt again next frame.
+            device_.reset();
+            rtx::logError("preview viewport: adopting the playback device failed; retrying on the next frame");
             return;
         }
     }
@@ -669,7 +704,7 @@ void PreviewViewport::presentShared(void* borrowed_d3d12_device, void* shared_re
     srv.Format = DXGI_FORMAT_R32_UINT;
     srv.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
     srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    srv.Buffer.FirstElement = 0;
+    srv.Buffer.FirstElement = src_origin_y * (pitch / 4u) + src_origin_x;
     srv.Buffer.NumElements = (pitch / 4u) * src_height;
     srv.Buffer.StructureByteStride = 0;
     srv.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_NONE;

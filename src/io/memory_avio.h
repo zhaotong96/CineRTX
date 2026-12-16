@@ -31,14 +31,11 @@ using MemoryAvioState = std::tuple<
 using MemoryAvioContext = std::shared_ptr<MemoryAvioState>;
 
 [[nodiscard]] MemoryAvioContext makeMemoryAvioRead(std::span<const uint8_t> read_only_buf);
-[[nodiscard]] MemoryAvioContext makeMemoryAvioRead(std::span<const std::byte> read_only_buf);
 [[nodiscard]] MemoryAvioContext makeMemoryAvioWrite(std::vector<uint8_t>* write_buf);
 
 [[nodiscard]] struct AVIOContext* memoryAvioRaw(const MemoryAvioContext& ctx) noexcept;
 [[nodiscard]] bool memoryAvioValid(const MemoryAvioContext& ctx) noexcept;
 [[nodiscard]] bool memoryAvioWritable(const MemoryAvioContext& ctx) noexcept;
-[[nodiscard]] size_t memoryAvioPosition(const MemoryAvioContext& ctx) noexcept;
 [[nodiscard]] size_t memoryAvioSize(const MemoryAvioContext& ctx) noexcept;
-void memoryAvioSetSeekable(const MemoryAvioContext& ctx, bool seekable) noexcept;
 
 }  // namespace rtx::io

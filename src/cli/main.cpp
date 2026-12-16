@@ -2,6 +2,7 @@
 // Copyright (C) 2026 RTX Transcode Engine contributors
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -10,9 +11,12 @@
 #include <filesystem>
 #include <format>
 #include <iomanip>
+#include <initializer_list>
 #include <iostream>
 #include <mutex>
 #include <string>
+#include <string_view>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -21,13 +25,15 @@
 #include "rtx/logger.h"
 #include "rtx/ngx_remaster.h"
 #include "rtx/param_schema.h"
-#include "rtx/rational.h"
+#include "rtx/playback_enhance.h"
+#include "rtx/string_utils.h"
 #include "rtx/runtime_env.h"
 #include "rtx/status.h"
 #include "rtx/string_utils.h"
 #include "rtx/types.h"
 #include "shim/ngx_bridge_abi.h"
 #include "shim/rtx_shim_abi.h"
+#include "playback_cli.h"
 #include "shim_probe.h"
 
 #if defined(_WIN32)
@@ -36,6 +42,7 @@
 #endif
 #include <windows.h>
 #include "rtx/sys_dynload.h"
+#include "webui_server.h"
 
 extern "C" {
 // Wake NVIDIA discrete GPU high performance profile on Optimus laptops
@@ -56,6 +63,8 @@ enum class Mode {
     Help,
     Version,
     BuildRifeEngine,
+    Play,
+    WebUi,
 };
 
 namespace opts {
@@ -70,37 +79,92 @@ std::filesystem::path onnx_path;
 std::filesystem::path engine_path;
 int opt_w = 1920;
 int opt_h = 1080;
+std::filesystem::path play_path;
+std::filesystem::path play_snapshot;
+std::filesystem::path play_preview;
+std::filesystem::path play_output;
+int play_seconds = 3;
+PlayerEnhancement player{};
+int webui_port = 8787;
+std::filesystem::path webui_state = "webui/state.json";
+// Explicit --player-target-fps wins; otherwise a manual gear flag turns auto gears off (target N/A).
+bool player_target_explicit = false;
+bool player_manual_gears = false;
 }  // namespace opts
+
+std::string localizedMessage(
+    StrId id,
+    std::initializer_list<std::pair<std::string_view, std::string_view>> args) {
+    return formatI18nNamed(id, std::span<const std::pair<std::string_view, std::string_view>>(
+                                   args.begin(), args.size()));
+}
 
 void printHelp() {
     std::cout << "CineRTX " << RTX_VERSION_STRING << "\n"
               << tr(StrId::AppTitle) << "\n"
-              << rtx::formatCliHelp() << std::endl;
+              << rtx::formatCliHelp() << rtx::formatPlayerCliHelp()
+              << "\n  --play <file>  --play-seconds <n>  --play-preview <bmp>  --play-output <mp4>\n"
+#if defined(_WIN32)
+              << "\n  --webui  --webui-port <n>  --webui-state <state.json>\n"
+#endif
+              << std::endl;
 }
-bool parseInteger(const std::string& text, int& value) {
-    try {
-        size_t consumed = 0;
-        const int parsed = std::stoi(text, &consumed);
-        if (consumed != text.size()) {
-            return false;
-        }
-        value = parsed;
-        return true;
-    } catch (const std::exception&) {
+bool parseInteger(const std::string& text, int& value);
+bool applyPlayerFlag(std::string_view flag, const std::string& value, PlayerEnhancement& gears,
+                     std::string& error) {
+    const auto invalid = [&] {
+        error = localizedMessage(StrId::CliInvalidProfile, {{"detail", std::string(flag) + "=" + value}});
         return false;
+    };
+    int number = 0;
+    if (flag == "--player-vsr-scale") {
+        const auto scale = parsePlayerVsrScale(value);
+        if (!scale) return invalid();
+        gears.vsr_scale = *scale;
+    } else if (flag == "--player-vsr-quality") {
+        if (!parseInteger(value, number) || number < 1 || number > 4) return invalid();
+        gears.vsr_quality = number;
+    } else if (flag == "--player-truehdr") {
+        if (value != "on" && value != "off") return invalid();
+        gears.truehdr = value == "on";
+    } else if (flag == "--player-interp") {
+        const auto interp = parsePlayerInterp(value);
+        if (!interp) return invalid();
+        gears.interp = *interp;
+    } else if (flag == "--player-interp-factor") {
+        if (!parseInteger(value, number) || !validPlayerInterpFactor(number)) return invalid();
+        gears.interp_factor = number;
+    } else if (flag == "--player-target-fps") {
+        if (!parseInteger(value, number) || !validPlayerTargetFps(number)) return invalid();
+        gears.target_fps = number;
+    } else if (flag == "--player-peak-nits") {
+        if (!parseInteger(value, number) || number < 400 || number > 4000) return invalid();
+        gears.peak_nits = number;
+    } else if (flag == "--player-rife-engine") {
+        gears.rife_engine = std::filesystem::path(value);
+    } else {
+        return invalid();
     }
+    return true;
 }
-bool requireValue(int argc, char** argv, int& index, std::string& value) {
+
+bool parseInteger(const std::string& text, int& value) {
+    const auto parsed = rtx::str::parseInt<int>(text);
+    if (!parsed.has_value()) return false;
+    value = *parsed;
+    return true;
+}
+bool requireValue(int argc, char** argv, int& index, std::string& value, std::string& error) {
     if (index + 1 >= argc) {
-        std::cerr << "error: " << argv[index] << " requires a value\n";
+        error = localizedMessage(StrId::CliRequiresValue, {{"argument", argv[index]}});
         return false;
     }
     value = argv[++index];
     return true;
 }
-bool requirePath(int argc, char** argv, int& index, std::filesystem::path& path) {
+bool requirePath(int argc, char** argv, int& index, std::filesystem::path& path, std::string& error) {
     if (index + 1 >= argc) {
-        std::cerr << "error: " << argv[index] << " requires a value\n";
+        error = localizedMessage(StrId::CliRequiresValue, {{"argument", argv[index]}});
         return false;
     }
     const std::string_view s(argv[++index]);
@@ -108,7 +172,7 @@ bool requirePath(int argc, char** argv, int& index, std::filesystem::path& path)
     return true;
 }
 bool parseOptions(int argc, char** argv, std::string& error) {
-    Rational target_fps{60, 1};
+    std::string target_fps;
     bool target_fps_set = false;
 
     for (int i = 1; i < argc; ++i) {
@@ -126,24 +190,42 @@ bool parseOptions(int argc, char** argv, std::string& error) {
             opts::mode = Mode::SchemaJson;
         } else if (argument == "--session-stdio") {
             opts::mode = Mode::SessionStdio;
+        } else if (argument == "--webui") {
+            opts::mode = Mode::WebUi;
+        } else if (argument == "--webui-port") {
+            if (!requireValue(argc, argv, i, value, error)) {
+                return false;
+            }
+            int parsed = 0;
+            if (!parseInteger(value, parsed) || parsed < 1 || parsed > 65535) {
+                error = localizedMessage(StrId::CliInvalidInteger,
+                                         {{"argument", argument}, {"value", value}});
+                return false;
+            }
+            opts::webui_port = parsed;
+        } else if (argument == "--webui-state") {
+            if (!requirePath(argc, argv, i, opts::webui_state, error)) {
+                return false;
+            }
         } else if (argument == "--lang") {
-            if (!requireValue(argc, argv, i, opts::language)) {
+            if (!requireValue(argc, argv, i, opts::language, error)) {
                 return false;
             }
             const Result<Language> parsed = parseLanguage(opts::language);
             if (!parsed.has_value()) {
-                error = "unknown language: " + opts::language;
+                error = localizedMessage(StrId::CliUnknownLanguage, {{"tag", opts::language}});
                 return false;
             }
             setLanguage(parsed.value());
         } else if (argument == "--target-width" || argument == "--target-height" ||
                    argument == "--opt-w" || argument == "--opt-h") {
-            if (!requireValue(argc, argv, i, value)) {
+            if (!requireValue(argc, argv, i, value, error)) {
                 return false;
             }
             int parsed = 0;
             if (!parseInteger(value, parsed)) {
-                error = "invalid integer for " + argument + ": " + value;
+                error = localizedMessage(StrId::CliInvalidInteger,
+                                         {{"argument", argument}, {"value", value}});
                 return false;
             }
             if (argument == "--target-width") {
@@ -159,7 +241,7 @@ bool parseOptions(int argc, char** argv, std::string& error) {
             }
         } else if (const ProfileMemberPtr* binding =
                        findCliFieldBinding<TranscodeProfile>(argument)) {
-            if (!requireValue(argc, argv, i, value)) {
+            if (!requireValue(argc, argv, i, value, error)) {
                 return false;
             }
             bool assigned = true;
@@ -168,7 +250,8 @@ bool parseOptions(int argc, char** argv, std::string& error) {
                 if constexpr (std::is_same_v<T, int>) {
                     int parsed = 0;
                     if (!parseInteger(value, parsed)) {
-                        error = "invalid integer for " + argument + ": " + value;
+                        error = localizedMessage(StrId::CliInvalidInteger,
+                                                 {{"argument", argument}, {"value", value}});
                         assigned = false;
                         return;
                     }
@@ -188,16 +271,55 @@ bool parseOptions(int argc, char** argv, std::string& error) {
                 opts::profile.auto_output = false;
             }
         } else if (argument == "--target-fps") {
-            if (!requireValue(argc, argv, i, value)) {
+            if (!requireValue(argc, argv, i, value, error)) {
                 return false;
             }
-            const Result<Rational> parsed = Rational::parse(value);
-            if (!parsed.has_value()) {
-                error = "invalid frame rate for --target-fps: " + value;
+            if (!isTargetFpsCliValue(value)) {
+                error = localizedMessage(StrId::CliInvalidFrameRate,
+                                         {{"argument", "--target-fps"}, {"value", value}});
                 return false;
             }
-            target_fps = parsed.value();
+            target_fps = value;
             target_fps_set = true;
+        } else if (argument == "--play") {
+            if (!requirePath(argc, argv, i, opts::play_path, error)) {
+                return false;
+            }
+            opts::mode = Mode::Play;
+        } else if (argument == "--play-snapshot") {
+            if (!requirePath(argc, argv, i, opts::play_snapshot, error)) {
+                return false;
+            }
+        } else if (argument == "--play-preview") {
+            if (!requirePath(argc, argv, i, opts::play_preview, error)) {
+                return false;
+            }
+        } else if (argument == "--play-output") {
+            if (!requirePath(argc, argv, i, opts::play_output, error)) {
+                return false;
+            }
+        } else if (argument == "--play-seconds") {
+            if (!requireValue(argc, argv, i, value, error)) {
+                return false;
+            }
+            if (!parseInteger(value, opts::play_seconds)) {
+                error = localizedMessage(StrId::CliInvalidInteger,
+                                         {{"argument", argument}, {"value", value}});
+                return false;
+            }
+        } else if (argument.starts_with("--player-")) {
+            if (!requireValue(argc, argv, i, value, error)) {
+                return false;
+            }
+            if (!applyPlayerFlag(argument, value, opts::player, error)) {
+                return false;
+            }
+            if (argument == "--player-target-fps") {
+                opts::player_target_explicit = true;
+            } else if (argument == "--player-vsr-scale" || argument == "--player-vsr-quality" ||
+                       argument == "--player-interp" || argument == "--player-interp-factor") {
+                opts::player_manual_gears = true;
+            }
         } else if (argument == "--no-vsr") {
             opts::profile.vsr_enabled = false;
         } else if (argument == "--pillarbox") {
@@ -209,11 +331,11 @@ bool parseOptions(int argc, char** argv, std::string& error) {
         } else if (argument == "--build-rife-engine") {
             opts::mode = Mode::BuildRifeEngine;
         } else if (argument == "--onnx") {
-            if (!requirePath(argc, argv, i, opts::onnx_path)) {
+            if (!requirePath(argc, argv, i, opts::onnx_path, error)) {
                 return false;
             }
         } else if (argument == "--engine") {
-            if (!requirePath(argc, argv, i, opts::engine_path)) {
+            if (!requirePath(argc, argv, i, opts::engine_path, error)) {
                 return false;
             }
         } else if (argument == "--json") {
@@ -223,20 +345,25 @@ bool parseOptions(int argc, char** argv, std::string& error) {
         } else if (argument == "--verbose") {
             opts::verbose = true;
         } else {
-            error = "unknown argument: " + argument;
+            error = localizedMessage(StrId::CliUnknownArgument, {{"argument", argument}});
             return false;
         }
     }
     if (opts::mode == Mode::None) {
-        error = "no command specified (try --help)";
+        error = tr(StrId::CliNoCommand);
         return false;
+    }
+    if (opts::mode == Mode::Play) {
+        if (opts::play_path.empty()) {
+            error = localizedMessage(StrId::CliRequiresValue, {{"argument", "--play"}});
+            return false;
+        }
+        return true;
     }
     if (opts::mode == Mode::Container) {
         const bool want_rife = !opts::profile.rife_engine.empty();
-        if (target_fps_set && target_fps.num <= 0) {
-            opts::profile.fps_mode = "original";
-        } else if (target_fps_set && target_fps.toDouble() >= 100.0) {
-            opts::profile.fps_mode = want_rife ? "120-rife" : "120-nvofa";
+        if (target_fps_set) {
+            opts::profile.fps_mode = *targetFpsToFpsMode(target_fps, want_rife);
         } else {
             opts::profile.fps_mode = want_rife ? "60-rife" : "60-nvofa";
         }
@@ -244,23 +371,21 @@ bool parseOptions(int argc, char** argv, std::string& error) {
         const int saved_h = opts::profile.target_height;
         auto valid = validateAndNormalizeProfile(opts::profile, /*require_io_paths=*/true);
         if (!valid.has_value()) {
-            error = valid.error().message;
+            error = localizedMessage(StrId::CliInvalidProfile,
+                                     {{"detail", valid.error().message}});
             return false;
         }
         if (opts::explicit_target_dims) {
             opts::profile.target_width = saved_w;
             opts::profile.target_height = saved_h;
         }
-        if (target_fps_set && target_fps.num > 0) {
-        }
     } else if (opts::mode == Mode::BuildRifeEngine) {
         if (opts::onnx_path.empty()) {
-            error = "--build-rife-engine requires --onnx <path>";
+            error = tr(StrId::CliBuildRequiresOnnx);
             return false;
         }
         if (opts::engine_path.empty()) {
-// Preserve custom fractional rates such as 60000/1001 when specified on CLI.
-            error = "--build-rife-engine requires --engine <path>";
+            error = tr(StrId::CliBuildRequiresEngine);
             return false;
         }
     }
@@ -269,59 +394,38 @@ bool parseOptions(int argc, char** argv, std::string& error) {
 void printNgxBridgeProbe() {
     rtx::NgxRemasterBridge bridge;
     std::string error;
+    std::cout << "\n" << tr(StrId::CliNgxBridgeProbeTitle) << "\n";
     if (!bridge.open(&error)) {
-        std::cout << "\nNGX bridge probe\n  status: unavailable\n  detail: " << error << "\n";
+        std::cout << "  " << localizedMessage(StrId::CliStatusLabel,
+                                                {{"status", tr(StrId::CliUnavailable)}}) << "\n"
+                  << "  " << localizedMessage(StrId::CliDetailLine, {{"detail", error}}) << "\n";
         return;
     }
     RtxNgxBridgeCaps caps{};
     const RtxResult result = bridge.queryCaps(&caps);
-    std::cout << "\nNGX bridge probe\n  bridge: " << bridge.path() << "\n";
-    std::cout << "  vsr: " << (caps.vsr_available != 0 ? "available" : "missing")
-              << "; truehdr: " << (caps.truehdr_available != 0 ? "available" : "missing")
-              << "; d3d12: " << (caps.d3d12_device_created != 0 ? "created" : "not created")
-              << "; cuda_interop: "
-              << (caps.cuda_interop_available != 0 ? "available" : "unavailable") << "\n";
-    std::cout << "  detail: " << caps.diagnostics << "\n";
+    std::cout << "  " << localizedMessage(StrId::CliBridgeLine, {{"path", bridge.path()}}) << "\n";
+    const std::string available = tr(StrId::CliAvailable);
+    const std::string missing = tr(StrId::CliMissing);
+    const std::string created = tr(StrId::CliCreated);
+    const std::string not_created = tr(StrId::CliNotCreated);
+    const std::string unavailable = tr(StrId::CliUnavailable);
+    std::cout << "  " << localizedMessage(StrId::CliBridgeFeaturesLine, {
+        {"vsr", caps.vsr_available != 0 ? available : missing},
+        {"truehdr", caps.truehdr_available != 0 ? available : missing},
+        {"d3d12", caps.d3d12_device_created != 0 ? created : not_created},
+        {"cuda_interop", caps.cuda_interop_available != 0 ? available : unavailable},
+    }) << "\n";
+    std::cout << "  " << localizedMessage(StrId::CliDetailLine,
+                                            {{"detail", caps.diagnostics}}) << "\n";
     if (result != RTX_OK) {
-        std::cout << "  query_caps: error " << static_cast<int>(result) << "\n";
+        const std::string code = std::to_string(static_cast<int>(result));
+        std::cout << "  " << localizedMessage(StrId::CliQueryCapsError, {{"code", code}}) << "\n";
     }
-}
-std::string formatCombinedProbeJson(const cli::ShimProbeResult& probe) {
-    std::string base = cli::formatProbeJson(probe);
-    rtx::NgxRemasterBridge bridge;
-    std::string error;
-    const bool opened = bridge.open(&error);
-    RtxNgxBridgeCaps caps{};
-    const RtxResult result = opened ? bridge.queryCaps(&caps) : RTX_ERR_DLL_MISSING;
-
-    const std::string needle = "}\n";
-    const auto pos = base.rfind(needle);
-    if (pos != std::string::npos) {
-        const std::string ngx = std::format(
-            ",\n  \"ngx_bridge\": {{\n"
-            "    \"available\": {},\n"
-            "    \"bridge\": \"{}\",\n"
-            "    \"vsr\": {},\n"
-            "    \"truehdr\": {},\n"
-            "    \"d3d12\": {},\n"
-            "    \"cuda_interop\": {},\n"
-            "    \"result\": {}\n"
-            "  }}\n}}\n",
-            opened ? "true" : "false",
-            cli::escapeJson(opened ? bridge.path() : ""),
-            caps.vsr_available != 0 ? "true" : "false",
-            caps.truehdr_available != 0 ? "true" : "false",
-            caps.d3d12_device_created != 0 ? "true" : "false",
-            caps.cuda_interop_available != 0 ? "true" : "false",
-            static_cast<int>(result));
-        base.replace(pos, needle.length(), ngx);
-    }
-    return base;
 }
 int runProbe() {
     const cli::ShimProbeResult probe = cli::probeShim();
     if (opts::json) {
-        std::cout << formatCombinedProbeJson(probe);
+        std::cout << cli::formatCombinedProbeJson(probe);
     } else {
         std::cout << cli::formatProbeHuman(probe);
         printNgxBridgeProbe();
@@ -341,36 +445,59 @@ void printHwReport(const HwTranscodeReport& report) {
         std::cout << report.toJson();
         return;
     }
-    std::cout << "backend: " << report.backend << " (" << report.device << ")\n";
-    std::cout << "path: " << report.path << "\n";
-    std::cout << "input: " << report.input_codec << " " << report.input_width << "x"
-              << report.input_height << " (" << report.input_container << ")\n";
-    std::cout << "output: " << report.output_codec << " " << report.output_width << "x"
-              << report.output_height << " (" << report.output_bit_depth << "-bit, "
-              << report.output_container << ")\n";
-    std::cout << "frames: " << report.frames_decoded << " decoded, " << report.frames_encoded
-              << " encoded; packets: " << report.packets_read << " read, "
-              << report.packets_written << " written\n";
-    std::cout << "bitstream bytes: " << report.bitstream_bytes << "\n";
-    std::cout << "zero-copy main loop: " << (report.zero_copy_main_loop ? "yes" : "no") << "\n";
-    std::cout << "host pixel copies: decoder=" << report.decoder_host_pixel_copies
-              << ", encoder=" << report.encoder_host_pixel_copies
-              << "\n";
+    const std::string backend = report.backend;
+    const std::string device = report.device;
+    const std::string path = report.path;
+    std::cout << localizedMessage(StrId::CliBackendLine,
+                                  {{"backend", backend}, {"device", device}}) << "\n";
+    std::cout << localizedMessage(StrId::CliPathLine, {{"path", path}}) << "\n";
+    const std::string input_width = std::to_string(report.input_width);
+    const std::string input_height = std::to_string(report.input_height);
+    std::cout << localizedMessage(StrId::CliInputLine, {
+        {"codec", report.input_codec}, {"width", input_width}, {"height", input_height},
+        {"container", report.input_container},
+    }) << "\n";
+    const std::string output_width = std::to_string(report.output_width);
+    const std::string output_height = std::to_string(report.output_height);
+    const std::string bit_depth = std::to_string(report.output_bit_depth);
+    std::cout << localizedMessage(StrId::CliOutputLine, {
+        {"codec", report.output_codec}, {"width", output_width}, {"height", output_height},
+        {"bit_depth", bit_depth}, {"container", report.output_container},
+    }) << "\n";
+    const std::string decoded = std::to_string(report.frames_decoded);
+    const std::string encoded = std::to_string(report.frames_encoded);
+    const std::string packets_read = std::to_string(report.packets_read);
+    const std::string packets_written = std::to_string(report.packets_written);
+    std::cout << localizedMessage(StrId::CliFramesLine, {
+        {"decoded", decoded}, {"encoded", encoded},
+        {"packets_read", packets_read}, {"packets_written", packets_written},
+    }) << "\n";
+    const std::string bitstream_bytes = std::to_string(report.bitstream_bytes);
+    std::cout << localizedMessage(StrId::CliBitstreamLine, {{"bytes", bitstream_bytes}}) << "\n";
+    const std::string zero_copy = tr(report.zero_copy_main_loop ? StrId::CliYes : StrId::CliNo);
+    std::cout << localizedMessage(StrId::CliZeroCopyLine, {{"status", zero_copy}}) << "\n";
+    const std::string decoder_copies = std::to_string(report.decoder_host_pixel_copies);
+    const std::string encoder_copies = std::to_string(report.encoder_host_pixel_copies);
+    std::cout << localizedMessage(StrId::CliHostCopiesLine, {
+        {"decoder", decoder_copies}, {"encoder", encoder_copies},
+    }) << "\n";
     if (report.fruc_backend != "off") {
-        std::cout << "fruc: backend=" << report.fruc_backend
-                  << ", interpolated=" << report.frames_interpolated
-                  << ", scene cuts=" << report.fruc_scene_cuts
-                  << ", failures=" << report.fruc_failures << "\n";
+        const std::string interpolated = std::to_string(report.frames_interpolated);
+        const std::string scene_cuts = std::to_string(report.fruc_scene_cuts);
+        const std::string failures = std::to_string(report.fruc_failures);
+        std::cout << localizedMessage(StrId::CliFrucLine, {
+            {"backend", report.fruc_backend}, {"interpolated", interpolated},
+            {"scene_cuts", scene_cuts}, {"failures", failures},
+        }) << "\n";
     }
-    std::cout << "elapsed: " << std::fixed << std::setprecision(1) << report.elapsed_ms
-              << " ms\n";
+    const std::string elapsed = std::format("{:.1f}", report.elapsed_ms);
+    std::cout << localizedMessage(StrId::CliElapsedLine, {{"milliseconds", elapsed}}) << "\n";
 }
 int runHardwareMode() {
     HwTranscodeOptions hardware = profileToHwOptions(opts::profile);
 // Phase 9 (RC-2): the fruc line must be visible whenever the FRUC backend
 // is active, even with zero interpolated frames, and must carry the
 // interpolation failure count so silent degradation cannot hide.
-    hardware.verbose = opts::verbose;
     if (!opts::quiet && !opts::json) {
         hardware.progress = [](const HwTranscodeProgress& p) {
             const auto [frames_dec, frames_enc, total_frames, elapsed_ms] = p;
@@ -378,11 +505,19 @@ int runHardwareMode() {
             const double fps = elapsed_ms > 0 ? (frames_enc * 1000.0 / elapsed_ms) : 0.0;
             if (total_frames > 0) {
                 const double pct = static_cast<double>(frames_enc) * 100.0 / total_frames;
-                std::cout << std::format("\r[Transcode] {:5.1f}% ({}/{} frames, {:5.1f} FPS)",
-                                         pct, frames_enc, total_frames, fps) << std::flush;
+                const std::string percent = std::format("{:5.1f}", pct);
+                const std::string encoded = std::to_string(frames_enc);
+                const std::string total = std::to_string(total_frames);
+                const std::string fps_text = std::format("{:5.1f}", fps);
+                std::cout << localizedMessage(StrId::CliProgressKnown, {
+                    {"percent", percent}, {"encoded", encoded}, {"total", total}, {"fps", fps_text},
+                }) << std::flush;
             } else {
-                std::cout << std::format("\r[Transcode] {} frames encoded ({:5.1f} FPS)",
-                                         frames_enc, fps) << std::flush;
+                const std::string encoded = std::to_string(frames_enc);
+                const std::string fps_text = std::format("{:5.1f}", fps);
+                std::cout << localizedMessage(StrId::CliProgressUnknown, {
+                    {"encoded", encoded}, {"fps", fps_text},
+                }) << std::flush;
             }
         };
     }
@@ -393,7 +528,7 @@ int runHardwareMode() {
     if (!result.has_value()) {
         logError(result.error().toString());
         if (! isConsoleLogEnabled()) {
-            std::cerr << "error: " << result.error().toString() << "\n";
+            std::cerr << tr(StrId::CliErrorPrefix) << ": " << result.error().toString() << "\n";
         }
         return 1;
     }
@@ -502,7 +637,7 @@ int runSessionStdio() {
             std::replace(report_json.begin(), report_json.end(), '\n', ' ');
             std::replace(report_json.begin(), report_json.end(), '\r', ' ');
             std::cout << std::format(
-                "{{\"type\":\"report\",\"status\":\"done\",\"exitCode\":0,\"report\":{}}}\n",
+                "{{\"type\":\"report\",\"status\":\"completed\",\"exitCode\":0,\"report\":{}}}\n",
                 report_json) << std::flush;
             last_exit_code = 0;
         } else {
@@ -522,11 +657,11 @@ int runBuildRifeEngine() {
     rtx::NgxRemasterBridge bridge;
     std::string error;
     if (!bridge.open(&error)) {
-        logError("cannot load NGX bridge DLL: " + error);
+        logError(localizedMessage(StrId::CliBridgeLoadFailed, {{"detail", error}}));
         return 1;
     }
     if (!bridge.hasRifeApi()) {
-        logError("loaded NGX bridge DLL does not support RIFE API");
+        logError(tr(StrId::CliRifeApiUnsupported));
         return 1;
     }
     const std::string onnx_str = opts::onnx_path.string();
@@ -534,18 +669,23 @@ int runBuildRifeEngine() {
     const uint32_t opt_w = opts::opt_w > 0 ? static_cast<uint32_t>(opts::opt_w) : 1920u;
     const uint32_t opt_h = opts::opt_h > 0 ? static_cast<uint32_t>(opts::opt_h) : 1080u;
 
-    std::cout << "Building RIFE TensorRT engine...\n"
-              << "  ONNX: " << onnx_str << "\n"
-              << "  Engine: " << engine_str << "\n"
-              << "  Profile (Opt): " << opt_w << "x" << opt_h << "\n";
+    std::cout << tr(StrId::CliBuildingRifeEngine) << "\n"
+              << "  " << localizedMessage(StrId::CliOnnxLine, {{"path", onnx_str}}) << "\n"
+              << "  " << localizedMessage(StrId::CliEngineLine, {{"path", engine_str}}) << "\n";
+    const std::string width = std::to_string(opt_w);
+    const std::string height = std::to_string(opt_h);
+    std::cout << "  " << localizedMessage(StrId::CliProfileOptLine,
+                                           {{"width", width}, {"height", height}}) << "\n";
 
     char log_buf[2048] = {};
     const int32_t res = bridge.buildRifeEngine(onnx_str.c_str(), engine_str.c_str(), opt_w, opt_h, log_buf, sizeof(log_buf));
     if (res != RTX_OK) {
-        logError(std::format("RIFE engine build failed (code {}): {}", res, log_buf));
+        const std::string code = std::to_string(res);
+        logError(localizedMessage(StrId::CliBuildFailed,
+                                  {{"code", code}, {"detail", log_buf}}));
         return 1;
     }
-    std::cout << "Build succeeded.\n" << log_buf << "\n";
+    std::cout << tr(StrId::CliBuildSucceeded) << "\n" << log_buf << "\n";
     return 0;
 }
 }  // namespace
@@ -558,14 +698,7 @@ std::vector<std::string> utf8CommandLine(int* argc) {
     const std::vector<std::wstring> wide = rtx::sys::parseCommandLineW(GetCommandLineW());
     arguments.reserve(wide.size());
     for (const auto& w : wide) {
-        const int size = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
-        if (size <= 1) {
-            arguments.emplace_back();
-            continue;
-        }
-        std::vector<char> buffer(static_cast<size_t>(size));
-        WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, buffer.data(), size, nullptr, nullptr);
-        arguments.emplace_back(buffer.data());
+        arguments.push_back(rtx::str::wideToUtf8(w));
     }
     *argc = static_cast<int>(arguments.size());
     return arguments;
@@ -590,7 +723,7 @@ int rtxCliMain(int argc, char** argv) {
 #endif
     std::string error;
     if (!parseOptions(argc, argv, error)) {
-        std::cerr << "error: " << error << "\n";
+        std::cerr << tr(StrId::CliErrorPrefix) << ": " << error << "\n";
         printHelp();
         return 2;
     }
@@ -601,7 +734,9 @@ int rtxCliMain(int argc, char** argv) {
     } else {
         setLogLevel(LogLevel::Info);
     }
-    if (opts::json) {
+    // --play --json keeps stderr logs: the JSON report owns stdout, and the WebUI player reads the
+    // stderr tail to explain a failed playback process.
+    if (opts::json && opts::mode != Mode::Play) {
         setConsoleLogEnabled(false);
     }
     switch (opts::mode) {
@@ -622,6 +757,29 @@ int rtxCliMain(int argc, char** argv) {
             return runHardwareMode();
         case Mode::BuildRifeEngine:
             return runBuildRifeEngine();
+        case Mode::Play:
+            if (opts::player_manual_gears && !opts::player_target_explicit) opts::player.target_fps = 0;
+            // The recorded stream is the interpolated source stream: VSR, TrueHDR and auto gears would
+            // only change what is displayed, so combining them with --play-output is refused, not ignored.
+            if (!opts::play_output.empty() &&
+                (opts::player.target_fps > 0 || opts::player.vsr_scale != PlayerVsrScale::Off ||
+                 opts::player.truehdr)) {
+                std::cerr << tr(StrId::CliErrorPrefix) << ": "
+                          << localizedMessage(StrId::CliInvalidProfile,
+                                              {{"detail", "--play-output requires --player-vsr-scale off "
+                                                           "--player-truehdr off and manual gears"}})
+                          << "\n";
+                return 2;
+            }
+            return runPlaybackOnce(opts::play_path, opts::player, opts::play_seconds, opts::play_snapshot,
+                                   opts::play_preview, opts::play_output, opts::json);
+        case Mode::WebUi:
+#if defined(_WIN32)
+            return rtx::web::runWebUiServer(opts::webui_port, opts::webui_state);
+#else
+            std::cerr << tr(StrId::CliErrorPrefix) << ": --webui requires Windows\n";
+            return 2;
+#endif
         case Mode::None:
             break;
     }

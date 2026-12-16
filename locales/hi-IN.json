@@ -1,0 +1,1644 @@
+{
+  "schema_version": 1,
+  "locale": "hi-IN",
+  "messages": {
+    "AppTitle": {
+      "text": "CineRTX प्रोफ़ेशनल GPU रीमास्टर और NLE इंजन",
+      "context": "Shared UI or CLI message AppTitle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusFrucEngine": {
+      "text": "फ़्रेम इंटरपोलेशन",
+      "context": "Status or diagnostic text identified by StatusFrucEngine; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamInput": {
+      "text": "इनपुट फ़ाइल",
+      "context": "Label for the ParamInput field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamOutput": {
+      "text": "आउटपुट फ़ाइल",
+      "context": "Label for the ParamOutput field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamCodec": {
+      "text": "वीडियो कोडेक",
+      "context": "Label for the ParamCodec field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamResolution": {
+      "text": "रिज़ॉल्यूशन",
+      "context": "Label for the ParamResolution field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamPreset": {
+      "text": "NVENC प्रीसेट",
+      "context": "Label for the ParamPreset field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamRateControl": {
+      "text": "रेट कंट्रोल",
+      "context": "Label for the ParamRateControl field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamBitrate": {
+      "text": "बिटरेट (kbps)",
+      "context": "Label for the ParamBitrate field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamCq": {
+      "text": "स्थिर QP",
+      "context": "Label for the ParamCq field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamVsr": {
+      "text": "RTX VSR सुपर रिज़ॉल्यूशन",
+      "context": "Label for the ParamVsr field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamVsrQuality": {
+      "text": "VSR गुणवत्ता",
+      "context": "Label for the ParamVsrQuality field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamTrueHdr": {
+      "text": "RTX TrueHDR (SDR->HDR10)",
+      "context": "Label for the ParamTrueHdr field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamPeakNits": {
+      "text": "पीक लुमिनेंस (nits)",
+      "context": "Label for the ParamPeakNits field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamAspect": {
+      "text": "अनुपात और ओरिएंटेशन",
+      "context": "Label for the ParamAspect field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamAudioCopy": {
+      "text": "ऑडियो स्ट्रीम कॉपी (पासथ्रू)",
+      "context": "Label for the ParamAudioCopy field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnBrowse": {
+      "text": "ब्राउज़ करें...",
+      "context": "Action label for BtnBrowse in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ButtonStart": {
+      "text": "हार्डवेयर ट्रांसकोड शुरू करें",
+      "context": "Action label for ButtonStart in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ButtonStop": {
+      "text": "ट्रांसकोड रोकें",
+      "context": "Action label for ButtonStop in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ButtonDropFirst": {
+      "text": "शुरू करने के लिए फ़ाइल छोड़ें",
+      "context": "Action label for ButtonDropFirst in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "TelemetryTitle": {
+      "text": "टास्क टेलीमेट्री",
+      "context": "Shared UI or CLI message TelemetryTitle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ProgressLabel": {
+      "text": "प्रोग्रेस",
+      "context": "Shared UI or CLI message ProgressLabel; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ProgressIdle": {
+      "text": "-",
+      "context": "Shared UI or CLI message ProgressIdle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatThroughput": {
+      "text": "थ्रूपुट",
+      "context": "Shared UI or CLI message StatThroughput; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatFrames": {
+      "text": "फ़्रेम",
+      "context": "Shared UI or CLI message StatFrames; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatElapsed": {
+      "text": "समय",
+      "context": "Shared UI or CLI message StatElapsed; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatZeroCopy": {
+      "text": "ज़ीरो-कॉपी",
+      "context": "Shared UI or CLI message StatZeroCopy; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueZeroCopyClean": {
+      "text": "D2H 0 B - H2D 0 B",
+      "context": "Shared UI or CLI message ValueZeroCopyClean; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueHostCopies": {
+      "text": "होस्ट कॉपी मिलीं",
+      "context": "Shared UI or CLI message ValueHostCopies; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueRunning": {
+      "text": "चल रहा है",
+      "context": "Shared UI or CLI message ValueRunning; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ValueDash": {
+      "text": "-",
+      "context": "Shared UI or CLI message ValueDash; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusGpuProbing": {
+      "text": "फ़ाइल छोड़ने के बाद GPU / NVENC की जाँच हो रही है",
+      "context": "Status or diagnostic text identified by StatusGpuProbing; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusReady": {
+      "text": "तैयार है। जॉब शुरू करने के लिए 'हार्डवेयर ट्रांसकोड शुरू करें' पर क्लिक करें।",
+      "context": "Status or diagnostic text identified by StatusReady; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusWorking": {
+      "text": "NVDEC / NVENC शुरू हो रहा है और एसिंक जॉब चल रही है...",
+      "context": "Status or diagnostic text identified by StatusWorking; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusStopping": {
+      "text": "ट्रांसकोड रोका जा रहा है, वर्तमान फ़्रेम का इंतज़ार है...",
+      "context": "Status or diagnostic text identified by StatusStopping; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusCancelled": {
+      "text": "टास्क रद्द",
+      "context": "Status or diagnostic text identified by StatusCancelled; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusFailed": {
+      "text": "ट्रांसकोड विफल",
+      "context": "Status or diagnostic text identified by StatusFailed; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusDonePrefix": {
+      "text": "पूर्ण",
+      "context": "Status or diagnostic text identified by StatusDonePrefix; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusSamePath": {
+      "text": "इनपुट और आउटपुट पथ समान हैं; दूसरी फ़ाइल चुनें।",
+      "context": "Status or diagnostic text identified by StatusSamePath; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusDropFileOnly": {
+      "text": "वीडियो फ़ाइल छोड़ें, फ़ोल्डर नहीं।",
+      "context": "Status or diagnostic text identified by StatusDropFileOnly; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusBusy": {
+      "text": "वर्तमान जॉब अभी पूरी नहीं हुई; इनपुट बदलने से पहले प्रतीक्षा करें।",
+      "context": "Status or diagnostic text identified by StatusBusy; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "LangToggleHint": {
+      "text": "Ctrl+L भाषा बदलता है",
+      "context": "Shared UI or CLI message LangToggleHint; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ViewportTitle": {
+      "text": "लाइव व्यूपोर्ट",
+      "context": "Shared UI or CLI message ViewportTitle; preserve product names and protocol identifiers.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorInvalidArgument": {
+      "text": "अमान्य तर्क",
+      "context": "Short user-facing error label for ErrorInvalidArgument.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorIo": {
+      "text": "I/O त्रुटि",
+      "context": "Short user-facing error label for ErrorIo.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorOutOfMemory": {
+      "text": "मेमोरी खत्म",
+      "context": "Short user-facing error label for ErrorOutOfMemory.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ErrorDeviceLost": {
+      "text": "डिवाइस गुम",
+      "context": "Short user-facing error label for ErrorDeviceLost.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "StatusProbeOk": {
+      "text": "हार्डवेयर प्रोब OK",
+      "context": "Status or diagnostic text identified by StatusProbeOk; retain technical terms and codes.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiSubtitle": {
+      "text": "WebUI - JSON state-संचालित - बैकएंड से पूरी तरह अलग",
+      "context": "WebUI label for WuiSubtitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamsTitle": {
+      "text": "ट्रांसकोड पैरामीटर",
+      "context": "WebUI label for WuiParamsTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamFps": {
+      "text": "लक्ष्य फ़्रेम रेट (FRUC इंटरपोलेशन)",
+      "context": "WebUI label for WuiParamFps; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamRifeEngine": {
+      "text": "RIFE TensorRT इंजन पथ",
+      "context": "WebUI label for WuiParamRifeEngine; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamHdr10plus": {
+      "text": "HDR10+ डायनेमिक मेटाडेटा (ST 2094-40)",
+      "context": "WebUI label for WuiParamHdr10plus; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiAutoOutput": {
+      "text": "आउटपुट फ़ाइल नाम स्वतः भरें",
+      "context": "WebUI label for WuiAutoOutput; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamLut": {
+      "text": "3D LUT (.cube, pack kernel में लागू)",
+      "context": "WebUI label for WuiParamLut; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamGpu": {
+      "text": "GPU डिवाइस इंडेक्स",
+      "context": "WebUI label for WuiParamGpu; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiParamFrames": {
+      "text": "फ़्रेम सीमा (0 = पूरा स्ट्रीम)",
+      "context": "WebUI label for WuiParamFrames; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiEngine": {
+      "text": "इंजन",
+      "context": "WebUI label for WuiEngine; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiProbeTitle": {
+      "text": "हार्डवेयर प्रोब (--probe --json)",
+      "context": "WebUI label for WuiProbeTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiProbeRun": {
+      "text": "प्रोब चलाएँ",
+      "context": "WebUI label for WuiProbeRun; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiReportTitle": {
+      "text": "जॉब रिपोर्ट",
+      "context": "WebUI label for WuiReportTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiLogTitle": {
+      "text": "इंजन लॉग",
+      "context": "WebUI label for WuiLogTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFsGo": {
+      "text": "जाएँ",
+      "context": "WebUI label for WuiFsGo; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFsUp": {
+      "text": "ऊपर",
+      "context": "WebUI label for WuiFsUp; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFsSelect": {
+      "text": "वर्तमान चुनें",
+      "context": "WebUI label for WuiFsSelect; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFoot": {
+      "text": "स्टेट डॉक्यूमेंट: state.json - फ्रंटेंड/बैकएंड केवल JSON (HTTP + SSE) में संवाद करते हैं",
+      "context": "WebUI label for WuiFoot; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiProbeUnavailable": {
+      "text": "प्रोब उपलब्ध नहीं",
+      "context": "WebUI label for WuiProbeUnavailable; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiReqFailed": {
+      "text": "अनुरोध विफल",
+      "context": "WebUI label for WuiReqFailed; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptCodecAv1": {
+      "text": "AV1 10-बिट (डिफ़ॉल्ट)",
+      "context": "Choice label for OptCodecAv1 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptCodecHevc": {
+      "text": "HEVC Main10 (H.265)",
+      "context": "Choice label for OptCodecHevc in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP1": {
+      "text": "P1 (सबसे तेज़)",
+      "context": "Choice label for OptPresetP1 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP2": {
+      "text": "P2 (अधिक तेज़)",
+      "context": "Choice label for OptPresetP2 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP3": {
+      "text": "P3 (तेज़)",
+      "context": "Choice label for OptPresetP3 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP4": {
+      "text": "P4 (मध्यम)",
+      "context": "Choice label for OptPresetP4 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP5": {
+      "text": "P5 (संतुलित / डिफ़ॉल्ट)",
+      "context": "Choice label for OptPresetP5 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP6": {
+      "text": "P6 (बेहतर गुणवत्ता)",
+      "context": "Choice label for OptPresetP6 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPresetP7": {
+      "text": "P7 (उच्चतम गुणवत्ता)",
+      "context": "Choice label for OptPresetP7 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcCbr": {
+      "text": "CBR (स्थिर बिटरेट)",
+      "context": "Choice label for OptRcCbr in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcVbr": {
+      "text": "VBR (परिवर्ती बिटरेट)",
+      "context": "Choice label for OptRcVbr in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcQp": {
+      "text": "स्थिर QP",
+      "context": "Choice label for OptRcQp in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRes4k": {
+      "text": "4K UHD (3840x2160 / 2160x3840 ऑटो)",
+      "context": "Choice label for OptRes4k in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRes2k": {
+      "text": "2K QHD (2560x1440)",
+      "context": "Choice label for OptRes2k in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptResFhd": {
+      "text": "FHD (1920x1080)",
+      "context": "Choice label for OptResFhd in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptResNative": {
+      "text": "नेटिव (स्रोत रिज़ॉल्यूशन)",
+      "context": "Choice label for OptResNative in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptGeomAuto": {
+      "text": "ऑटो डायरेक्ट (9:16 पोर्ट्रेट / 16:9 लैंडस्केप)",
+      "context": "Choice label for OptGeomAuto in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptGeomPillar": {
+      "text": "पिलरबॉक्स (3840x2160 सेंटर पैड)",
+      "context": "Choice label for OptGeomPillar in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ1": {
+      "text": "लेवल 1 (बेसिक)",
+      "context": "Choice label for OptVsrQ1 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ2": {
+      "text": "लेवल 2 (स्टैंडर्ड)",
+      "context": "Choice label for OptVsrQ2 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ3": {
+      "text": "लेवल 3 (हाई)",
+      "context": "Choice label for OptVsrQ3 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptVsrQ4": {
+      "text": "लेवल 4 (अल्ट्रा गुणवत्ता - डिफ़ॉल्ट)",
+      "context": "Choice label for OptVsrQ4 in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFpsOriginal": {
+      "text": "मूल FPS (कोई FRUC नहीं)",
+      "context": "Choice label for OptFpsOriginal in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps60Nvofa": {
+      "text": "60 FPS (NVOFA ऑप्टिकल फ़्लो - डिफ़ॉल्ट)",
+      "context": "Choice label for OptFps60Nvofa in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps120Nvofa": {
+      "text": "120 FPS (NVOFA ऑप्टिकल फ़्लो)",
+      "context": "Choice label for OptFps120Nvofa in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps60Rife": {
+      "text": "60 FPS (RIFE डीप लर्निंग - TensorRT)",
+      "context": "Choice label for OptFps60Rife in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptFps120Rife": {
+      "text": "120 FPS (RIFE डीप लर्निंग - TensorRT)",
+      "context": "Choice label for OptFps120Rife in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcCq": {
+      "text": "CQ (स्थिर गुणवत्ता + Spatial AQ - डिफ़ॉल्ट)",
+      "context": "Choice label for OptRcCq in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptRcCrf": {
+      "text": "CRF (शुद्ध CPU सॉफ़्टवेयर मास्टर)",
+      "context": "Choice label for OptRcCrf in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptCodecAv1Cpu": {
+      "text": "AV1 10-बिट CPU (SVT-AV1)",
+      "context": "Choice label for OptCodecAv1Cpu in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "ParamPipelineOrder": {
+      "text": "पाइपलाइन टोपोलॉजी",
+      "context": "Label for the ParamPipelineOrder field in the shared transcode profile.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPipeVsrFirst": {
+      "text": "VSR -> FG (पहले अपस्केल - डिफ़ॉल्ट)",
+      "context": "Choice label for OptPipeVsrFirst in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "OptPipeFgFirst": {
+      "text": "FG -> VSR (पहले इंटरपोलेट)",
+      "context": "Choice label for OptPipeFgFirst in a profile dropdown.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueAdd": {
+      "text": "+ जॉब जोड़ें",
+      "context": "Action label for BtnQueueAdd in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueRemove": {
+      "text": "- हटाएँ",
+      "context": "Action label for BtnQueueRemove in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueUp": {
+      "text": "ऊपर ले जाएँ",
+      "context": "Action label for BtnQueueUp in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueDown": {
+      "text": "नीचे ले जाएँ",
+      "context": "Action label for BtnQueueDown in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "BtnQueueSkip": {
+      "text": "वर्तमान छोड़ें",
+      "context": "Action label for BtnQueueSkip in the shared user interface.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiWorkspaceEncoder": {
+      "text": "1 · एन्कोडर",
+      "context": "Win32 workstation label or status message (GuiWorkspaceEncoder); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiWorkspacePlayer": {
+      "text": "2 · प्लेयर",
+      "context": "Win32 workstation label or status message (GuiWorkspacePlayer); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiWorkspaceNle": {
+      "text": "3 · NLE",
+      "context": "Win32 workstation label or status message (GuiWorkspaceNle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetsTitle": {
+      "text": "गोल्डन प्रीसेट",
+      "context": "Win32 workstation label or status message (GuiPresetsTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetMaster": {
+      "text": "मास्टर प्रीसेट",
+      "context": "Win32 workstation label or status message (GuiPresetMaster); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetRife": {
+      "text": "RIFE 60fps",
+      "context": "Win32 workstation label or status message (GuiPresetRife); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetEsports": {
+      "text": "Esports 120",
+      "context": "Win32 workstation label or status message (GuiPresetEsports); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetCompat": {
+      "text": "HEVC संगत",
+      "context": "Win32 workstation label or status message (GuiPresetCompat); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPresetNative": {
+      "text": "नेटिव पास",
+      "context": "Win32 workstation label or status message (GuiPresetNative); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueTitle": {
+      "text": "बैच क्यू",
+      "context": "Win32 workstation label or status message (GuiQueueTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueAdd": {
+      "text": "+ फ़ाइल जोड़ें",
+      "context": "Win32 workstation label or status message (GuiQueueAdd); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueRemove": {
+      "text": "- हटाएँ",
+      "context": "Win32 workstation label or status message (GuiQueueRemove); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueClear": {
+      "text": "क्यू साफ़ करें",
+      "context": "Win32 workstation label or status message (GuiQueueClear); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiBinTitle": {
+      "text": "मीडिया बिन",
+      "context": "Win32 workstation label or status message (GuiBinTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiMarkIn": {
+      "text": "मार्क इन (I)",
+      "context": "Win32 workstation label or status message (GuiMarkIn); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiMarkOut": {
+      "text": "मार्क आउट (O)",
+      "context": "Win32 workstation label or status message (GuiMarkOut); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiRazor": {
+      "text": "रेज़र (C)",
+      "context": "Win32 workstation label or status message (GuiRazor); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiStepBack": {
+      "text": "<< -1f",
+      "context": "Win32 workstation label or status message (GuiStepBack); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiStepForward": {
+      "text": "+1f >>",
+      "context": "Win32 workstation label or status message (GuiStepForward); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "PlayerOpenInEncoder": {
+      "text": "एनकोडर में खोलें",
+      "context": "Win32 player button (PlayerOpenInEncoder): moves the current media into the encoder workspace; it does not start a job.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerVsrScale": {
+      "text": "सुपर-रिज़ॉल्यूशन स्केल",
+      "context": "Player gear label for the super-resolution scale factor (PlayerVsrScale).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerInterp": {
+      "text": "फ़्रेम इंटरपोलेशन",
+      "context": "Player gear label for the frame interpolation method (PlayerInterp).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerInterpFactor": {
+      "text": "इंटरपोलेशन गुणक",
+      "context": "Player gear label for the frame interpolation multiplier (PlayerInterpFactor).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptOff": {
+      "text": "बंद",
+      "context": "Player gear option: the enhancement is disabled (PlayerOptOff).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptOn": {
+      "text": "चालू",
+      "context": "Player gear option: the enhancement is enabled (PlayerOptOn).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptNvofa": {
+      "text": "ऑप्टिकल फ़्लो (NVOFA)",
+      "context": "Player interpolation option using the NVIDIA hardware optical flow engine (PlayerOptNvofa).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PlayerOptRife": {
+      "text": "RIFE",
+      "context": "Player interpolation option using the RIFE TensorRT model (PlayerOptRife).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeLabel": {
+      "text": "थीम",
+      "context": "WebUI label for the colour theme selector (WuiThemeLabel).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeCinema": {
+      "text": "सिनेमा",
+      "context": "WebUI theme option: warm near-black surfaces with an amber accent (WuiThemeCinema).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeGraphite": {
+      "text": "ग्रेफ़ाइट",
+      "context": "WebUI theme option: neutral dark grey surfaces with a blue accent (WuiThemeGraphite).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeDaylight": {
+      "text": "दिन का उजाला",
+      "context": "WebUI theme option: light neutral surfaces with an indigo accent (WuiThemeDaylight).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiThemeMidnight": {
+      "text": "मध्यरात्रि",
+      "context": "WebUI theme option: deep navy surfaces with a cyan accent (WuiThemeMidnight).",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "GuiSendEncoder": {
+      "text": "🚀 एन्कोडर में एक्सपोर्ट करें",
+      "context": "Win32 workstation label or status message (GuiSendEncoder); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiProbe": {
+      "text": "GPU प्रोब",
+      "context": "Win32 workstation label or status message (GuiProbe); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiLanguageToggle": {
+      "text": "English",
+      "context": "Win32 workstation label or status message (GuiLanguageToggle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPlay": {
+      "text": "▶ प्ले",
+      "context": "Win32 workstation label or status message (GuiPlay); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiPause": {
+      "text": "⏸ पॉज़",
+      "context": "Win32 workstation label or status message (GuiPause); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFullscreenHint": {
+      "text": "फ़ुलस्क्रीन: F11 / डबल-क्लिक / बाहर निकलने के लिए Esc",
+      "context": "Win32 workstation label or status message (GuiFullscreenHint); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiTimelineTitle": {
+      "text": "टाइमलाइन (V2/V1/A1/S1 · Flicks 706,305,600,000 Hz)",
+      "context": "Win32 workstation label or status message (GuiTimelineTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiSubtitle": {
+      "text": "NVIDIA RTX Studio नेटिव वर्कस्टेशन · C++23 SSOT",
+      "context": "Win32 workstation label or status message (GuiSubtitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiNleTimecode": {
+      "text": "SMPTE {timecode} | {flicks} Flicks (706,305,600,000 Hz)",
+      "context": "Win32 workstation label or status message (GuiNleTimecode); account for available control width.",
+      "placeholders": [
+        "flicks",
+        "timecode"
+      ],
+      "status": "final"
+    },
+    "GuiNleExportFailed": {
+      "text": "NLE एक्सपोर्ट विफल: {detail}",
+      "context": "Win32 workstation label or status message (GuiNleExportFailed); account for available control width.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "GuiNleExportCancelled": {
+      "text": "NLE एक्सपोर्ट रद्द",
+      "context": "Win32 workstation label or status message (GuiNleExportCancelled); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiNleExportComplete": {
+      "text": "NLE एक्सपोर्ट पूर्ण ({video_tracks}V / {audio_tracks}A, {frames} फ़्रेम)",
+      "context": "Win32 workstation label or status message (GuiNleExportComplete); account for available control width.",
+      "placeholders": [
+        "audio_tracks",
+        "frames",
+        "video_tracks"
+      ],
+      "status": "final"
+    },
+    "GuiProbeDialogTitle": {
+      "text": "NVIDIA shim प्रोब",
+      "context": "Win32 workstation label or status message (GuiProbeDialogTitle); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiVsrActive": {
+      "text": "RTX VSR {scale} -> {width} x {height}",
+      "context": "Win32 workstation label or status message (GuiVsrActive); account for available control width.",
+      "placeholders": [
+        "height",
+        "scale",
+        "width"
+      ],
+      "status": "final"
+    },
+    "GuiVsrBypass": {
+      "text": "RTX VSR बाईपास (स्केल {scale} <= 1.00x)",
+      "context": "Win32 workstation label or status message (GuiVsrBypass); account for available control width.",
+      "placeholders": [
+        "scale"
+      ],
+      "status": "final"
+    },
+    "GuiQueuePending": {
+      "text": "[लंबित] ",
+      "context": "Win32 workstation label or status message (GuiQueuePending); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueDone": {
+      "text": "[पूर्ण] ",
+      "context": "Win32 workstation label or status message (GuiQueueDone); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueFailed": {
+      "text": "[विफल] ",
+      "context": "Win32 workstation label or status message (GuiQueueFailed); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueCancelled": {
+      "text": "[रद्द] ",
+      "context": "Win32 workstation label or status message (GuiQueueCancelled); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiQueueRunning": {
+      "text": "[चल रहा {percent}%] ",
+      "context": "Win32 workstation label or status message (GuiQueueRunning); account for available control width.",
+      "placeholders": [
+        "percent"
+      ],
+      "status": "final"
+    },
+    "GuiTelemetryBatch": {
+      "text": "बैच {current}/{total} | प्रोग्रेस: {percent}% | स्पीड: {fps} FPS",
+      "context": "Win32 workstation label or status message (GuiTelemetryBatch); account for available control width.",
+      "placeholders": [
+        "current",
+        "fps",
+        "percent",
+        "total"
+      ],
+      "status": "final"
+    },
+    "GuiTelemetryProgress": {
+      "text": "प्रोग्रेस: {percent}% | स्पीड: {fps} FPS",
+      "context": "Win32 workstation label or status message (GuiTelemetryProgress); account for available control width.",
+      "placeholders": [
+        "fps",
+        "percent"
+      ],
+      "status": "final"
+    },
+    "GuiInputFileNotFound": {
+      "text": "इनपुट फ़ाइल नहीं मिली: {path}",
+      "context": "Win32 workstation label or status message (GuiInputFileNotFound); account for available control width.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "GuiRifeConfigValidationFailed": {
+      "text": "RIFE कॉन्फ़िगरेशन मान्यता विफल (NVOFA फ़ॉलबैक के बिना रद्द)।",
+      "context": "Win32 workstation label or status message (GuiRifeConfigValidationFailed); account for available control width.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiRifeBanner": {
+      "text": "इंजन: RIFE | लक्ष्य FPS: {fps} | स्थिति: तैयार",
+      "context": "Win32 workstation label or status message (GuiRifeBanner); account for available control width.",
+      "placeholders": [
+        "fps"
+      ],
+      "status": "final"
+    },
+    "CliErrorPrefix": {
+      "text": "त्रुटि",
+      "context": "Human-readable CLI output (CliErrorPrefix); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliRequiresValue": {
+      "text": "{argument} के लिए मान आवश्यक है",
+      "context": "Human-readable CLI output (CliRequiresValue); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument"
+      ],
+      "status": "final"
+    },
+    "CliUnknownLanguage": {
+      "text": "अज्ञात भाषा: {tag}",
+      "context": "Human-readable CLI output (CliUnknownLanguage); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "tag"
+      ],
+      "status": "final"
+    },
+    "CliInvalidInteger": {
+      "text": "{argument} के लिए अमान्य पूर्णांक: {value}",
+      "context": "Human-readable CLI output (CliInvalidInteger); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliInvalidFrameRate": {
+      "text": "{argument} के लिए अमान्य फ़्रेम रेट: {value}",
+      "context": "Human-readable CLI output (CliInvalidFrameRate); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliInvalidProfile": {
+      "text": "अमान्य प्रोफ़ाइल: {detail}",
+      "context": "Human-readable CLI output (CliInvalidProfile); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliUnknownArgument": {
+      "text": "अज्ञात तर्क: {argument}",
+      "context": "Human-readable CLI output (CliUnknownArgument); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "argument"
+      ],
+      "status": "final"
+    },
+    "CliNoCommand": {
+      "text": "कोई कमांड निर्दिष्ट नहीं (--help देखें)",
+      "context": "Human-readable CLI output (CliNoCommand); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBuildRequiresOnnx": {
+      "text": "--build-rife-engine के लिए --onnx <path> आवश्यक है",
+      "context": "Human-readable CLI output (CliBuildRequiresOnnx); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBuildRequiresEngine": {
+      "text": "--build-rife-engine के लिए --engine <path> आवश्यक है",
+      "context": "Human-readable CLI output (CliBuildRequiresEngine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliSchemaOptionsHeading": {
+      "text": "स्कीमा-संचालित विकल्प (SSOT kParamDescriptors):",
+      "context": "Human-readable CLI output (CliSchemaOptionsHeading); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliDefault": {
+      "text": "डिफ़ॉल्ट",
+      "context": "Human-readable CLI output (CliDefault); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBoolean": {
+      "text": "बूलियन",
+      "context": "Human-readable CLI output (CliBoolean); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliString": {
+      "text": "स्ट्रिंग",
+      "context": "Human-readable CLI output (CliString); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNgxBridgeProbeTitle": {
+      "text": "NGX bridge प्रोब",
+      "context": "Human-readable CLI output (CliNgxBridgeProbeTitle); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliShimProbeTitle": {
+      "text": "NVIDIA shim प्रोब",
+      "context": "Human-readable CLI output (CliShimProbeTitle); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliStatusLabel": {
+      "text": "स्थिति: {status}",
+      "context": "Human-readable CLI output (CliStatusLabel); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "status"
+      ],
+      "status": "final"
+    },
+    "CliDetailLine": {
+      "text": "विवरण: {detail}",
+      "context": "Human-readable CLI output (CliDetailLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliBridgeLine": {
+      "text": "ब्रिज: {path}",
+      "context": "Human-readable CLI output (CliBridgeLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliBridgeFeaturesLine": {
+      "text": "VSR: {vsr}; TrueHDR: {truehdr}; D3D12: {d3d12}; CUDA इंटरऑप: {cuda_interop}",
+      "context": "Human-readable CLI output (CliBridgeFeaturesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "cuda_interop",
+        "d3d12",
+        "truehdr",
+        "vsr"
+      ],
+      "status": "final"
+    },
+    "CliQueryCapsError": {
+      "text": "query_caps: त्रुटि {code}",
+      "context": "Human-readable CLI output (CliQueryCapsError); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "code"
+      ],
+      "status": "final"
+    },
+    "CliAvailable": {
+      "text": "उपलब्ध",
+      "context": "Human-readable CLI output (CliAvailable); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliMissing": {
+      "text": "गुम",
+      "context": "Human-readable CLI output (CliMissing); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliCreated": {
+      "text": "बनाया गया",
+      "context": "Human-readable CLI output (CliCreated); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNotCreated": {
+      "text": "नहीं बनाया गया",
+      "context": "Human-readable CLI output (CliNotCreated); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliUnavailable": {
+      "text": "अनुपलब्ध",
+      "context": "Human-readable CLI output (CliUnavailable); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBackendLine": {
+      "text": "बैकएंड: {backend} ({device})",
+      "context": "Human-readable CLI output (CliBackendLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "backend",
+        "device"
+      ],
+      "status": "final"
+    },
+    "CliPathLine": {
+      "text": "पथ: {path}",
+      "context": "Human-readable CLI output (CliPathLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliInputLine": {
+      "text": "इनपुट: {codec} {width}x{height} ({container})",
+      "context": "Human-readable CLI output (CliInputLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "codec",
+        "container",
+        "height",
+        "width"
+      ],
+      "status": "final"
+    },
+    "CliOutputLine": {
+      "text": "आउटपुट: {codec} {width}x{height} ({bit_depth}-बिट, {container})",
+      "context": "Human-readable CLI output (CliOutputLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "bit_depth",
+        "codec",
+        "container",
+        "height",
+        "width"
+      ],
+      "status": "final"
+    },
+    "CliFramesLine": {
+      "text": "फ़्रेम: {decoded} डिकोड, {encoded} एन्कोड; पैकेट: {packets_read} पढ़े, {packets_written} लिखे",
+      "context": "Human-readable CLI output (CliFramesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "decoded",
+        "encoded",
+        "packets_read",
+        "packets_written"
+      ],
+      "status": "final"
+    },
+    "CliBitstreamLine": {
+      "text": "बिटस्ट्रीम बाइट्स: {bytes}",
+      "context": "Human-readable CLI output (CliBitstreamLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "bytes"
+      ],
+      "status": "final"
+    },
+    "CliZeroCopyLine": {
+      "text": "ज़ीरो-कॉपी मेन लूप: {status}",
+      "context": "Human-readable CLI output (CliZeroCopyLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "status"
+      ],
+      "status": "final"
+    },
+    "CliYes": {
+      "text": "हाँ",
+      "context": "Human-readable CLI output (CliYes); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNo": {
+      "text": "नहीं",
+      "context": "Human-readable CLI output (CliNo); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliHostCopiesLine": {
+      "text": "होस्ट पिक्सेल कॉपी: डिकोडर={decoder}, एन्कोडर={encoder}",
+      "context": "Human-readable CLI output (CliHostCopiesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "decoder",
+        "encoder"
+      ],
+      "status": "final"
+    },
+    "CliFrucLine": {
+      "text": "fruc: बैकएंड={backend}, इंटरपोलेटेड={interpolated}, सीन कट={scene_cuts}, विफल={failures}",
+      "context": "Human-readable CLI output (CliFrucLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "backend",
+        "failures",
+        "interpolated",
+        "scene_cuts"
+      ],
+      "status": "final"
+    },
+    "CliElapsedLine": {
+      "text": "समय: {milliseconds} ms",
+      "context": "Human-readable CLI output (CliElapsedLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "milliseconds"
+      ],
+      "status": "final"
+    },
+    "CliProgressKnown": {
+      "text": "\r[ट्रांसकोड] {percent}% ({encoded}/{total} फ़्रेम, {fps} FPS)",
+      "context": "Human-readable CLI output (CliProgressKnown); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "encoded",
+        "fps",
+        "percent",
+        "total"
+      ],
+      "status": "final"
+    },
+    "CliProgressUnknown": {
+      "text": "\r[ट्रांसकोड] {encoded} फ़्रेम एन्कोडेड ({fps} FPS)",
+      "context": "Human-readable CLI output (CliProgressUnknown); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "encoded",
+        "fps"
+      ],
+      "status": "final"
+    },
+    "CliShimLine": {
+      "text": "shim: {path} (ABI {version})",
+      "context": "Human-readable CLI output (CliShimLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path",
+        "version"
+      ],
+      "status": "final"
+    },
+    "CliResultLine": {
+      "text": "परिणाम: {result} ({label})",
+      "context": "Human-readable CLI output (CliResultLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "label",
+        "result"
+      ],
+      "status": "final"
+    },
+    "CliDiagnosticLine": {
+      "text": "डायग्नोस्टिक: {detail}",
+      "context": "Human-readable CLI output (CliDiagnosticLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliSummaryLine": {
+      "text": "सारांश: {summary}",
+      "context": "Human-readable CLI output (CliSummaryLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "summary"
+      ],
+      "status": "final"
+    },
+    "CliDeviceLine": {
+      "text": "डिवाइस: {device}",
+      "context": "Human-readable CLI output (CliDeviceLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "device"
+      ],
+      "status": "final"
+    },
+    "CliComputeLine": {
+      "text": "कंप्यूट: sm_{major}{minor}",
+      "context": "Human-readable CLI output (CliComputeLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "major",
+        "minor"
+      ],
+      "status": "final"
+    },
+    "CliVramLine": {
+      "text": "VRAM: {mib} MiB",
+      "context": "Human-readable CLI output (CliVramLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "mib"
+      ],
+      "status": "final"
+    },
+    "CliCudaLine": {
+      "text": "CUDA: {version}",
+      "context": "Human-readable CLI output (CliCudaLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "version"
+      ],
+      "status": "final"
+    },
+    "CliCapabilitiesLine": {
+      "text": "क्षमताएँ: {capabilities}",
+      "context": "Human-readable CLI output (CliCapabilitiesLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "capabilities"
+      ],
+      "status": "final"
+    },
+    "CliComponentsTitle": {
+      "text": "घटक:",
+      "context": "Human-readable CLI output (CliComponentsTitle); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliComponentLine": {
+      "text": "[{present}] {name}{version}{note}",
+      "context": "Human-readable CLI output (CliComponentLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "name",
+        "note",
+        "present",
+        "version"
+      ],
+      "status": "final"
+    },
+    "CliBuildingRifeEngine": {
+      "text": "RIFE TensorRT इंजन बना रहा है...",
+      "context": "Human-readable CLI output (CliBuildingRifeEngine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliOnnxLine": {
+      "text": "ONNX: {path}",
+      "context": "Human-readable CLI output (CliOnnxLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliEngineLine": {
+      "text": "इंजन: {path}",
+      "context": "Human-readable CLI output (CliEngineLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "path"
+      ],
+      "status": "final"
+    },
+    "CliProfileOptLine": {
+      "text": "प्रोफ़ाइल (Opt): {width}x{height}",
+      "context": "Human-readable CLI output (CliProfileOptLine); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "height",
+        "width"
+      ],
+      "status": "final"
+    },
+    "CliBuildFailed": {
+      "text": "RIFE इंजन बिल्ड विफल (कोड {code}): {detail}",
+      "context": "Human-readable CLI output (CliBuildFailed); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "code",
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliBuildSucceeded": {
+      "text": "बिल्ड सफल।",
+      "context": "Human-readable CLI output (CliBuildSucceeded); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliBridgeLoadFailed": {
+      "text": "NGX bridge DLL लोड नहीं हो सकी: {detail}",
+      "context": "Human-readable CLI output (CliBridgeLoadFailed); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "CliRifeApiUnsupported": {
+      "text": "लोड की गई NGX bridge DLL RIFE API का समर्थन नहीं करती",
+      "context": "Human-readable CLI output (CliRifeApiUnsupported); keep machine-readable keys, flags, and hardware identifiers unchanged.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterSupportedMedia": {
+      "text": "सभी समर्थित मीडिया",
+      "context": "File type label in the Win32 file picker (GuiFilterSupportedMedia).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterMp4": {
+      "text": "MP4 वीडियो",
+      "context": "File type label in the Win32 file picker (GuiFilterMp4).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterMatroska": {
+      "text": "Matroska वीडियो",
+      "context": "File type label in the Win32 file picker (GuiFilterMatroska).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterLut": {
+      "text": "3D LUT",
+      "context": "File type label in the Win32 file picker (GuiFilterLut).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterEngine": {
+      "text": "TensorRT इंजन",
+      "context": "File type label in the Win32 file picker (GuiFilterEngine).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "GuiFilterAllFiles": {
+      "text": "सभी फ़ाइलें",
+      "context": "File type label in the Win32 file picker (GuiFilterAllFiles).",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliNoCapabilities": {
+      "text": "कोई नहीं",
+      "context": "Human-readable CLI text when the detected device exposes no optional capabilities.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "CliIntegerConstraint": {
+      "text": "[{min}..{max}, {default_label}={value}]",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "default_label",
+        "max",
+        "min",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliEnumConstraint": {
+      "text": "{{{options}, {default_label}={value}}}",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "default_label",
+        "options",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliBooleanConstraint": {
+      "text": "[{type}, {default_label}={value}]",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "default_label",
+        "type",
+        "value"
+      ],
+      "status": "final"
+    },
+    "CliStringConstraint": {
+      "text": "[{type}]",
+      "context": "Constraint format for an option in CLI help; placeholders describe the full localized range or default.",
+      "placeholders": [
+        "type"
+      ],
+      "status": "final"
+    },
+    "GuiJobEnqueueFailed": {
+      "text": "जॉब जोड़ी नहीं जा सकी: {detail}",
+      "context": "Win32 dialog shown when the job queue rejects a new job.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "GuiTranscodeFailed": {
+      "text": "ट्रांसकोड विफल: {detail}",
+      "context": "Win32 dialog shown after a transcode job fails.",
+      "placeholders": [
+        "detail"
+      ],
+      "status": "final"
+    },
+    "GuiUnknownError": {
+      "text": "अज्ञात त्रुटि",
+      "context": "Fallback detail for a failed job that provides no diagnostic text.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "PipelineCardDecode": {
+      "text": "डिकोड",
+      "context": "Pipeline card title for the decode stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardVsr": {
+      "text": "RTX VSR",
+      "context": "Pipeline card title for the VSR stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardFg": {
+      "text": "फ़्रेम जनरेशन",
+      "context": "Pipeline card title for the frame generation stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardTrueHdr": {
+      "text": "TrueHDR",
+      "context": "Pipeline card title for the TrueHDR stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardLut": {
+      "text": "3D LUT",
+      "context": "Pipeline card title for the 3D LUT stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineCardEncode": {
+      "text": "एनकोड",
+      "context": "Pipeline card title for the encode stage in the shared card track.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectEndpoints": {
+      "text": "डिकोड और एनकोड कार्ड सिरों पर स्थिर हैं।",
+      "context": "Reason shown when a dropped pipeline card order is rejected: decode and encode are fixed endpoints.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectAiOrder": {
+      "text": "VSR और फ़्रेम जनरेशन का क्रम पाइपलाइन योजना से मेल खाना चाहिए।",
+      "context": "Reason shown when a dropped pipeline card order is rejected: the VSR and frame generation order conflicts with the plan.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectColorAfterAi": {
+      "text": "TrueHDR और 3D LUT को AI चरणों के बाद ही रहना चाहिए।",
+      "context": "Reason shown when a dropped pipeline card order is rejected: TrueHDR or 3D LUT placed before the AI stages.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectColorOrder": {
+      "text": "TrueHDR must stay before the 3D LUT.",
+      "context": "Reason shown when a dropped pipeline card order is rejected: TrueHDR placed after the 3D LUT.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "PipelineRejectUnknownStage": {
+      "text": "यह कार्ड क्रम मान्य पाइपलाइन नहीं है।",
+      "context": "Reason shown when a dropped pipeline card order is rejected: the order is not a valid pipeline.",
+      "placeholders": [],
+      "status": "draft"
+    }
+  }
+}

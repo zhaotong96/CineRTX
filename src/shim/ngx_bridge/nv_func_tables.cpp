@@ -7,7 +7,6 @@
 #include <mutex>
 #include <type_traits>
 
-#if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -15,9 +14,6 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-#else
-#include <dlfcn.h>
-#endif
 
 namespace rtx_ngx::nv_cuda {
 
@@ -28,10 +24,12 @@ constexpr NvCuResult kCudaNotReady = 3;
 NvCuResult (*g_init)(unsigned int) = nullptr;
 NvCuResult (*g_device_get)(int*, int) = nullptr;
 NvCuResult (*g_ctx_get_current)(NvCuContext*) = nullptr;
+NvCuResult (*g_ctx_get_device)(int*) = nullptr;
 NvCuResult (*g_ctx_set_current)(NvCuContext) = nullptr;
 NvCuResult (*g_ctx_push_current)(NvCuContext) = nullptr;
 NvCuResult (*g_ctx_pop_current)(NvCuContext*) = nullptr;
 NvCuResult (*g_primary_ctx_retain)(NvCuContext*, int) = nullptr;
+NvCuResult (*g_primary_ctx_release)(NvCuContext) = nullptr;
 NvCuResult (*g_module_load_data)(NvCuModule*, const void*) = nullptr;
 NvCuResult (*g_module_get_function)(NvCuFunction*, NvCuModule, const char*) = nullptr;
 NvCuResult (*g_module_unload)(NvCuModule) = nullptr;
@@ -59,7 +57,6 @@ bool g_module_api_loaded = false;
 void ensureLoaded() noexcept {
     static std::once_flag once;
     std::call_once(once, []() noexcept {
-#if defined(_WIN32)
         HMODULE h = LoadLibraryExW(L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!h) return;
         auto load = [h](auto& fn, const char* primary, const char* fallback = nullptr) noexcept {
@@ -67,23 +64,17 @@ void ensureLoaded() noexcept {
             if (!p && fallback) p = GetProcAddress(h, fallback);
             fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(p);
         };
-#else
-        void* h = dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL);
-        if (!h) return;
-        auto load = [h](auto& fn, const char* primary, const char* fallback = nullptr) noexcept {
-            void* p = dlsym(h, primary);
-            if (!p && fallback) p = dlsym(h, fallback);
-            fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(p);
-        };
-#endif
+
         g_driver_available = true;
         load(g_init, "cuInit");
         load(g_device_get, "cuDeviceGet");
         load(g_ctx_get_current, "cuCtxGetCurrent");
+        load(g_ctx_get_device, "cuCtxGetDevice");
         load(g_ctx_set_current, "cuCtxSetCurrent");
         load(g_ctx_push_current, "cuCtxPushCurrent_v2", "cuCtxPushCurrent");
         load(g_ctx_pop_current, "cuCtxPopCurrent_v2", "cuCtxPopCurrent");
         load(g_primary_ctx_retain, "cuDevicePrimaryCtxRetain");
+        load(g_primary_ctx_release, "cuDevicePrimaryCtxRelease_v2", "cuDevicePrimaryCtxRelease");
         load(g_module_load_data, "cuModuleLoadData");
         load(g_module_get_function, "cuModuleGetFunction");
         load(g_module_unload, "cuModuleUnload");
@@ -117,10 +108,12 @@ bool moduleApiLoaded() noexcept { ensureLoaded(); return g_module_api_loaded; }
 NvCuResult init(unsigned int flags) noexcept { ensureLoaded(); return g_init ? g_init(flags) : kCudaNotReady; }
 NvCuResult deviceGet(int* device, int ordinal) noexcept { ensureLoaded(); return g_device_get ? g_device_get(device, ordinal) : kCudaNotReady; }
 NvCuResult ctxGetCurrent(NvCuContext* ctx) noexcept { ensureLoaded(); return g_ctx_get_current ? g_ctx_get_current(ctx) : kCudaNotReady; }
+NvCuResult ctxGetDevice(int* device) noexcept { ensureLoaded(); return g_ctx_get_device ? g_ctx_get_device(device) : kCudaNotReady; }
 NvCuResult ctxSetCurrent(NvCuContext ctx) noexcept { ensureLoaded(); return g_ctx_set_current ? g_ctx_set_current(ctx) : kCudaNotReady; }
 NvCuResult ctxPushCurrent(NvCuContext ctx) noexcept { ensureLoaded(); return g_ctx_push_current ? g_ctx_push_current(ctx) : kCudaNotReady; }
 NvCuResult ctxPopCurrent(NvCuContext* ctx) noexcept { ensureLoaded(); return g_ctx_pop_current ? g_ctx_pop_current(ctx) : kCudaNotReady; }
 NvCuResult primaryCtxRetain(NvCuContext* ctx, int device) noexcept { ensureLoaded(); return g_primary_ctx_retain ? g_primary_ctx_retain(ctx, device) : kCudaNotReady; }
+NvCuResult primaryCtxRelease(NvCuContext ctx) noexcept { ensureLoaded(); return g_primary_ctx_release ? g_primary_ctx_release(ctx) : kCudaNotReady; }
 NvCuResult moduleLoadData(NvCuModule* mod, const void* image) noexcept { ensureLoaded(); return g_module_load_data ? g_module_load_data(mod, image) : kCudaNotReady; }
 NvCuResult moduleGetFunction(NvCuFunction* fn, NvCuModule mod, const char* name) noexcept { ensureLoaded(); return g_module_get_function ? g_module_get_function(fn, mod, name) : kCudaNotReady; }
 NvCuResult moduleUnload(NvCuModule mod) noexcept { ensureLoaded(); return g_module_unload ? g_module_unload(mod) : kCudaNotReady; }

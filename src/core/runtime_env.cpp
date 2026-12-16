@@ -24,7 +24,7 @@ namespace rtx {
 
 void initRuntimeEnvironment() noexcept {
 // 1. C++ global locale configuration with multi-stage fallback.
-// On Linux/glibc, constructing std::locale with a non-existent name throws
+// Constructing std::locale with a non-existent name can throw
 // std::runtime_error. To guarantee noexcept contract is never violated,
 // catch all exceptions and try standard fallback names before falling back to classic().
     try {

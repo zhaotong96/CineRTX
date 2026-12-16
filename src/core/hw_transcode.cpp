@@ -2,7 +2,8 @@
 // Copyright (C) 2026 RTX Transcode Engine contributors
 
 #include "hw_transcode_internal.h"
-#include "rtx/vram_scheduler.h"
+#include "rtx/param_schema.h"
+#include "rtx/string_utils.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -45,25 +46,7 @@ ErrorCode mapShimResult(RtxResult r) {
         default: return ErrorCode::Internal;
     }
 }
-const char* shimResultName(RtxResult r) {
-    switch (r) {
-        case RTX_OK: return "RTX_OK";
-        case RTX_ERR_INVALID_ARGUMENT: return "RTX_ERR_INVALID_ARGUMENT";
-        case RTX_ERR_NOT_FOUND: return "RTX_ERR_NOT_FOUND";
-        case RTX_ERR_IO: return "RTX_ERR_IO";
-        case RTX_ERR_UNSUPPORTED: return "RTX_ERR_UNSUPPORTED";
-        case RTX_ERR_DLL_MISSING: return "RTX_ERR_DLL_MISSING";
-        case RTX_ERR_ARCH_UNSUPPORTED: return "RTX_ERR_ARCH_UNSUPPORTED";
-        case RTX_ERR_DRIVER_TOO_OLD: return "RTX_ERR_DRIVER_TOO_OLD";
-        case RTX_ERR_DEVICE_LOST: return "RTX_ERR_DEVICE_LOST";
-        case RTX_ERR_OUT_OF_MEMORY: return "RTX_ERR_OUT_OF_MEMORY";
-        case RTX_ERR_NGX: return "RTX_ERR_NGX";
-        case RTX_ERR_RESERVED_11: return "RTX_ERR_RESERVED_11";
-        case RTX_ERR_NOT_IMPLEMENTED: return "RTX_ERR_NOT_IMPLEMENTED";
-        case RTX_ERR_INTERNAL: return "RTX_ERR_INTERNAL";
-        default: return "RTX_ERR_UNKNOWN";
-    }
-}
+const char* shimResultName(RtxResult r) { return rtxResultName(r); }
 std::string describe(const char* op, RtxResult res, const char* detail) {
     std::string m = std::string(op) + " failed: " + shimResultName(res);
     if (detail && detail[0]) { m += " ("; m += detail; m += ")"; }
@@ -110,32 +93,20 @@ Rational chooseFrameRate(const HwTranscodeOptions& options, const MediaInfo& inf
     }
     return src_fps;
 }
-std::string jsonEscape(const std::string& value) {
-    std::string output; output.reserve(value.size());
-    for (const char raw : value) {
-        const unsigned char c = static_cast<unsigned char>(raw);
-        if (c == '"') output += "\"";
-        else if (c == '\\') output += "\\\\";
-        else if (c == '\n') output += "\\n";
-        else if (c == '\r') output += "\\r";
-        else if (c == '\t') output += "\\t";
-        else if (c < 0x20 || c >= 0x80) { output += std::format("\\u{:04x}", static_cast<unsigned int>(c)); }
-        else output += static_cast<char>(c);
-    }
-    return output;
-}
+std::string jsonEscape(const std::string& value) { return rtx::str::escapeJson(value); }
 std::string HwTranscodeReport::toJson() const {
     return std::format(
         "{{\n  \"backend\": \"{}\", \"device\": \"{}\", \"path\": \"{}\", \"input_container\": \"{}\", \"output_container\": \"{}\", \"input_codec\": \"{}\", \"output_codec\": \"{}\",\n"
         "  \"input_width\": {}, \"input_height\": {}, \"output_width\": {}, \"output_height\": {}, \"output_bit_depth\": {}, \"packets_read\": {}, \"packets_written\": {}, \"frames_decoded\": {}, \"frames_encoded\": {}, \"bitstream_bytes\": {},\n"
-        "  \"decoder_device_to_device_bytes\": {}, \"decoder_device_to_host_bytes\": {}, \"decoder_host_pixel_copies\": {}, \"encoder_host_to_device_bytes\": {}, \"encoder_host_pixel_copies\": {}, \"zero_copy_main_loop\": {},\n"
+        "  \"decoder_device_to_device_bytes\": {}, \"decoder_device_to_host_bytes\": {}, \"decoder_host_pixel_copies\": {}, \"encoder_host_to_device_bytes\": {}, \"encoder_host_pixel_copies\": {}, \"preview_readback_bytes\": {}, \"preview_readback_count\": {}, \"zero_copy_main_loop\": {},\n"
         "  \"elapsed_ms\": {}, \"main_loop_ms\": {}, \"remaster_preprocess_ms\": {}, \"remaster_ngx_ms\": {}, \"remaster_pack_kernel_ms\": {}, \"remaster_frame_ms\": {}, \"remaster_pack_kernel_max_ms\": {},\n"
         "  \"remaster_pack_launches\": {}, \"vsr_quality\": {}, \"measured_max_cll_nits\": {}, \"measured_max_fall_nits\": {}, \"frames_interpolated\": {}, \"fruc_scene_cuts\": {}, \"fruc_failures\": {}, \"fruc_backend\": \"{}\"\n}}\n",
         jsonEscape(backend), jsonEscape(device), jsonEscape(path), jsonEscape(input_container), jsonEscape(output_container),
         jsonEscape(input_codec), jsonEscape(output_codec), input_width, input_height, output_width, output_height, output_bit_depth,
         packets_read, packets_written, frames_decoded, frames_encoded, bitstream_bytes,
         decoder_device_to_device_bytes, decoder_device_to_host_bytes, decoder_host_pixel_copies,
-        encoder_host_to_device_bytes, encoder_host_pixel_copies, zero_copy_main_loop ? "true" : "false",
+        encoder_host_to_device_bytes, encoder_host_pixel_copies, preview_readback_bytes,
+        preview_readback_count, zero_copy_main_loop ? "true" : "false",
         elapsed_ms, main_loop_ms, remaster_preprocess_ms, remaster_ngx_ms, remaster_pack_kernel_ms,
         remaster_frame_ms, remaster_pack_kernel_max_ms, remaster_pack_launches, vsr_quality,
         measured_max_cll_nits, measured_max_fall_nits, frames_interpolated, fruc_scene_cuts, fruc_failures, jsonEscape(fruc_backend));
@@ -198,14 +169,6 @@ Result<void> NvidiaTranscodeSession::configure(
         return err(ErrorCode::DllMissing, "no NVIDIA CUDA device is available to rtx_shim", diagnostics_.summary);
     }
     report.device = diagnostics_.device.name;
-    {
-        const VramScheduler budget_probe = makeVramScheduler(kDefaultDxgiVramBudgetBytes, kVramMinDwellFrames);
-        logInfo(std::format("VRAM hysteresis policy armed: budget={} MiB, high82={} MiB, low68={} MiB, dwell={}f",
-                            vramDxgiBudgetBytes(budget_probe) / (1024ull * 1024ull),
-                            vramHighWatermarkBytes(budget_probe) / (1024ull * 1024ull),
-                            vramLowWatermarkBytes(budget_probe) / (1024ull * 1024ull),
-                            kVramMinDwellFrames));
-    }
 
     if (options_.codec == VideoCodec::AV1 && !options_.use_cpu_encoder &&
         (diagnostics_.device.compute_major < 8 ||

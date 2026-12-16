@@ -160,8 +160,7 @@ set(_need_build_ffmpeg FALSE)
 # 2. 检查静态物料是否已构建且合规
 set(_required_ffmpeg_libs avformat avcodec avutil swresample)
 
-if(WIN32)
-    if(NOT EXISTS "${_ffmpeg_lib_dir}/.rtx-static-crt")
+if(NOT EXISTS "${_ffmpeg_lib_dir}/.rtx-static-crt")
 # CRT provenance gate.  The product is linked with the static CRT (/MT);
 # FFmpeg archives built with /MD carry /DEFAULTLIB:MSVCRT and unresolved
 # __imp_* references that the linker cannot satisfy from libucrt.lib.  The
@@ -906,37 +905,3 @@ exit /b %errorlevel%
             $<$<NOT:$<CONFIG:Debug>>:/OPT:REF /OPT:ICF>
         )
     endif()
-else()
-    find_package(PkgConfig QUIET)
-    if(PKG_CONFIG_FOUND)
-        pkg_check_modules(FFMPEG_STATIC QUIET libavformat libavcodec libswresample libavutil)
-# Linux GCC / Clang: the distribution packages are the supported supply
-# chain.  CI installs pkg-config plus the four -dev packages; a host without
-# them cannot configure, which is intended (the media layer is unconditional).
-    endif()
-
-    if(FFMPEG_STATIC_FOUND)
-        add_library(rtx_ffmpeg_static INTERFACE)
-        add_library(rtx::ffmpeg_static ALIAS rtx_ffmpeg_static)
-        target_include_directories(rtx_ffmpeg_static SYSTEM INTERFACE ${FFMPEG_STATIC_INCLUDE_DIRS})
-        if(FFMPEG_STATIC_STATIC_LIBRARIES)
-            target_link_libraries(rtx_ffmpeg_static INTERFACE ${FFMPEG_STATIC_STATIC_LIBRARIES} pthread m dl)
-            message(STATUS "[CineRTX-FFmpeg] Linux: libav*.a present, linking statically")
-# Prefer the fully static link set when the distribution ships the .a
-# archives.  Where it does not, the shared objects are linked and the
-# binary is not self-contained; Gate 3.0 self-containment is a Windows
-# product claim, not a Linux one.
-        else()
-            target_link_libraries(rtx_ffmpeg_static INTERFACE ${FFMPEG_STATIC_LIBRARIES} pthread m dl)
-            message(WARNING
-                "[CineRTX-FFmpeg] Linux: no libav*.a archives found; linking the shared "
-                "FFmpeg libraries, so the Linux binary is not self-contained.")
-        endif()
-    else()
-        message(FATAL_ERROR
-            "[CineRTX-FFmpeg] FFmpeg development packages were not found via pkg-config.\n"
-            "  Debian/Ubuntu: sudo apt-get install -y pkg-config libavformat-dev libavcodec-dev libswresample-dev libavutil-dev\n"
-            "  Fedora/RHEL:   sudo dnf install -y pkgconf-pkg-config ffmpeg-devel\n"
-            "The media container layer is unconditional; a build without it is not a CineRTX binary.")
-    endif()
-endif()

@@ -96,6 +96,7 @@ CUresult (*g_cu_ctx_get_current)(CUcontext*) = nullptr;
 CUresult (*g_cu_ctx_set_current)(CUcontext) = nullptr;
 CUresult (*g_cu_primary_ctx_retain)(CUcontext*, CUdevice) = nullptr;
 CUresult (*g_cu_primary_ctx_set_flags)(CUdevice, unsigned int) = nullptr;
+CUresult (*g_cu_primary_ctx_release)(CUdevice) = nullptr;
 CUresult (*g_cu_import_ext_mem)(CUexternalMemory*, const CUDA_EXTERNAL_MEMORY_HANDLE_DESC*) = nullptr;
 CUresult (*g_cu_get_mapped_mip)(CUmipmappedArray*, CUexternalMemory, const CUDA_EXTERNAL_MEMORY_MIPMAPPED_ARRAY_DESC*) = nullptr;
 CUresult (*g_cu_get_mapped_buf)(CUdeviceptr*, CUexternalMemory, const CUDA_EXTERNAL_MEMORY_BUFFER_DESC*) = nullptr;
@@ -146,6 +147,7 @@ bool loadCudaApi(std::string* error) {
     load(g_cu_ctx_set_current, "cuCtxSetCurrent");
     load(g_cu_primary_ctx_retain, "cuDevicePrimaryCtxRetain");
     load(g_cu_primary_ctx_set_flags, "cuDevicePrimaryCtxSetFlags");
+    load(g_cu_primary_ctx_release, "cuDevicePrimaryCtxRelease");
     load(g_cu_import_ext_mem, "cuImportExternalMemory");
     load(g_cu_get_mapped_mip, "cuExternalMemoryGetMappedMipmappedArray");
     load(g_cu_get_mapped_buf, "cuExternalMemoryGetMappedBuffer");
@@ -191,7 +193,9 @@ const char* cudaErrorName(CUresult result) {
     return name;
 }
 
-bool ensureCudaContext(std::string* error) {
+// Always takes its own primary-context reference: a context that is merely current on this
+// thread may be released by its owner, which would leave the bridge holding a dead handle.
+bool ensureCudaContext(std::string* error, int* retained_device) {
     if (!g_cu_init && !loadCudaApi(error)) return false;
     if (!g_cu_device_get || !g_cu_primary_ctx_retain || !g_cu_ctx_set_current) {
         if (error) *error = "CUDA driver lacks context API";
@@ -201,9 +205,6 @@ bool ensureCudaContext(std::string* error) {
         if (error) *error = "cuInit failed";
         return false;
     }
-    CUcontext current = nullptr;
-    if (g_cu_ctx_get_current) g_cu_ctx_get_current(&current);
-    if (current) return true;
     CUdevice device = 0;
     CUcontext primary = nullptr;
     if (g_cu_device_get(&device, 0) != CUDA_SUCCESS) {
@@ -217,6 +218,7 @@ bool ensureCudaContext(std::string* error) {
         if (error) *error = "cannot retain CUDA primary context";
         return false;
     }
+    if (retained_device) *retained_device = static_cast<int>(device);
     g_cu_ctx_set_current(primary);
     return true;
 }
@@ -297,7 +299,9 @@ uint64_t D3D12Interop::previewRingDevicePtr(size_t slot) const noexcept {
 bool D3D12Interop::create(const RtxNgxBridgeConfig& config, std::string* error) {
     if (!loadD3D12Api(error) || !loadCudaApi(error)) return false;
     if (!create_device(config.luid, error)) return false;
-    if (!ensureCudaContext(error)) return false;
+    int retained_device = -1;
+    if (!ensureCudaContext(error, &retained_device)) return false;
+    cuda_primary_device_ = retained_device;
     if (g_cu_ctx_get_current) {
         (void)g_cu_ctx_get_current(reinterpret_cast<CUcontext*>(&cuda_context_));
     }
@@ -1120,6 +1124,10 @@ void D3D12Interop::release() {
     if (queue_) { as<ID3D12CommandQueue>(queue_)->Release(); queue_ = nullptr; }
     if (device_) { as<ID3D12Device>(device_)->Release(); device_ = nullptr; }
     cuda_context_ = nullptr;
+    if (cuda_primary_device_ >= 0 && g_cu_primary_ctx_release) {
+        (void)g_cu_primary_ctx_release(static_cast<CUdevice>(cuda_primary_device_));
+    }
+    cuda_primary_device_ = -1;
 }
 
 bool interopPrerequisitesAvailable() {

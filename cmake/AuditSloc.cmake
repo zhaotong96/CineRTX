@@ -18,12 +18,17 @@ endif()
 # 1. Collect fixed canonical source set
 file(GLOB_RECURSE _sloc_include
     "${REPO_ROOT}/include/*.h"
-    "${REPO_ROOT}/include/*.hpp")
+    "${REPO_ROOT}/include/*.hpp"
+    "${REPO_ROOT}/include/*.cuh")
 
 file(GLOB_RECURSE _sloc_src
     "${REPO_ROOT}/src/*.h"
     "${REPO_ROOT}/src/*.hpp"
-    "${REPO_ROOT}/src/*.cpp")
+    "${REPO_ROOT}/src/*.cpp"
+    "${REPO_ROOT}/src/*.cu"
+    "${REPO_ROOT}/src/*.cuh"
+    "${REPO_ROOT}/src/*.hlsl"
+    "${REPO_ROOT}/src/*.ptx")
 
 file(GLOB_RECURSE _sloc_tests
     "${REPO_ROOT}/tests/*.h"

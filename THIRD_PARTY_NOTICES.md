@@ -1,0 +1,17 @@
+# Third-Party Notices
+
+CineRTX is licensed under **GPL-3.0-or-later WITH Plugin-Exception** (see
+`LICENSE` and `COPYING.EXCEPTION`). The components below are referenced or
+redistributed by this repository and remain under their own license terms.
+Each component's original copyright and permission notices are retained in
+its files.
+
+| Component | Location | License | Notes |
+|---|---|---|---|
+| FFmpeg | `third_party/ffmpeg` (submodule) | LGPL-2.1-or-later as built; GPL-2.0-or-later or later if configured with `--enable-gpl` | Multimedia framework, copyright the FFmpeg developers. Upstream: https://ffmpeg.org |
+| nv-codec-headers | `third_party/nv-codec-headers` (submodule) | MIT | NVIDIA Video Codec SDK headers, Copyright (c) NVIDIA Corporation. Upstream: https://git.videolan.org/?p=ffmpeg/nv-codec-headers |
+| NVIDIA TensorRT headers | `cmake/cuda_headers/` | Apache-2.0 (most headers); MIT (`NvOnnxParser.h`) | Copyright (c) NVIDIA CORPORATION & AFFILIATES. Kept only for host-build header compatibility; no NVIDIA binary is distributed. |
+
+Build-time toolchains (MSVC, CMake, Ninja, Zig) are provided by the build host
+or downloaded by the build scripts and are not redistributed in this
+repository.

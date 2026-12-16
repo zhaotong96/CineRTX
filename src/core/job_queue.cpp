@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH Plugin-Exception
 #include "rtx/job_queue.h"
 #include "rtx/io.h"
+#include "rtx/logger.h"
 #include "rtx/render_graph.h"
 #include "rtx/string_utils.h"
 
@@ -200,19 +201,46 @@ void EncoderJobQueue::startWorker() {
     std::lock_guard<std::mutex> lock(mutex_);
     if (worker_active_.load()) return;
     stop_all_requested_.store(false);
-    skip_current_requested_.store(false);
     worker_active_.store(true);
-    if (worker_thread_.joinable()) worker_thread_.join();
-    worker_thread_ = std::thread([this]() { workerLoop(); });
+    for (std::thread& worker : worker_threads_) {
+        if (worker.joinable()) worker.join();
+    }
+    worker_threads_.clear();
+    const std::uint32_t count = max_concurrent_jobs_ > 0 ? max_concurrent_jobs_ : 1u;
+    live_workers_.store(count);
+    for (std::uint32_t index = 0; index < count; ++index) {
+        worker_threads_.emplace_back([this]() { workerLoop(); });
+    }
 }
 
-void EncoderJobQueue::skipCurrentJob() { skip_current_requested_.store(true); }
+void EncoderJobQueue::setMaxConcurrentJobs(std::uint32_t max_jobs) noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!worker_active_.load()) {
+        max_concurrent_jobs_ = max_jobs > 0 ? max_jobs : 1u;
+    }
+}
+
+std::uint32_t EncoderJobQueue::maxConcurrentJobs() const noexcept {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return max_concurrent_jobs_;
+}
+
+void EncoderJobQueue::skipCurrentJob() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (std::atomic<bool>* cancel : running_cancel_) {
+        if (cancel != nullptr) cancel->store(true);
+    }
+}
 
 void EncoderJobQueue::stopQueue(bool wait_for_idle) {
     stop_all_requested_.store(true);
-    skip_current_requested_.store(true);
+    skipCurrentJob();
     cv_.notify_all();
-    if (wait_for_idle && worker_thread_.joinable()) worker_thread_.join();
+    if (wait_for_idle) {
+        for (std::thread& worker : worker_threads_) {
+            if (worker.joinable()) worker.join();
+        }
+    }
 }
 
 bool EncoderJobQueue::isWorkerRunning() const noexcept { return worker_active_.load(); }
@@ -234,12 +262,13 @@ void EncoderJobQueue::workerLoop() {
     for (;;) {
         uint64_t active_id = 0;
         EncoderJob job_copy{};
+        bool preview_granted = false;
+        std::atomic<bool> job_cancel{false};
         {
             std::unique_lock<std::mutex> lock(mutex_);
             auto it = std::find_if(jobs_.begin(), jobs_.end(),
                 [](const EncoderJob& j) { return encoderJobStatus(j) == JobStatus::Pending; });
             if (it == jobs_.end() || stop_all_requested_.load()) {
-                worker_active_.store(false);
                 break;
             }
             auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr] = *it;
@@ -252,8 +281,10 @@ void EncoderJobQueue::workerLoop() {
             jem.clear();
             active_id = jid;
             job_copy = *it;
+            preview_granted = preview_enabled_.load() && !preview_in_use_;
+            if (preview_granted) preview_in_use_ = true;
+            running_cancel_.push_back(&job_cancel);
         }
-        skip_current_requested_.store(false);
         emit(JobQueueEventKind::JobStarted, job_copy);
 
         const auto& [c_id, c_name, c_inputs, c_exp_out, c_out_dir, c_profile,
@@ -282,9 +313,7 @@ void EncoderJobQueue::workerLoop() {
         }
         if (use_heterogeneous_render_graph) {
             std::vector<RenderGraphSegment> v_segs;
-            std::vector<AudioGraphSegment> a_segs;
             v_segs.reserve(exec_inputs.size());
-            a_segs.reserve(exec_inputs.size());
             int64_t cursor_flicks = 0;
             bool probe_ok = true;
             for (size_t idx = 0; idx < exec_inputs.size(); ++idx) {
@@ -300,9 +329,6 @@ void EncoderJobQueue::workerLoop() {
                 const int64_t dur_flicks = dur_ms * 706305600LL;
                 const std::string utf8_path = rtx::str::pathToUtf8(exec_inputs[idx]);
                 v_segs.emplace_back(utf8_path, 0LL, dur_flicks, cursor_flicks, cursor_flicks + dur_flicks, idx > 0, idx > 0);
-                if (info->audio_streams > 0) {
-                    a_segs.emplace_back(utf8_path, 0LL, dur_flicks, cursor_flicks, cursor_flicks + dur_flicks, 1.0f);
-                }
                 cursor_flicks += dur_flicks;
             }
             if (!probe_ok) {
@@ -322,16 +348,10 @@ void EncoderJobQueue::workerLoop() {
                 if (!c_out_dir.empty() && prof.auto_output) {
                     opts.output_path = c_out_dir / opts.output_path.filename();
                 }
-                opts.cancel = &skip_current_requested_;
+                opts.cancel = &job_cancel;
                 opts.split_ratio = &active_split_ratio_;
-                if (isPreviewEnabled()) {
-                    if (!opts.preview) {
-                        opts.preview = [](const void*, std::uint32_t) {};
-                    }
-                } else {
-                    opts.preview = nullptr;
-                }
-                auto res = runNvidiaRemasterRenderGraph(opts, v_segs, a_segs);
+                opts.preview = isPreviewEnabled();
+                auto res = runNvidiaRemasterRenderGraph(opts, v_segs);
                 if (!res.has_value()) {
                     job_ok = false;
                     err_msg = res.error().toString();
@@ -344,7 +364,7 @@ void EncoderJobQueue::workerLoop() {
         const size_t file_count = std::max<size_t>(1, exec_inputs.size());
 
         for (size_t i = 0; i < exec_inputs.size(); ++i) {
-            if (stop_all_requested_.load() || skip_current_requested_.load()) {
+            if (stop_all_requested_.load() || job_cancel.load()) {
                 job_ok = false;
                 err_msg = "Cancelled";
                 break;
@@ -364,15 +384,9 @@ void EncoderJobQueue::workerLoop() {
             if (!c_out_dir.empty() && prof.auto_output) {
                 opts.output_path = c_out_dir / opts.output_path.filename();
             }
-            opts.cancel = &skip_current_requested_;
+            opts.cancel = &job_cancel;
             opts.split_ratio = &active_split_ratio_;
-            if (isPreviewEnabled()) {
-                if (!opts.preview) {
-                    opts.preview = [](const void*, std::uint32_t) {};
-                }
-            } else {
-                opts.preview = nullptr;
-            }
+            opts.preview = preview_granted;
 
             auto last_prog_emit = std::chrono::steady_clock::now() - std::chrono::seconds(1);
             opts.progress = [this, active_id, i, file_count, &last_prog_emit](const HwTranscodeProgress& p) {
@@ -410,7 +424,28 @@ void EncoderJobQueue::workerLoop() {
                 if (found) emit(JobQueueEventKind::JobProgress, prog_snap);
             };
 
+            // Phase 14 (P-2): VRAM gate driven by the real allocation result.  On
+            // out-of-memory, wait for a running job to finish (freeing memory) and
+            // retry; with no other running job nothing can free memory, so the
+            // real error is reported and the retry terminates.
             auto res = runner_(opts);
+            while (!res.has_value() && res.error().code == ErrorCode::OutOfMemory &&
+                   !job_cancel.load() && !stop_all_requested_.load()) {
+                bool other_running = false;
+                {
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    other_running = std::any_of(jobs_.begin(), jobs_.end(), [active_id](const EncoderJob& j) {
+                        return encoderJobId(j) != active_id && encoderJobStatus(j) == JobStatus::Running;
+                    });
+                }
+                if (!other_running) break;
+                logWarn(std::format("[Job {}] out of VRAM; retrying after a running job finishes",
+                                    active_id));
+                std::unique_lock<std::mutex> wait_lock(mutex_);
+                cv_.wait_for(wait_lock, std::chrono::milliseconds(100),
+                             [this] { return stop_all_requested_.load(); });
+                res = runner_(opts);
+            }
             if (!res.has_value()) {
                 job_ok = false;
                 err_msg = res.error().toString();
@@ -449,7 +484,7 @@ void EncoderJobQueue::workerLoop() {
                 if (job_ok) {
                     jst = JobStatus::Completed;
                     jtp = 100.0;
-                } else if (skip_current_requested_.load() || stop_all_requested_.load()) {
+                } else if (job_cancel.load() || stop_all_requested_.load()) {
                     jst = JobStatus::Cancelled;
                     jem = err_msg;
                 } else {
@@ -459,14 +494,19 @@ void EncoderJobQueue::workerLoop() {
                 jfr = std::move(reports);
                 fin_snap = *it;
             }
-            const bool more_pending = !stop_all_requested_.load() &&
-                std::any_of(jobs_.begin(), jobs_.end(),
-                    [](const EncoderJob& j) { return encoderJobStatus(j) == JobStatus::Pending; });
-            if (!more_pending) worker_active_.store(false);
         }
         emit(JobQueueEventKind::JobFinished, fin_snap);
-        if (!worker_active_.load()) break;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (preview_granted) preview_in_use_ = false;
+            std::erase(running_cancel_, &job_cancel);
+        }
+        cv_.notify_all();
     }
+    if (live_workers_.fetch_sub(1) == 1u) {
+        worker_active_.store(false);
+    }
+    cv_.notify_all();
 }
 
 

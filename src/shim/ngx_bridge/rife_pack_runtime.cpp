@@ -83,6 +83,19 @@ bool ensureLoaded() {
         return false;
     }
     (void)nv_cuda::init(0);
+    // The kernel cache lives for the process, so it keeps its own primary-context reference: the bridge or
+    // decoder whose context is current here releases its reference long before (ISSUE-031).
+    if (!g_primary_context_retained) {
+        NvCuContext current = nullptr;
+        NvCuContext primary = nullptr;
+        int device = 0;
+        if (nv_cuda::ctxGetCurrent(&current) == kSuccess && current != nullptr &&
+            nv_cuda::ctxGetDevice(&device) == kSuccess &&
+            nv_cuda::primaryCtxRetain(&primary, device) == kSuccess) {
+            g_primary_context = primary;
+            g_primary_context_retained = true;
+        }
+    }
     if (!bindPrimaryContext()) return false;
 
     if (const NvCuResult load_res = nv_cuda::moduleLoadData(&g_module, kRifePackPtx); load_res != kSuccess) {

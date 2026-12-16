@@ -40,30 +40,6 @@
       }
     },
     {
-      "name": "zig-linux",
-      "displayName": "Linux (native compiler; Zig 0.13 fallback)",
-      "inherits": "base",
-      "toolchainFile": "${sourceDir}/cmake/toolchain-zig.cmake",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Linux"
-      }
-    },
-    {
-      "name": "linux-release",
-      "displayName": "Linux native release",
-      "inherits": "base",
-      "condition": {
-        "type": "equals",
-        "lhs": "${hostSystemName}",
-        "rhs": "Linux"
-      },
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
-      }
-    },
-    {
       "name": "windows-msvc",
       "displayName": "Windows MSVC release",
       "generator": "Visual Studio 18 2026",
@@ -82,14 +58,6 @@
       "configurePreset": "zig-windows"
     },
     {
-      "name": "zig-linux",
-      "configurePreset": "zig-linux"
-    },
-    {
-      "name": "linux-release",
-      "configurePreset": "linux-release"
-    },
-    {
       "name": "windows-msvc",
       "configurePreset": "windows-msvc",
       "configuration": "Release"
@@ -103,20 +71,6 @@
     {
       "name": "zig-windows",
       "configurePreset": "zig-windows",
-      "output": {
-        "outputOnFailure": true
-      }
-    },
-    {
-      "name": "zig-linux",
-      "configurePreset": "zig-linux",
-      "output": {
-        "outputOnFailure": true
-      }
-    },
-    {
-      "name": "linux-release",
-      "configurePreset": "linux-release",
       "output": {
         "outputOnFailure": true
       }

@@ -14,6 +14,7 @@
 
 #include "rtx/ngx_remaster.h"
 #include "shim/ngx_bridge_abi.h"
+#include "shim/rife_bucket.h"
 
 namespace {
 
@@ -117,20 +118,20 @@ RTX_TEST(rife_trt_throughput_dual_engine_gate) {
         return {};
     };
 
-    const auto landscape_path = findEngine("rife_v4.25_landscape.engine");
-    const auto portrait_path = findEngine("rife_v4.25_portrait.engine");
-    if (landscape_path.empty() || portrait_path.empty()) {
+    const auto wide_path = findEngine(rtx::rifeBucketEngineFilename(rtx::RifeAspectBucket::Wide));
+    const auto tall_path = findEngine(rtx::rifeBucketEngineFilename(rtx::RifeAspectBucket::Tall));
+    if (wide_path.empty() || tall_path.empty()) {
         std::fprintf(stderr,
-                     "[RIFE-GATE-SKIP] orientation engines not present on this runner; skipping GPU timing\n");
+                     "[RIFE-GATE-SKIP] wide/tall engines not present on this runner; GPU timing not executed\n");
         return;
     }
 
     // GATE-F1: Both engines must be slim single-profile artifacts (< 32 MB).
     std::error_code ec;
-    const uint64_t ls_bytes = std::filesystem::file_size(landscape_path, ec);
-    const uint64_t pt_bytes = std::filesystem::file_size(portrait_path, ec);
-    RTX_CHECK(ls_bytes > 0 && ls_bytes < kMaxCleanEngineBytes);
-    RTX_CHECK(pt_bytes > 0 && pt_bytes < kMaxCleanEngineBytes);
+    const uint64_t wide_bytes = std::filesystem::file_size(wide_path, ec);
+    const uint64_t tall_bytes = std::filesystem::file_size(tall_path, ec);
+    RTX_CHECK(wide_bytes > 0 && wide_bytes < kMaxCleanEngineBytes);
+    RTX_CHECK(tall_bytes > 0 && tall_bytes < kMaxCleanEngineBytes);
 
     rtx::NgxRemasterBridge loader;
     std::string load_err;
@@ -194,6 +195,6 @@ RTX_TEST(rife_trt_throughput_dual_engine_gate) {
         loader.releaseBridge(bridge);
     };
 
-    benchOrientation(landscape_path, 3840u, 2160u, "Landscape-4K");
-    benchOrientation(portrait_path, 2160u, 3840u, "Portrait-4K");
+    benchOrientation(wide_path, 3840u, 2160u, "Wide-4K");
+    benchOrientation(tall_path, 2160u, 3840u, "Tall-4K");
 }

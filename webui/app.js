@@ -6,7 +6,7 @@
 // Architecture: ONE JSON document (`state`, mirrored 1:1 by state.json on the
 // bridge) is the single source of truth.  Three workstation shapes (encoder /
 // player / nle) are views over that same tree, sharing the same binding engine,
-// the same kParamSchema contract and the same SSE runtime events:
+// the same kParamDescriptors contract and the same SSE runtime events:
 //
 //   DOM input  -> set(path, value) -> debounced PUT /api/state  (persist)
 //   backend    -> SSE JSON events -> state.runtime / queue merge (render)
@@ -15,377 +15,78 @@
 "use strict";
 
 /* ========================================================================= *
- *  i18n & parameter metadata — C++ SSOT via GET /api/schema
+ *  i18n - all translated text comes from the shared schema catalog
+ *  (`CineRTX --schema-json` / `/api/schema`, property `i18n.en` / `i18n.zh`).
+ *  Legacy WebUI DOM keys are mapped to StrId names here; no localised text
+ *  is stored in this file.
  * ========================================================================= */
 
-const WUI_I18N_DEFAULTS = {
-  en: {
-    AppTitle: "CineRTX Professional GPU Remaster & NLE Engine",
-    WuiSubtitle: "WebUI · JSON state-driven · fully decoupled from the backend",
-    WuiNavEncoder: "Encoder",
-    WuiNavPlayer: "Player",
-    WuiNavNle: "NLE",
-    WuiEngine: "Engine",
-    WuiProbeRun: "Run probe",
-    LangToggleHint: "Ctrl+L switches language",
-    StatusReady: "Ready",
-    StatusWorking: "Transcoding in progress...",
-    StatusStopping: "Stopping transcode...",
-    StatusCancelled: "Task cancelled",
-    StatusFailed: "Transcode failed",
-    StatusDonePrefix: "Done",
-    StatusSamePath: "Input and output paths are identical; choose another file.",
-    StatusDropFileOnly: "Drop or select a video file first.",
-    StatusGpuProbing: "Probing GPU / NVENC...",
-    StatusProbeOk: "Hardware probe OK",
-    WuiPresetsTitle: "RTX Presets",
-    WuiPresetMasterName: "4K 60fps AV1 HDR10 Master",
-    WuiPresetMasterMeta: "Default Optimal · AV1 CQ22 / 4K / NVOFA 60",
-    WuiPresetRifeName: "4K 60fps RIFE Deep Learning Master",
-    WuiPresetRifeMeta: "RIFE v4.25 · VSR->FG · CQ20",
-    WuiPresetEsportsName: "4K 120fps Esports High-FPS",
-    WuiPresetEsportsMeta: "120 FPS · VSR->FG Fast Topology",
-    WuiPresetCompatName: "2K 60fps HEVC Universal Compat",
-    WuiPresetCompatMeta: "HEVC Main10 CQ22 / 2K / VSR L3",
-    WuiPresetCpuMasterName: "Native Res CPU CRF Master",
-    WuiPresetCpuMasterMeta: "libsvtav1 CRF20 · TrueHDR Lossless",
-    WuiQueueTitle: "Batch Queue",
-    BtnQueueAdd: "+ Enqueue",
-    WuiBtnBatchImport: "Batch Multi-Import",
-    BtnQueueUp: "↑ Up",
-    BtnQueueDown: "↓ Down",
-    BtnQueueRemove: "- Remove",
-    WuiBtnQueueRetry: "↻ Retry",
-    WuiBtnQueueClear: "Clear Completed",
-    BtnQueueSkip: "⏭ Skip Current",
-    ButtonStop: "⏹ Stop Queue",
-    ButtonStart: "▶ Start Transcode",
-    WuiColStatus: "Status",
-    WuiColInput: "Input Files",
-    WuiColPreset: "Codec & Preset",
-    WuiColFruc: "FRUC",
-    WuiColHdr: "HDR Peak",
-    WuiColOutput: "Output",
-    WuiColProgress: "Progress",
-    WuiQueueEmptyTitle: "Queue is empty",
-    WuiQueueEmptyHint: "Click 'Start Transcode' to run a single job with current profile",
-    TelemetryTitle: "Task Telemetry",
-    WuiAbViewport: "A/B Compare Viewport",
-    StatThroughput: "Throughput",
-    StatFrames: "Frames",
-    StatElapsed: "Elapsed",
-    StatZeroCopy: "Zero-Copy",
-    ValueZeroCopyClean: "D2H 0 B - H2D 0 B",
-    ValueHostCopies: "Host copies detected",
-    ValueRunning: "running",
-    ValueDash: "—",
-    ProgressIdle: "—",
-    WuiProbeTitle: "Hardware Probe",
-    WuiReportTitle: "Job Report",
-    WuiLogTitle: "Engine Log",
-    WuiParamsTitle: "Parameters",
-    WuiInspectorDraft: "Draft Mode · Edit parameters then click '+ Enqueue'",
-    WuiInspectorEditingPrefix: "Editing Pending Job",
-    WuiInspectorReadonlyPrefix: "Inspecting Job (Locked)",
-    WuiBtnQueueDeselect: "Back to Draft",
-    WuiWarnRemoveRunning: "Cannot remove a running job directly; use 'Skip' or 'Stop'",
-    WuiGroupIo: "Input / Output",
-    WuiGroupEncoder: "Encoder",
-    WuiGroupVsrFruc: "Super Resolution & FRUC",
-    WuiGroupHdr: "HDR Color Science",
-    ParamInput: "Input File",
-    ParamOutput: "Output File",
-    BtnBrowse: "Browse...",
-    ParamCodec: "Video Codec",
-    OptCodecAv1: "AV1 10-bit (NVENC)",
-    OptCodecHevc: "HEVC Main10 (NVENC)",
-    OptCodecAv1Cpu: "AV1 10-bit CPU (libsvtav1)",
-    OptCodecHevcCpu: "HEVC 10-bit CPU (libx265)",
-    ParamPreset: "Preset",
-    OptPresetP1: "P1 Fastest",
-    OptPresetP2: "P2 Faster",
-    OptPresetP3: "P3 Fast",
-    OptPresetP4: "P4 Medium",
-    OptPresetP5: "P5 Balanced",
-    OptPresetP6: "P6 High Quality",
-    OptPresetP7: "P7 Max Quality",
-    ParamRateControl: "Rate Control",
-    OptRcCq: "CQ Perceptual Quality (Spatial AQ)",
-    OptRcVbr: "VBR Variable Bitrate",
-    OptRcCbr: "CBR Constant Bitrate",
-    OptRcQp: "Constant QP (I/P/B Step)",
-    OptRcCrf: "CRF Pure CPU Master",
-    ParamBitrate: "Bitrate (kbps)",
-    ParamCq: "CQ / QP / CRF Value",
-    ParamResolution: "Resolution",
-    OptRes4k: "4K UHD",
-    OptRes2k: "2K QHD",
-    OptResFhd: "FHD 1080p",
-    OptResNative: "Native",
-    ParamAspect: "Aspect Ratio",
-    OptGeomAuto: "Auto Detect",
-    OptGeomPillar: "Pillarbox",
-    ParamVsrQuality: "VSR Quality",
-    OptVsrQ1: "Level 1",
-    OptVsrQ2: "Level 2",
-    OptVsrQ3: "Level 3",
-    OptVsrQ4: "Level 4",
-    ParamVsr: "Enable RTX VSR",
-    WuiParamFps: "Frame Rate (FRUC)",
-    OptFpsOriginal: "Original FPS",
-    OptFps60Nvofa: "60 FPS NVOFA",
-    OptFps120Nvofa: "120 FPS NVOFA",
-    OptFps60Rife: "60 FPS RIFE",
-    OptFps120Rife: "120 FPS RIFE",
-    ParamPipelineOrder: "Pipeline Topology Order",
-    OptPipeVsrFirst: "VSR -> FG (Upscale First - Default)",
-    OptPipeFgFirst: "FG -> VSR (Interpolate First)",
-    WuiParamRifeEngine: "RIFE Engine",
-    ParamPeakNits: "Peak Luminance (nits)",
-    WuiParamGpu: "GPU Index",
-    WuiParamFrames: "Frame Limit",
-    WuiParamLut: "3D LUT",
-    ParamAudioCopy: "Audio Passthrough",
-    WuiParamHdr10plus: "HDR10+",
-    WuiAutoOutput: "Auto Output Name",
-    WuiPlayerPlaceholder: "Open media to begin A/B quality review",
-    WuiPlayerOpen: "📂 Open",
-    WuiAbSplit: "Split",
-    WuiAbRemaster: "Remaster",
-    WuiAbOriginal: "Original",
-    WuiPlayerSend: "⚡ Send to Encoder",
-    WuiNleBinTitle: "Project Bin",
-    WuiNleTabMedia: "Media",
-    WuiNleImport: "+ Import Media",
-    WuiNleMonitorTitle: "Program Monitor",
-    WuiNleEffectsTitle: "Effect Controls",
-    WuiNleGroupTrim: "Time Trim",
-    WuiNleInMs: "In Point (ms)",
-    WuiNleOutMs: "Out Point (ms)",
-    WuiNleExport: "🚀 Export to Encoder Queue",
-    WuiNleToolSelect: "V Select",
-    WuiNleToolRazor: "C Razor",
-    WuiFsGo: "Go",
-    WuiFsUp: "Up",
-    WuiFsSelectAll: "Select All Videos",
-    WuiFsSelect: "Select",
-    WuiFoot: "state.json · JSON Pipe (HTTP + SSE)",
-    WuiProbeUnavailable: "Probe unavailable",
-    WuiReqFailed: "Request failed",
-  },
-  zh: {
-    AppTitle: "CineRTX 纯 GPU 专业转码与非编引擎",
-    WuiSubtitle: "WebUI · JSON 状态驱动 · 与后端彻底解耦",
-    WuiNavEncoder: "转码器",
-    WuiNavPlayer: "播放器",
-    WuiNavNle: "非编",
-    WuiEngine: "引擎",
-    WuiProbeRun: "运行探针",
-    LangToggleHint: "Ctrl+L 切换语言",
-    StatusReady: "已就绪",
-    StatusWorking: "正在转码...",
-    StatusStopping: "正在停止转码...",
-    StatusCancelled: "任务已取消",
-    StatusFailed: "转码失败",
-    StatusDonePrefix: "完成",
-    StatusSamePath: "输入与输出路径相同，请选择其他文件。",
-    StatusDropFileOnly: "请先拖入或选择视频文件。",
-    StatusGpuProbing: "正在探测 GPU / NVENC...",
-    StatusProbeOk: "硬件探针正常",
-    WuiPresetsTitle: "RTX 预设",
-    WuiPresetMasterName: "4K 60fps AV1 HDR10 母版",
-    WuiPresetMasterMeta: "默认最优 · AV1 CQ22 / 4K / NVOFA 60",
-    WuiPresetRifeName: "4K 60fps RIFE 深度学习臻彩",
-    WuiPresetRifeMeta: "RIFE v4.25 · VSR->FG · CQ20",
-    WuiPresetEsportsName: "4K 120fps 电竞高帧率",
-    WuiPresetEsportsMeta: "120 FPS · VSR->FG 极速拓扑",
-    WuiPresetCompatName: "2K 60fps HEVC 广泛兼容",
-    WuiPresetCompatMeta: "HEVC Main10 CQ22 / 2K / VSR L3",
-    WuiPresetCpuMasterName: "原生分辨率 CPU CRF 母版",
-    WuiPresetCpuMasterMeta: "libsvtav1 CRF20 · TrueHDR 无损",
-    WuiQueueTitle: "编码队列",
-    BtnQueueAdd: "+ 加入队列",
-    WuiBtnBatchImport: "批量多选导入",
-    BtnQueueUp: "↑ 上移",
-    BtnQueueDown: "↓ 下移",
-    BtnQueueRemove: "- 移除任务",
-    WuiBtnQueueRetry: "↻ 重试",
-    WuiBtnQueueClear: "清空已完成",
-    BtnQueueSkip: "⏭ 跳过当前",
-    ButtonStop: "⏹ 停止队列",
-    ButtonStart: "▶ 开始转码",
-    WuiColStatus: "状态",
-    WuiColInput: "输入文件",
-    WuiColPreset: "编码预设",
-    WuiColFruc: "FRUC",
-    WuiColHdr: "HDR 峰值",
-    WuiColOutput: "输出",
-    WuiColProgress: "进度",
-    WuiQueueEmptyTitle: "队列为空",
-    WuiQueueEmptyHint: "直接点击「开始转码」以当前配置单任务启动",
-    TelemetryTitle: "任务遥测",
-    WuiAbViewport: "A/B 对比视口",
-    StatThroughput: "吞吐",
-    StatFrames: "帧数",
-    StatElapsed: "耗时",
-    StatZeroCopy: "零拷贝",
-    ValueZeroCopyClean: "D2H 0 B - H2D 0 B",
-    ValueHostCopies: "检测到主机拷贝",
-    ValueRunning: "运行中",
-    ValueDash: "—",
-    ProgressIdle: "—",
-    WuiProbeTitle: "硬件探针",
-    WuiReportTitle: "任务报告",
-    WuiLogTitle: "引擎日志",
-    WuiParamsTitle: "参数",
-    WuiInspectorDraft: "草稿模式 · 修改后点击「+ 加入队列」",
-    WuiInspectorEditingPrefix: "正在编辑排队任务",
-    WuiInspectorReadonlyPrefix: "检视锁定任务",
-    WuiBtnQueueDeselect: "返回新任务草稿",
-    WuiWarnRemoveRunning: "无法直接删除正在运行的任务，请使用「跳过」或「停止」",
-    WuiGroupIo: "输入 / 输出",
-    WuiGroupEncoder: "编码器",
-    WuiGroupVsrFruc: "超分与补帧",
-    WuiGroupHdr: "HDR 色彩科学",
-    ParamInput: "输入文件",
-    ParamOutput: "输出文件",
-    BtnBrowse: "浏览...",
-    ParamCodec: "编码格式",
-    OptCodecAv1: "AV1 10-bit (NVENC)",
-    OptCodecHevc: "HEVC Main10 (NVENC)",
-    OptCodecAv1Cpu: "AV1 10-bit CPU (libsvtav1)",
-    OptCodecHevcCpu: "HEVC 10-bit CPU (libx265)",
-    ParamPreset: "预设",
-    OptPresetP1: "P1 最快",
-    OptPresetP2: "P2 更快",
-    OptPresetP3: "P3 快速",
-    OptPresetP4: "P4 中等",
-    OptPresetP5: "P5 平衡",
-    OptPresetP6: "P6 高质",
-    OptPresetP7: "P7 极致",
-    ParamRateControl: "码率控制",
-    OptRcCq: "CQ 恒定感知画质 (Spatial AQ)",
-    OptRcVbr: "VBR 动态码率",
-    OptRcCbr: "CBR 恒定码率",
-    OptRcQp: "Constant QP (I/P/B 阶梯)",
-    OptRcCrf: "CRF 纯 CPU 母版软编",
-    ParamBitrate: "码率 (kbps)",
-    ParamCq: "CQ / QP / CRF 值",
-    ParamResolution: "分辨率",
-    OptRes4k: "4K UHD",
-    OptRes2k: "2K QHD",
-    OptResFhd: "FHD 1080p",
-    OptResNative: "原生",
-    ParamAspect: "画幅",
-    OptGeomAuto: "自动检测",
-    OptGeomPillar: "Pillarbox",
-    ParamVsrQuality: "VSR 档位",
-    OptVsrQ1: "Level 1",
-    OptVsrQ2: "Level 2",
-    OptVsrQ3: "Level 3",
-    OptVsrQ4: "Level 4",
-    ParamVsr: "启用 RTX VSR",
-    WuiParamFps: "帧率 (FRUC)",
-    OptFpsOriginal: "原帧率",
-    OptFps60Nvofa: "60 FPS NVOFA",
-    OptFps120Nvofa: "120 FPS NVOFA",
-    OptFps60Rife: "60 FPS RIFE",
-    OptFps120Rife: "120 FPS RIFE",
-    ParamPipelineOrder: "管线拓扑顺序",
-    OptPipeVsrFirst: "VSR -> FG (先超分后补帧 - 默认)",
-    OptPipeFgFirst: "FG -> VSR (先补帧后超分)",
-    WuiParamRifeEngine: "RIFE 引擎",
-    ParamPeakNits: "峰值亮度 (nits)",
-    WuiParamGpu: "GPU 序号",
-    WuiParamFrames: "帧数上限",
-    WuiParamLut: "3D LUT",
-    ParamAudioCopy: "音频直通",
-    WuiParamHdr10plus: "HDR10+",
-    WuiAutoOutput: "自动输出名",
-    WuiPlayerPlaceholder: "打开媒体开始 A/B 画质审看",
-    WuiPlayerOpen: "📂 打开",
-    WuiAbSplit: "分屏",
-    WuiAbRemaster: "重制",
-    WuiAbOriginal: "原片",
-    WuiPlayerSend: "⚡ 送入转码器",
-    WuiNleBinTitle: "素材箱",
-    WuiNleTabMedia: "素材",
-    WuiNleImport: "+ 导入素材",
-    WuiNleMonitorTitle: "节目监视器",
-    WuiNleEffectsTitle: "特效控制台",
-    WuiNleGroupTrim: "时间裁剪",
-    WuiNleInMs: "入点 (ms)",
-    WuiNleOutMs: "出点 (ms)",
-    WuiNleExport: "🚀 导出至转码器渲染",
-    WuiNleToolSelect: "V 选择",
-    WuiNleToolRazor: "C 剃刀",
-    WuiFsGo: "跳转",
-    WuiFsUp: "上级",
-    WuiFsSelectAll: "全选视频",
-    WuiFsSelect: "选择",
-    WuiFoot: "state.json · JSON 通信 (HTTP + SSE)",
-    WuiProbeUnavailable: "探针不可用",
-    WuiReqFailed: "请求失败",
-  },
-};
+// Legacy DOM key -> StrId exported by the shared catalog. Keys without a
+// semantic StrId keep their HTML text as a fallback until the catalog grows.
+const WUI_STRID_ALIAS = Object.freeze({
+  WuiAbViewport: "ViewportTitle",
+  WuiBtnBatchImport: "GuiQueueAdd",
+  WuiBtnQueueClear: "GuiQueueClear",
+  WuiColFruc: "StatusFrucEngine",
+  WuiColHdr: "ParamTrueHdr",
+  WuiColInput: "ParamInput",
+  WuiColOutput: "ParamOutput",
+  WuiColPreset: "ParamPreset",
+  WuiColProgress: "ProgressLabel",
+  WuiBtnQueueDeselect: "WuiParamsTitle",
+  WuiFsSelectAll: "WuiFsSelect",
+  WuiInspectorDraft: "WuiParamsTitle",
+  WuiInspectorEditingPrefix: "GuiQueuePending",
+  WuiInspectorReadonlyPrefix: "StatusBusy",
+  WuiGroupEncoder: "WuiEngine",
+  WuiGroupHdr: "ParamTrueHdr",
+  WuiGroupIo: "ParamInput",
+  WuiGroupVsrFruc: "StatusFrucEngine",
+  WuiNavEncoder: "GuiWorkspaceEncoder",
+  WuiNavNle: "GuiWorkspaceNle",
+  WuiNavPlayer: "GuiWorkspacePlayer",
+  WuiNleBinTitle: "GuiBinTitle",
+  WuiNleEffectsTitle: "WuiParamsTitle",
+  WuiNleExport: "GuiSendEncoder",
+  WuiNleImport: "GuiQueueAdd",
+  WuiNleInMs: "GuiMarkIn",
+  WuiNleMonitorTitle: "ViewportTitle",
+  WuiNleOutMs: "GuiMarkOut",
+  WuiNleTabMedia: "GuiBinTitle",
+  WuiNleToolRazor: "GuiRazor",
+  WuiPlayerOpen: "BtnBrowse",
+  WuiPlayerPlaceholder: "ViewportTitle",
+  WuiPlayerSend: "GuiSendEncoder",
+  WuiPresetCompatName: "GuiPresetCompat",
+  WuiPresetCpuMasterName: "OptRcCrf",
+  WuiPresetEsportsName: "GuiPresetEsports",
+  WuiPresetMasterName: "GuiPresetMaster",
+  WuiPresetRifeName: "GuiPresetRife",
+  WuiPresetsTitle: "GuiPresetsTitle",
+  WuiQueueEmptyHint: "ButtonDropFirst",
+  WuiQueueEmptyTitle: "BtnQueueAdd",
+  WuiQueueTitle: "GuiQueueTitle",
+  WuiWarnRemoveRunning: "StatusBusy",
+});
 
-let I18N = {
-  en: Object.assign({}, WUI_I18N_DEFAULTS.en),
-  zh: Object.assign({}, WUI_I18N_DEFAULTS.zh),
-};
-let DEFAULTS = {
-  input: "",
-  output: "",
-  codec: "av1",
-  preset: 5,
-  rateControl: "cq",
-  bitrateKbps: 0,
-  qp: 22,
-  resolution: "4k",
-  geometry: "auto",
-  vsrEnabled: true,
-  vsrQuality: 4,
-  peakNits: 1000,
-  fpsMode: "60-nvofa",
-  pipelineOrder: "vsr-first",
-  rifeEngine: "",
-  copyAudio: true,
-  hdr10plus: false,
-  lut: "",
-  gpu: 0,
-  frames: 0,
-};
+let I18N = { en: {}, zh: {} };
+let DEFAULTS = {};
 let PARAMS = [];
-const FALLBACK = {};
+let PLAYER_SCHEMA = { defaults: {}, params: [] };
+let PIPELINE_SCHEMA = { cards: [], orders: {} };
 const SECTION_KEYS = ["ui", "profile", "engine", "queue", "player", "nle"];
 const WORKSPACES = ["encoder", "player", "nle"];
 const VIDEO_EXT_RE = /\.(mp4|m4v|mov|mkv|webm|avi|ts|m2ts)$/i;
 
-function captureFallback() {
-  document.querySelectorAll("[data-i18n]").forEach((el) => {
-    FALLBACK[el.dataset.i18n] = el.textContent;
-  });
-  document.querySelectorAll("[data-i18n-title]").forEach((el) => {
-    FALLBACK[el.dataset.i18nTitle] = el.title;
-  });
-  FALLBACK.AppTitle = document.title;
-}
-
 async function loadSchema() {
   const doc = await api("/api/schema", "GET");
   const remoteI18n = doc.i18n || {};
-  I18N = {
-    en: Object.assign({}, WUI_I18N_DEFAULTS.en, remoteI18n.en || {}),
-    zh: Object.assign({}, WUI_I18N_DEFAULTS.zh, remoteI18n.zh || {}),
-  };
-  DEFAULTS = Object.assign({}, DEFAULTS, doc.defaults || {}, {
-    rateControl: (doc.defaults && doc.defaults.rateControl && doc.defaults.rateControl !== "cbr")
-      ? doc.defaults.rateControl : "cq",
-    qp: (doc.defaults && doc.defaults.qp && doc.defaults.qp !== 24)
-      ? doc.defaults.qp : 22,
-    pipelineOrder: (doc.defaults && doc.defaults.pipelineOrder) || "vsr-first",
-  });
+  // Every locale the engine exports is a selectable UI language; en stays the last-resort table.
+  I18N = Object.assign({ en: {}, zh: {} }, remoteI18n);
+  DEFAULTS = Object.assign({}, doc.defaults || {});
   PARAMS = doc.params || [];
+  PLAYER_SCHEMA = Object.assign({ defaults: {}, params: [] }, doc.player || {});
+  PIPELINE_SCHEMA = Object.assign({ cards: [], orders: {} }, doc.pipeline || {});
   applyParamBounds();
 }
 
@@ -400,6 +101,96 @@ function applyParamBounds() {
 }
 
 /* ========================================================================= *
+ *  Pipeline card track (P-13) — model exported by the engine schema.
+ *  Only VSR and frame generation can swap; a drop is applied only when the
+ *  candidate order is one of the orders the executable plan accepts.
+ * ========================================================================= */
+
+function pipelineTrack(order) {
+  const orders = PIPELINE_SCHEMA.orders || {};
+  return (orders[order] || orders["vsr-first"] || []).slice();
+}
+
+function pipelineBadge(stage) {
+  const p = state.profile || {};
+  switch (stage) {
+    case "vsr": return p.resolution || "";
+    case "fruc": return p.fpsMode || "";
+    case "truehdr": return "HDR10";
+    case "lut3d": return "3D LUT";
+    default: return "";
+  }
+}
+
+function renderPipelineCards() {
+  const host = document.getElementById("pipeline-cards");
+  if (!host) return;
+  const track = pipelineTrack(state.profile.pipelineOrder || "vsr-first");
+  const cards = track.map((stage, index) => {
+    const meta = (PIPELINE_SCHEMA.cards || []).find((card) => card.stage === stage) || {};
+    const card = document.createElement("div");
+    card.className = `pipeline-card${meta.draggable ? " draggable" : ""}`;
+    card.dataset.stage = stage;
+    card.dataset.index = String(index);
+    card.draggable = Boolean(meta.draggable);
+    const title = document.createElement("div");
+    title.className = "pipeline-card-title";
+    title.textContent = tr(meta.labelId || stage);
+    const badge = document.createElement("div");
+    badge.className = "pipeline-card-badge";
+    badge.textContent = pipelineBadge(stage);
+    card.append(title, badge);
+    return card;
+  });
+  host.replaceChildren(...cards);
+}
+
+function installPipelineCards() {
+  const host = document.getElementById("pipeline-cards");
+  if (!host) return;
+  let dragStage = null;
+  const reject = () => document.getElementById("pipeline-reject");
+  host.addEventListener("dragstart", (event) => {
+    const card = event.target.closest(".pipeline-card");
+    if (!card || !card.draggable) {
+      event.preventDefault();
+      return;
+    }
+    dragStage = card.dataset.stage;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", dragStage);
+    card.classList.add("dragging");
+  });
+  host.addEventListener("dragover", (event) => {
+    if (!dragStage) return;
+    const card = event.target.closest(".pipeline-card");
+    if (!card || !card.draggable || card.dataset.stage === dragStage) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+  });
+  host.addEventListener("drop", (event) => {
+    if (!dragStage) return;
+    const card = event.target.closest(".pipeline-card");
+    if (!card || !card.draggable) return;
+    event.preventDefault();
+    const candidate = pipelineTrack(state.profile.pipelineOrder || "vsr-first");
+    const from = candidate.indexOf(dragStage);
+    const to = candidate.indexOf(card.dataset.stage);
+    if (from < 0 || to < 0 || from === to) return;
+    [candidate[from], candidate[to]] = [candidate[to], candidate[from]];
+    // Only VSR and FG are draggable (schema flags), so every candidate is one of the two
+    // legal orders the engine exports; the reject rules live in C++ only (no JS copy).
+    const vsr = candidate.indexOf("vsr");
+    const fruc = candidate.indexOf("fruc");
+    setPath("profile.pipelineOrder", vsr >= 0 && (fruc < 0 || vsr < fruc) ? "vsr-first" : "fg-first");
+  });
+  host.addEventListener("dragend", () => {
+    dragStage = null;
+    host.querySelectorAll(".pipeline-card.dragging").forEach((el) => el.classList.remove("dragging"));
+  });
+}
+
+/* ========================================================================= *
  *  Store — one JSON document with path get/set + prefix-matched subscribers.
  * ========================================================================= */
 
@@ -411,7 +202,7 @@ const state = {
   queue: [],
   player: {
     input: "", abMode: "split", splitPos: 50, osd: true, loop: true,
-    speed: 1.0, audioTrack: 0, subTrack: -1,
+    speed: 1.0, audioTrack: 0, subTrack: -1, gears: {},
   },
   nle: {
     sequenceName: "4K_60FPS_HDR10_Master_Seq", playheadMs: 0, inMs: 0,
@@ -606,7 +397,6 @@ const OUTPUT_SUFFIX = {
   av1: "_remaster_av1.mp4",
   av1_cpu: "_remaster_av1.mp4",
   hevc: "_remaster_hevc.mp4",
-  hevc_cpu: "_remaster_hevc.mp4",
 };
 let prevInput = null;
 let prevCodec = null;
@@ -692,23 +482,29 @@ function runEffects() {
  * ========================================================================= */
 
 function tr(id) {
+  const key = WUI_STRID_ALIAS[id] || id;
   const table = I18N[state.ui.lang] || I18N.en || {};
-  return table[id] ?? (I18N.en || {})[id] ?? FALLBACK[id] ?? id;
+  const text = table[key];
+  if (text != null) return text;
+  // A missing entry of the selected locale falls back to the English catalogue (still schema data,
+  // never static text); a key missing everywhere is a defect worth surfacing.
+  const english = (I18N.en || {})[key];
+  if (english != null) return english;
+  console.error(`missing i18n key: ${key} (${state.ui.lang})`);
+  return "";
 }
 
 function applyI18n() {
-  const table = I18N[state.ui.lang] || I18N.en || {};
-  const resolved = (id) => table[id] != null || (I18N.en || {})[id] != null;
+  // Schema strings are unavailable before loadSchema succeeds; skipping keeps raw keys out of the DOM and tab title.
+  if (!Object.keys(I18N.en).length) return;
   document.querySelectorAll("[data-i18n]").forEach((el) => {
-    const id = el.dataset.i18n;
-    if (resolved(id) || FALLBACK[id] != null) el.textContent = tr(id);
+    el.textContent = tr(el.dataset.i18n);
   });
   document.querySelectorAll("[data-i18n-title]").forEach((el) => {
-    const id = el.dataset.i18nTitle;
-    if (resolved(id) || FALLBACK[id] != null) el.title = tr(id);
+    el.title = tr(el.dataset.i18nTitle);
   });
   document.title = tr("AppTitle");
-  document.documentElement.lang = state.ui.lang === "zh" ? "zh" : "en";
+  document.documentElement.lang = state.ui.lang || "en";
   renderInspectorContext();
 }
 
@@ -727,7 +523,7 @@ function renderStatus() {
   const line = document.getElementById("status-line");
   if (job.status === "running") {
     line.textContent = tr("StatusWorking");
-  } else if (job.status === "done") {
+  } else if ((job.status === "done" || job.status === "completed")) {
     const report = job.report || {};
     line.textContent = `${tr("StatusDonePrefix")} · ${report.output_codec || ""} ${report.output_width || "?"}x${report.output_height || "?"} · ${formatElapsed(report.elapsed_ms)}`;
   } else if (job.status === "failed") {
@@ -752,7 +548,7 @@ function renderStatus() {
     engineState.textContent = engine.version || "OK";
   } else {
     chip.classList.add("chip-off");
-    engineState.textContent = "not found";
+    engineState.textContent = tr("CliUnavailable");
   }
 
   // Global progress in header
@@ -773,8 +569,8 @@ function renderStatus() {
     gpStatus.textContent = tr("StatusWorking");
     gpPct.textContent = `${Math.round(pct)}%`;
     gpDetail.textContent = `${prog.fps || 0} FPS · ${prog.frames || 0}f`;
-  } else if (job.status === "done") {
-    gpStatus.textContent = tr("StatusDonePrefix") || "完成";
+  } else if ((job.status === "done" || job.status === "completed")) {
+    gpStatus.textContent = tr("StatusDonePrefix");
     gpPct.textContent = "✓";
     gpDetail.textContent = formatElapsed((job.report || {}).elapsed_ms);
   } else if (job.status === "failed") {
@@ -798,7 +594,7 @@ function renderProgress() {
     text = prog.total > 0
       ? `${pct.toFixed(1)}% · ${prog.frames}/${prog.total} · ${prog.fps || 0} FPS`
       : `${prog.frames || 0} frames · ${prog.fps || 0} FPS`;
-  } else if (job.status === "done") {
+  } else if ((job.status === "done" || job.status === "completed")) {
     text = "100%";
   } else {
     text = tr("ProgressIdle");
@@ -912,20 +708,42 @@ function isTypingTarget(event) {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
+const THEME_IDS = ["graphite", "cinema", "daylight", "midnight"];
+const THEME_STORAGE_KEY = "cinertx.webui.theme";
+
+// Cycles through the languages exported in the engine schema (i18n object keys).
+function cycleLanguage() {
+  const tags = Object.keys(I18N);
+  if (!tags.length) return;
+  const index = tags.indexOf(state.ui.lang);
+  setPath("ui.lang", tags[(index + 1) % tags.length]);
+  schedulePersist();
+}
+
+function applyTheme(name) {
+  const theme = THEME_IDS.includes(name) ? name : "graphite";
+  document.documentElement.dataset.theme = theme;
+  document.getElementById("theme-select").value = theme;
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch (error) {
+    // Storage may be unavailable; the theme still applies for this page.
+  }
+}
+
 function installI18nBinding() {
   subscribe("ui.lang", () => {
     applyI18n();
     renderRuntime();
+    renderPipelineCards();
   });
-  document.getElementById("btn-lang").addEventListener("click", () => {
-    setPath("ui.lang", state.ui.lang === "zh" ? "en" : "zh");
-    schedulePersist();
-  });
+  document.getElementById("theme-select").addEventListener("change", (event) => applyTheme(event.target.value));
+  applyTheme(document.documentElement.dataset.theme);
+  document.getElementById("btn-lang").addEventListener("click", cycleLanguage);
   document.addEventListener("keydown", (event) => {
     if (event.ctrlKey && (event.key === "l" || event.key === "L")) {
       event.preventDefault();
-      setPath("ui.lang", state.ui.lang === "zh" ? "en" : "zh");
-      schedulePersist();
+      cycleLanguage();
       return;
     }
     if (event.altKey && ["1", "2", "3"].includes(event.key)) {
@@ -1069,7 +887,7 @@ function makeQueueItem(profile, presetName, explicitInputs) {
   queueSeq += 1;
   const name = inputs.length <= 1
     ? basename(firstInput)
-    : `${basename(firstInput)} (+${inputs.length - 1} files)`;
+    : `${basename(firstInput)} (+${inputs.length - 1} ${tr("ParamInput")})`;
   const snapProfile = Object.assign({}, DEFAULTS, profile, {
     input: firstInput,
     output,
@@ -1080,7 +898,7 @@ function makeQueueItem(profile, presetName, explicitInputs) {
     inputs,
     input: firstInput,
     output,
-    presetName: presetName || "当前配置",
+    presetName: presetName || tr("WuiParamsTitle"),
     codec,
     rateControl: snapProfile.rateControl || "cq",
     qp: snapProfile.qp ?? 22,
@@ -1128,12 +946,12 @@ function queueRow(item) {
     : (item.input ? [item.input] : []);
   const fileCount = inputs.length || 1;
   const inputLabel = fileCount > 1
-    ? `${basename(inputs[0] || "")} (+${fileCount - 1} files)`
+    ? `${basename(inputs[0] || "")} (+${fileCount - 1} ${tr("ParamInput")})`
     : basename(inputs[0] || item.input || "");
   const rcText = String((item.profile && item.profile.rateControl) || item.rateControl || "cq").toUpperCase();
   const qpVal = (item.profile && item.profile.qp) ?? item.qp ?? 22;
   const pipeOrder = (item.profile && item.profile.pipelineOrder) || item.pipelineOrder || "vsr-first";
-  const subStep = fileCount > 1 ? ` [${Math.min(fileCount, (item.currentFileIndex || 0) + (item.status === "done" ? 0 : 1))}/${fileCount}]` : "";
+  const subStep = fileCount > 1 ? ` [${Math.min(fileCount, (item.currentFileIndex || 0) + ((item.status === "done" || item.status === "completed") ? 0 : 1))}/${fileCount}]` : "";
   return `<tr data-queue-id="${esc(item.id)}"${cls}>`
     + `<td><span class="badge badge-${esc(item.status)}">${esc(item.status)}</span></td>`
     + `<td class="cell-name" title="${esc(inputs.join("\n"))}">${esc(inputLabel)}</td>`
@@ -1158,14 +976,14 @@ function renderInspectorContext() {
   const deselectBtn = document.getElementById("btn-queue-deselect");
   if (!textEl || !deselectBtn) return;
   if (!selectedQueueId) {
-    textEl.textContent = tr("WuiInspectorDraft");
+    textEl.textContent = `${tr("WuiParamsTitle")} · ${tr("BtnQueueAdd")}`;
     deselectBtn.hidden = true;
     return;
   }
   const item = (state.queue || []).find((entry) => entry.id === selectedQueueId);
   if (!item) {
     selectedQueueId = null;
-    textEl.textContent = tr("WuiInspectorDraft");
+    textEl.textContent = `${tr("WuiParamsTitle")} · ${tr("BtnQueueAdd")}`;
     deselectBtn.hidden = true;
     return;
   }
@@ -1303,7 +1121,7 @@ function installEncoder() {
     card.addEventListener("click", () => applyPreset(card));
   });
   document.getElementById("btn-queue-add").addEventListener("click", () => {
-    addQueueItem(Object.assign({}, state.profile), "当前配置");
+    addQueueItem(Object.assign({}, state.profile), tr("WuiParamsTitle"));
   });
   const btnDeselect = document.getElementById("btn-queue-deselect");
   if (btnDeselect) {
@@ -1358,7 +1176,9 @@ function installEncoder() {
   subscribe("profile", () => {
     syncProfileToQueue();
     syncRound2Controls();
+    renderPipelineCards();
   });
+  installPipelineCards();
 }
 
 /* ========================================================================= *
@@ -1422,6 +1242,13 @@ function mediaUrl(path) {
   return "/api/media?path=" + encodeURIComponent(path);
 }
 
+// /api/media only streams paths a real action opened in this process; a file
+// selected in the browser counts as that action, so register it first.
+function authorizeMedia(path) {
+  if (!path) return Promise.resolve();
+  return api("/api/media/authorize", "POST", { path }).catch(() => {});
+}
+
 function videoById(id) {
   return document.getElementById(id);
 }
@@ -1440,11 +1267,14 @@ function attachMedia() {
     const video = videoById(id);
     if (!video) continue;
     if (path) {
-      video.src = mediaUrl(path);
-    } else if (video.removeAttribute) {
-      video.removeAttribute("src");
+      authorizeMedia(path).then(() => {
+        video.src = mediaUrl(path);
+        if (typeof video.load === "function") video.load();
+      });
+    } else {
+      if (video.removeAttribute) video.removeAttribute("src");
+      if (typeof video.load === "function") video.load();
     }
-    if (typeof video.load === "function") video.load();
   }
   renderOsd();
 }
@@ -1454,12 +1284,13 @@ function renderOsd() {
   if (!el) return;
   const p = state.profile || {};
   const pl = state.player || {};
+  const g = playerGears();
   el.hidden = !pl.osd;
   el.textContent = [
     `MEDIA   ${pl.input || "(none)"}`,
     `STAGE   ${String(p.resolution || "4k").toUpperCase()} · ${String(p.codec || "av1").toUpperCase()} 10-bit`,
-    `FRUC    ${p.fpsMode || "60-nvofa"} (${p.pipelineOrder || "vsr-first"}) · VSR L${p.vsrQuality || 4}${p.vsrEnabled === false ? " (OFF)" : ""}`,
-    `HDR     ${p.peakNits || 1000} nits · HDR10${p.hdr10plus ? "+" : ""}`,
+    `ENGINE  ${engineOn ? "ON" : "OFF"} · INTERP ${g.interp ?? "-"} x${g.interpFactor ?? "-"}`,
+    `HDR     Chrome RTX (the WebUI player runs interpolation only)`,
     `GPU     #${p.gpu != null ? p.gpu : 0} · ZERO-COPY MAIN LOOP`,
     `TRACK   A${pl.audioTrack ?? 0} / S${pl.subTrack ?? -1} · ${pl.speed || 1}x`,
   ].join("\n");
@@ -1546,7 +1377,7 @@ function renderPlayerTimecode() {
   const scrub = document.getElementById("player-scrub");
   if (tc) tc.textContent = formatTimecode(t);
   if (dur) dur.textContent = d > 0 ? formatTimecode(d) : "00:00:00.000";
-  if (frame) frame.textContent = `frame ${Math.round(t / (frameSeconds() * 1000))}`;
+  if (frame) frame.textContent = `${tr("StatFrames")} ${Math.round(t / (frameSeconds() * 1000))}`;
   if (scrub && d > 0) scrub.value = String(Math.round(t / d * 1000));
 }
 
@@ -1563,7 +1394,7 @@ function sendPlayerToEncoder() {
   prevInput = input;
   setWorkspace("encoder");
   schedulePersist();
-  setStatusMessage(`已送入转码器: ${basename(input)}`);
+  setStatusMessage(`${tr("GuiSendEncoder")}: ${basename(input)}`);
 }
 
 function installPlayer() {
@@ -1578,6 +1409,22 @@ function installPlayer() {
     main.addEventListener("loadedmetadata", () => {
       remaster.currentTime = main.currentTime || 0;
       renderPlayerTimecode();
+    });
+  }
+  const engine = engineVideo();
+  if (engine && engine.addEventListener) {
+    engine.addEventListener("timeupdate", followEngineLiveEdge);
+    engine.addEventListener("loadedmetadata", followEngineLiveEdge);
+    engine.addEventListener("ended", () => {
+      if (!engineOn) return;
+      followEngineLiveEdge();
+      if (typeof engine.play === "function") engine.play().catch(() => {});
+    });
+    engine.addEventListener("error", () => {
+      // The stream may still be only its init segment: drop it so the next poll reloads.
+      if (!engineOn) return;
+      engineOutput = "";
+      if (engine.removeAttribute) engine.removeAttribute("src");
     });
   }
   document.getElementById("btn-player-head").addEventListener("click", () => {
@@ -1608,14 +1455,6 @@ function installPlayer() {
       schedulePersist();
     });
   });
-  document.querySelectorAll("[data-vsr-level]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      setPath("profile.vsrQuality", Number(btn.dataset.vsrLevel));
-      setPath("profile.vsrEnabled", true);
-      runEffects();
-      schedulePersist();
-    });
-  });
   document.querySelectorAll("[data-fps-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {
       setPath("profile.fpsMode", btn.dataset.fpsMode);
@@ -1623,6 +1462,7 @@ function installPlayer() {
       schedulePersist();
     });
   });
+  document.getElementById("btn-player-engine").addEventListener("click", toggleEngine);
 
   const stage = document.getElementById("player-stage");
   const handle = document.getElementById("ab-handle");
@@ -1659,7 +1499,14 @@ function installPlayer() {
     stage.addEventListener("pointerup", endDrag);
     stage.addEventListener("pointercancel", endDrag);
   }
-  subscribe("player.input", attachMedia);
+  subscribe("player.input", () => {
+    attachMedia();
+    if (engineOn) startEngine();
+  });
+  subscribe("ui.lang", () => {
+    renderPlayerGears();
+    renderEngineButton();
+  });
   subscribe("player.splitPos", renderPlayerSplit);
   subscribe("player.abMode", applyAbMode);
   subscribe("player.osd", renderOsd);
@@ -1667,11 +1514,201 @@ function installPlayer() {
   subscribe("player", renderOsd);
 }
 
+/* ========================================================================= *
+ *  Player engine — gear controls are generated from schema.player and drive
+ *  the native CineRTX playback process. The engine writes a fragmented MP4
+ *  into the system temp directory; the stage plays it through /api/media
+ *  while it grows, jumping to the live edge whenever playback falls behind.
+ * ========================================================================= */
+
+const ENGINE_WATCH_MS = 1000;
+const ENGINE_LIVE_EDGE_SECONDS = 1.0;
+let engineOn = false;
+let engineWatchTimer = null;
+let engineOutput = "";
+
+function engineVideo() {
+  return document.getElementById("player-engine-video");
+}
+
+function followEngineLiveEdge() {
+  const video = engineVideo();
+  if (!video || !video.buffered || !video.buffered.length) return;
+  const edge = video.buffered.end(video.buffered.length - 1);
+  if (edge - (Number(video.currentTime) || 0) > ENGINE_LIVE_EDGE_SECONDS) {
+    video.currentTime = Math.max(0, edge - 0.2);
+  }
+  if (video.paused && engineOn && typeof video.play === "function") video.play().catch(() => {});
+}
+
+function attachEngineOutput(path) {
+  const video = engineVideo();
+  if (!video || !path || engineOutput === path) return;
+  engineOutput = path;
+  video.src = `${mediaUrl(path)}&t=${Date.now()}`;
+  if (typeof video.load === "function") video.load();
+  if (typeof video.play === "function") video.play().catch(() => {});
+}
+
+function playerGears() {
+  const saved = state.player.gears || {};
+  const defaults = PLAYER_SCHEMA.defaults || {};
+  const gears = {};
+  for (const meta of PLAYER_SCHEMA.params || []) {
+    gears[meta.key] = meta.key in saved ? saved[meta.key] : defaults[meta.key];
+  }
+  return gears;
+}
+
+function buildGearControl(meta, value) {
+  let el;
+  if (meta.type === "enum") {
+    el = document.createElement("select");
+    for (const opt of meta.options || []) {
+      const label = (meta.optionLabelIds || {})[opt];
+      el.add(new Option(label ? tr(label) : String(opt), String(opt)));
+    }
+    el.value = String(value);
+  } else if (meta.type === "bool") {
+    el = document.createElement("select");
+    el.add(new Option(tr(meta.offLabelId), "off"));
+    el.add(new Option(tr(meta.onLabelId), "on"));
+    el.value = value ? "on" : "off";
+  } else if (meta.type === "int") {
+    el = document.createElement("input");
+    el.type = "number";
+    el.step = "1";
+    if (Number.isFinite(meta.min)) el.min = String(meta.min);
+    if (Number.isFinite(meta.max)) el.max = String(meta.max);
+    el.value = String(value);
+  } else {
+    el = document.createElement("input");
+    el.type = "text";
+    el.value = String(value ?? "");
+  }
+  el.dataset.gear = meta.key;
+  el.addEventListener("change", () => onGearChanged(meta, el));
+  return el;
+}
+
+function renderPlayerGears() {
+  const host = document.getElementById("player-gears");
+  if (!host) return;
+  const gears = playerGears();
+  host.replaceChildren();
+  for (const meta of PLAYER_SCHEMA.params || []) {
+    const label = document.createElement("label");
+    label.className = "gear";
+    const name = document.createElement("span");
+    name.className = "group-label";
+    name.textContent = tr(meta.labelId);
+    label.append(name, buildGearControl(meta, gears[meta.key]));
+    host.append(label);
+  }
+}
+
+function onGearChanged(meta, el) {
+  let value = el.value;
+  if (meta.type === "bool") value = el.value === "on";
+  else if (meta.type === "int") value = Number(el.value);
+  setPath("player.gears", Object.assign({}, state.player.gears, { [meta.key]: value }));
+  schedulePersist();
+  if (engineOn) startEngine();
+}
+
+function renderEngineButton() {
+  const btn = document.getElementById("btn-player-engine");
+  if (btn) btn.textContent = tr(engineOn ? "ButtonStop" : "ButtonStart");
+}
+
+function setEngineOn(on) {
+  engineOn = on;
+  const stage = document.getElementById("player-stage");
+  if (stage) stage.dataset.engine = on ? "on" : "off";
+  renderEngineButton();
+  renderOsd();
+  clearInterval(engineWatchTimer);
+  engineWatchTimer = null;
+  const video = engineVideo();
+  if (!video) return;
+  if (!on) {
+    if (typeof video.pause === "function") video.pause();
+    if (video.removeAttribute) video.removeAttribute("src");
+    video.hidden = true;
+    engineOutput = "";
+    if (typeof video.load === "function") video.load();
+    return;
+  }
+  video.hidden = false;
+  engineWatchTimer = setInterval(checkEngine, ENGINE_WATCH_MS);
+}
+
+async function startEngine() {
+  const input = state.player.input || "";
+  if (!input) {
+    setStatusMessage(tr("WuiPlayerPlaceholder"));
+    return;
+  }
+  bothVideos((video) => {
+    if (typeof video.pause === "function") video.pause();
+  });
+  // The server restarts the engine from a fresh file: detach the old stream so it reloads.
+  engineOutput = "";
+  const engine = engineVideo();
+  if (engine && engine.removeAttribute) engine.removeAttribute("src");
+  try {
+    await api("/api/player/start", "POST", { input, gears: playerGears() });
+  } catch (err) {
+    setEngineOn(false);
+    setStatusMessage(`${tr("WuiReqFailed")}: ${err.message}`);
+    return;
+  }
+  setEngineOn(true);
+}
+
+async function stopEngine() {
+  setEngineOn(false);
+  try {
+    await api("/api/player/stop", "POST");
+  } catch (err) {
+    setStatusMessage(`${tr("WuiReqFailed")}: ${err.message}`);
+  }
+}
+
+function toggleEngine() {
+  return engineOn ? stopEngine() : startEngine();
+}
+
+async function checkEngine() {
+  if (!engineOn) return;
+  let st;
+  try {
+    st = await api("/api/player/status", "GET");
+  } catch {
+    return;
+  }
+  if (!engineOn) return;
+  if (st.running) {
+    if (st.output) attachEngineOutput(st.output);
+    return;
+  }
+  setEngineOn(false);
+  if (st.error) setStatusMessage(`${tr("WuiReqFailed")}: ${st.error.trim()}`);
+}
+
+async function syncEngineFromServer() {
+  try {
+    const st = await api("/api/player/status", "GET");
+    if (!st.running) return;
+    setEngineOn(true);
+    if (st.output) attachEngineOutput(st.output);
+  } catch {
+    // no reachable bridge: the engine stays off
+  }
+}
+
 function syncRound2Controls() {
   if (!state.profile || !Object.keys(state.profile).length) return;
-  document.querySelectorAll("[data-vsr-level]").forEach((btn) => {
-    btn.classList.toggle("active", Number(btn.dataset.vsrLevel) === state.profile.vsrQuality);
-  });
   document.querySelectorAll("[data-fps-mode]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.fpsMode === state.profile.fpsMode);
   });
@@ -1691,9 +1728,16 @@ function nleSpan() {
   return Math.max(1000, Number(state.nle.outMs) || 10000);
 }
 
+function nleFps() {
+  const fps = Number(state.nle.fps);
+  return Number.isFinite(fps) && fps > 0 ? fps : 60;
+}
+
 function renderNleTimecode() {
   const ms = Number(state.nle.playheadMs) || 0;
-  const frames = Math.floor(ms / 1000 * 60) % 60;
+  const fps = nleFps();
+  // NTSC sequences carry 59.94/29.97 here; the 1001 denominator must not be rounded away.
+  const frames = Math.floor((ms * fps) / 1000) % Math.max(1, Math.round(fps));
   const pad = (n) => String(n).padStart(2, "0");
   const tc = document.getElementById("nle-tc");
   const flicks = document.getElementById("nle-flicks");
@@ -1780,13 +1824,13 @@ function renderBin() {
   }
   const items = state.nle.mediaBin || [];
   if (!items.length) {
-    host.innerHTML = `<div class="bin-empty">素材箱为空</div>`;
+    host.innerHTML = `<div class="bin-empty">${esc(tr("GuiBinTitle"))}</div>`;
     return;
   }
   host.innerHTML = items.map((item, index) =>
     `<div class="bin-item"><span title="${esc(item.path)}">${esc(item.name || basename(item.path))}</span>`
-    + `<button class="btn btn-sm" data-bin-action="track" data-bin-index="${index}">+ 上轨</button>`
-    + `<button class="btn btn-sm" data-bin-action="monitor" data-bin-index="${index}">监视器</button></div>`).join("");
+    + `<button class="btn btn-sm" data-bin-action="track" data-bin-index="${index}">+ V1</button>`
+    + `<button class="btn btn-sm" data-bin-action="monitor" data-bin-index="${index}">${esc(tr("ViewportTitle"))}</button></div>`).join("");
 }
 
 function addToMediaBin(path) {
@@ -1810,11 +1854,14 @@ function mountNleVideo(path) {
   const video = document.getElementById("nle-video");
   if (!video) return;
   if (path) {
-    video.src = mediaUrl(path);
-  } else if (video.removeAttribute) {
-    video.removeAttribute("src");
+    authorizeMedia(path).then(() => {
+      video.src = mediaUrl(path);
+      if (typeof video.load === "function") video.load();
+    });
+  } else {
+    if (video.removeAttribute) video.removeAttribute("src");
+    if (typeof video.load === "function") video.load();
   }
-  if (typeof video.load === "function") video.load();
 }
 
 function addClipToV1(item) {
@@ -1898,7 +1945,7 @@ function exportSequenceToEncoder() {
     input, output: autoNameFor(input, codec),
   });
   setPath("profile", profile);
-  addQueueItem(profile, state.nle.sequenceName || "NLE 序列", [input]);
+  addQueueItem(profile, state.nle.sequenceName || "NLE", [input]);
   setWorkspace("encoder");
   startJob();
 }
@@ -2051,7 +2098,7 @@ function updateFsHint() {
   if (!hintEl) return;
   if (fsCtx.mode === "queue-import") {
     hintEl.textContent = fsCtx.selectedFiles.size > 0
-      ? `${fsCtx.selectedFiles.size} file(s) selected`
+      ? `${fsCtx.selectedFiles.size} ${tr("ParamInput")}`
       : "";
   } else {
     hintEl.textContent = fsCtx.selectedFile ? basename(fsCtx.selectedFile) : "";
@@ -2160,7 +2207,7 @@ function selectFromBrowser(path) {
       output: autoNameFor(first, state.profile.codec || "av1"),
     });
     const label = chosen.length > 1
-      ? `${basename(first)} (+${chosen.length - 1} files)`
+      ? `${basename(first)} (+${chosen.length - 1} ${tr("ParamInput")})`
       : basename(first);
     addQueueItem(profile, label, chosen);
     closeBrowser();
@@ -2250,8 +2297,16 @@ function installStaticHandlers() {
   document.getElementById("btn-probe").addEventListener("click", runProbe);
 }
 
+function showSchemaError(err) {
+  const banner = document.getElementById("schema-error");
+  const detail = err && err.message ? err.message : String(err);
+  if (banner) {
+    banner.textContent = `SCHEMA_UNAVAILABLE: ${detail}`;
+    banner.hidden = false;
+  }
+}
+
 async function boot() {
-  captureFallback();
   installBindings();
   installI18nBinding();
   installStaticHandlers();
@@ -2260,13 +2315,14 @@ async function boot() {
   installPlayer();
   installNle();
   installBrowser();
-  applyI18n();
   try {
     await loadSchema();
-    applyI18n();
   } catch (err) {
-    setStatusMessage(`${tr("WuiReqFailed")}: ${err.message}`);
+    showSchemaError(err);
+    return;
   }
+  document.body.classList.add("schema-ready");
+  applyI18n();
   try {
     const doc = await api("/api/state", "GET");
     applyingRemote = true;
@@ -2290,6 +2346,9 @@ async function boot() {
   renderInspectorContext();
   syncRound2Controls();
   attachMedia();
+  renderPlayerGears();
+  renderEngineButton();
+  syncEngineFromServer();
   connectEvents();
 }
 

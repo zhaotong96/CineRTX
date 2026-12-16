@@ -7,8 +7,8 @@
  * One thread owns a 2x2 luma block: four Y samples and one interleaved Cb/Cr
  * pair.  The input is a D3D12 R16G16B16A16_FLOAT texture imported through a
  * proprietary CUsurfObject; every pixel is therefore an 8-byte ushort4, not a
- * 16-byte float4.  This file is compiled by NVRTC/nvcc only when the pack PTX
- * is regenerated (tools/gen_p010_ptx.py); the checked-in PTX is what ships.
+ * 16-byte float4.  This file is reference source only: the build does not
+ * compile it; the checked-in p010_pack.ptx is what ships and runs.
  *
  * Numerical rules fixed by the phase-2 expert verdict:
  *   - IEEE round-to-nearest-even (__float2int_rn) before the 10-bit clamp;
@@ -29,7 +29,7 @@
  *      (bx&1)==0 && (by&1)==0 thread blocks, left = original source surface,
  *      right = remastered PQ signal.
  *
- * Phase 9 (Task 9-A1) adds rtx_cuda_remaster_fused_p010: the Linux headless
+ * Phase 9 (Task 9-A1) adds rtx_cuda_remaster_fused_p010: the headless
  * single-launch remaster kernel (bicubic/CAS upscale + ITU-R BT.2446 Method C
  * inverse tone mapping + 3D LUT + P010 pack) that reads NV12/P010 planes and
  * writes P010 planes directly, skipping the D3D12 RGBA16F middleman entirely.
@@ -520,141 +520,3 @@ extern "C" __global__ void rtx_rgba16f_to_p010_bt2020nc(
 }
 
 
-// ---------------------------------------------------------------------------
-// NVOFA bidirectional motion-compensated warp kernels (Phase 10 Track 10A/10C)
-// ---------------------------------------------------------------------------
-
-__device__ __forceinline__ float sampleNv12Y(const unsigned char* base, int pitch, int w, int h, float x, float y) {
-    const int ix = max(0, min(w - 1, static_cast<int>(x + 0.5f)));
-    const int iy = max(0, min(h - 1, static_cast<int>(y + 0.5f)));
-    return static_cast<float>(base[iy * pitch + ix]);
-}
-
-extern "C" __global__ void rtx_nvof_warp_nv12(
-    const unsigned char* __restrict__ prev_nv12,
-    const unsigned char* __restrict__ curr_nv12,
-    const short2* __restrict__ fwd_flow,
-    const short2* __restrict__ bwd_flow,
-    const unsigned char* __restrict__ cost_buf,
-    int pitch, int width, int height,
-    int grid_w, int grid_h,
-    float alpha,
-    unsigned char* __restrict__ out_nv12,
-    int flow_stride_bytes, int cost_stride_bytes) {
-    const int x = blockIdx.x * blockDim.x + threadIdx.x;
-    const int y = blockIdx.y * blockDim.y + threadIdx.y;
-    if (x >= width || y >= height) return;
-
-    float fx0 = 0.0f, fy0 = 0.0f;
-    float fx1 = 0.0f, fy1 = 0.0f;
-    if (fwd_flow != nullptr && grid_w > 0 && grid_h > 0) {
-        const int gx = min(grid_w - 1, x >> 2);
-        const int gy = min(grid_h - 1, y >> 2);
-        const int c_stride = cost_stride_bytes > 0 ? cost_stride_bytes : grid_w;
-        const bool occluded = (cost_buf != nullptr) &&
-                              (cost_buf[gy * c_stride + gx] > 140u);
-        if (!occluded) {
-            const int f_stride_bytes = flow_stride_bytes > 0 ? flow_stride_bytes : (grid_w * 4);
-            const short2 fv = *reinterpret_cast<const short2*>(
-                reinterpret_cast<const unsigned char*>(fwd_flow) + gy * f_stride_bytes + gx * 4);
-            // S10.5 fixed point -> pixels
-            const float vx = static_cast<float>(fv.x) * (1.0f / 32.0f);
-            const float vy = static_cast<float>(fv.y) * (1.0f / 32.0f);
-            fx0 = -alpha * vx;
-            fy0 = -alpha * vy;
-            if (bwd_flow != nullptr) {
-                const short2 bv = *reinterpret_cast<const short2*>(
-                    reinterpret_cast<const unsigned char*>(bwd_flow) + gy * f_stride_bytes + gx * 4);
-                fx1 = -(1.0f - alpha) * (static_cast<float>(bv.x) * (1.0f / 32.0f));
-                fy1 = -(1.0f - alpha) * (static_cast<float>(bv.y) * (1.0f / 32.0f));
-            } else {
-                fx1 = (1.0f - alpha) * vx;
-                fy1 = (1.0f - alpha) * vy;
-            }
-        }
-    }
-
-    const float p0 = sampleNv12Y(prev_nv12, pitch, width, height, static_cast<float>(x) + fx0, static_cast<float>(y) + fy0);
-    const float p1 = sampleNv12Y(curr_nv12, pitch, width, height, static_cast<float>(x) + fx1, static_cast<float>(y) + fy1);
-    const float blended = (1.0f - alpha) * p0 + alpha * p1;
-    out_nv12[y * pitch + x] = static_cast<unsigned char>(max(0.0f, min(255.0f, blended + 0.5f)));
-
-    if ((x & 1) == 0 && (y & 1) == 0) {
-        const int uv_offset = height * pitch + (y >> 1) * pitch + x;
-        const int cw = width >> 1;
-        const int ch = height >> 1;
-        const int cx = max(0, min(cw - 1, static_cast<int>((static_cast<float>(x) + fx0) * 0.5f + 0.5f)));
-        const int cy = max(0, min(ch - 1, static_cast<int>((static_cast<float>(y) + fy0) * 0.5f + 0.5f)));
-        const int dx = max(0, min(cw - 1, static_cast<int>((static_cast<float>(x) + fx1) * 0.5f + 0.5f)));
-        const int dy = max(0, min(ch - 1, static_cast<int>((static_cast<float>(y) + fy1) * 0.5f + 0.5f)));
-        const int off0 = height * pitch + cy * pitch + cx * 2;
-        const int off1 = height * pitch + dy * pitch + dx * 2;
-        const float u = (1.0f - alpha) * prev_nv12[off0] + alpha * curr_nv12[off1];
-        const float v = (1.0f - alpha) * prev_nv12[off0 + 1] + alpha * curr_nv12[off1 + 1];
-        out_nv12[uv_offset]     = static_cast<unsigned char>(max(0.0f, min(255.0f, u + 0.5f)));
-        out_nv12[uv_offset + 1] = static_cast<unsigned char>(max(0.0f, min(255.0f, v + 0.5f)));
-    }
-}
-
-extern "C" __global__ void rtx_nvof_warp_p010(
-    const unsigned short* __restrict__ prev_y,
-    const unsigned short* __restrict__ prev_uv,
-    const unsigned short* __restrict__ curr_y,
-    const unsigned short* __restrict__ curr_uv,
-    const short2* __restrict__ fwd_flow,
-    const short2* __restrict__ bwd_flow,
-    int y_pitch_samples, int uv_pitch_samples,
-    int width, int height,
-    int flow_width, int flow_height, int flow_stride_elems,
-    float alpha,
-    unsigned short* __restrict__ out_y,
-    unsigned short* __restrict__ out_uv) {
-    const int x = blockIdx.x * blockDim.x + threadIdx.x;
-    const int y = blockIdx.y * blockDim.y + threadIdx.y;
-    if (x >= width || y >= height) return;
-
-    float fx = 0.0f, fy = 0.0f;
-    float bx = 0.0f, by = 0.0f;
-    if (fwd_flow != nullptr && bwd_flow != nullptr && flow_width > 0 && flow_height > 0) {
-        const float sx = static_cast<float>(flow_width) / static_cast<float>(width);
-        const float sy = static_cast<float>(flow_height) / static_cast<float>(height);
-        const int gx = max(0, min(flow_width - 1, static_cast<int>(x * sx)));
-        const int gy = max(0, min(flow_height - 1, static_cast<int>(y * sy)));
-        const int fidx = gy * (flow_stride_elems > 0 ? flow_stride_elems : flow_width) + gx;
-        const short2 fv = fwd_flow[fidx];
-        const short2 bv = bwd_flow[fidx];
-        const float inv_scale_x = static_cast<float>(width) / static_cast<float>(flow_width * 4);
-        const float inv_scale_y = static_cast<float>(height) / static_cast<float>(flow_height * 4);
-        fx = static_cast<float>(fv.x) * (1.0f / 32.0f) * inv_scale_x;
-        fy = static_cast<float>(fv.y) * (1.0f / 32.0f) * inv_scale_y;
-        bx = static_cast<float>(bv.x) * (1.0f / 32.0f) * inv_scale_x;
-        by = static_cast<float>(bv.y) * (1.0f / 32.0f) * inv_scale_y;
-    }
-
-    const int x0 = max(0, min(width - 1, static_cast<int>(static_cast<float>(x) - alpha * fx + 0.5f)));
-    const int y0 = max(0, min(height - 1, static_cast<int>(static_cast<float>(y) - alpha * fy + 0.5f)));
-    const int x1 = max(0, min(width - 1, static_cast<int>(static_cast<float>(x) - (1.0f - alpha) * bx + 0.5f)));
-    const int y1 = max(0, min(height - 1, static_cast<int>(static_cast<float>(y) - (1.0f - alpha) * by + 0.5f)));
-
-    const float lum = (1.0f - alpha) * static_cast<float>(prev_y[y0 * y_pitch_samples + x0] >> 6) +
-                      alpha * static_cast<float>(curr_y[y1 * y_pitch_samples + x1] >> 6);
-    const unsigned int qy = min(1023u, static_cast<unsigned int>(max(0.0f, lum + 0.5f)));
-    out_y[y * y_pitch_samples + x] = static_cast<unsigned short>(qy << 6);
-
-    if ((x & 1) == 0 && (y & 1) == 0) {
-        const int cw = width >> 1;
-        const int ch = height >> 1;
-        const int cx0 = max(0, min(cw - 1, x0 >> 1));
-        const int cy0 = max(0, min(ch - 1, y0 >> 1));
-        const int cx1 = max(0, min(cw - 1, x1 >> 1));
-        const int cy1 = max(0, min(ch - 1, y1 >> 1));
-        const float u = (1.0f - alpha) * static_cast<float>(prev_uv[cy0 * uv_pitch_samples + cx0 * 2] >> 6) +
-                        alpha * static_cast<float>(curr_uv[cy1 * uv_pitch_samples + cx1 * 2] >> 6);
-        const float v = (1.0f - alpha) * static_cast<float>(prev_uv[cy0 * uv_pitch_samples + cx0 * 2 + 1] >> 6) +
-                        alpha * static_cast<float>(curr_uv[cy1 * uv_pitch_samples + cx1 * 2 + 1] >> 6);
-        const unsigned int qu = min(1023u, static_cast<unsigned int>(max(0.0f, u + 0.5f)));
-        const unsigned int qv = min(1023u, static_cast<unsigned int>(max(0.0f, v + 0.5f)));
-        out_uv[(y >> 1) * uv_pitch_samples + x]     = static_cast<unsigned short>(qu << 6);
-        out_uv[(y >> 1) * uv_pitch_samples + x + 1] = static_cast<unsigned short>(qv << 6);
-    }
-}

@@ -57,9 +57,6 @@ inline const DynLibrary& cudaCtxLibrary(const Context& ctx) noexcept {
 
 int cudaCtxComputeMajor(const Context& ctx);
 int cudaCtxComputeMinor(const Context& ctx);
-std::string cudaCtxDeviceName(const Context& ctx);
-unsigned int cudaCtxPrimaryFlags(const Context& ctx) noexcept;
-bool cudaCtxBlockingSync(const Context& ctx) noexcept;
 
 // Maps a CUDA driver result onto the shim ABI result space.
 RtxResult mapResult(CUresult result);

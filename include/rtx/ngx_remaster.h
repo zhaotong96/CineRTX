@@ -22,13 +22,11 @@ struct MediaInfo;
 
 using PreviewSlotFlags = std::shared_ptr<std::array<std::atomic<std::uint32_t>, 3>>;
 
+// The last element pins COM references on the device and resource (see NgxRemasterBridge::retainPreview).
 using PreviewSlotBorrow =
-    std::tuple<void*, void*, std::uint32_t, PreviewSlotFlags>;
+    std::tuple<void*, void*, std::uint32_t, PreviewSlotFlags, std::shared_ptr<void>>;
 
 using BorrowCallback = std::function<bool(std::uint32_t& slot, PreviewSlotBorrow& borrow)>;
-
-[[nodiscard]] std::optional<VideoFrameSink> createHeadlessPreviewSink(
-    const MediaInfo& info, std::function<void()> on_frame, BorrowCallback& out_borrow);
 
 // @rtx-type-justification
 // Category: NonTrivial-StateMachine
@@ -61,6 +59,8 @@ public:
                               size_t destination_bytes) const;
     int32_t borrowPreview(RtxNgxBridge* bridge, uint32_t slot, void** out_d3d12_device,
                           void** out_d3d12_resource, uint32_t* out_pitch) const;
+    // Takes one COM reference on each pointer; the handle releases them. Null on non-Windows or null input.
+    [[nodiscard]] std::shared_ptr<void> retainPreview(void* d3d12_device, void* d3d12_resource) const;
     bool hasBorrowPreviewApi() const noexcept { return borrow_preview_ != nullptr; }
     int32_t playbackPack(RtxNgxBridge* bridge, uint64_t y_plane, uint64_t uv_plane,
                          uint32_t y_pitch, uint32_t uv_pitch, uint32_t width, uint32_t height,
@@ -79,6 +79,15 @@ public:
     static void clearActivePreviewBridge(NgxRemasterBridge* loader) noexcept;
     static bool borrowActivePreview(std::uint32_t slot, void** out_d3d12_device,
                                     void** out_d3d12_resource, std::uint32_t* out_pitch);
+    // Pins the active bridge's preview ring for a transcode borrow (ISSUE-030 residual 1).
+    [[nodiscard]] static std::shared_ptr<void> retainActivePreview(void* d3d12_device,
+                                                                   void* d3d12_resource);
+    // One locked operation that resolves the active bridge, borrows the slot, reads its flags and
+    // pins device/resource, closing the borrow/retain race (independent audit A-02).
+    static bool borrowAndRetainActivePreview(std::uint32_t slot, void** out_d3d12_device,
+                                             void** out_d3d12_resource, std::uint32_t* out_pitch,
+                                             PreviewSlotFlags* out_flags,
+                                             std::shared_ptr<void>* out_keepalive);
     [[nodiscard]] static std::uint32_t latestPreviewSlot();
     [[nodiscard]] static std::uint64_t latestPreviewGeneration() noexcept;
     [[nodiscard]] static PreviewSlotFlags previewSlotFlags();
@@ -87,8 +96,24 @@ public:
                           uint64_t* y_device, uint64_t* uv_device) const;
     RtxResult interpolateNv12(RtxNgxBridge* bridge, uint64_t prev_nv12, uint64_t curr_nv12,
                              uint32_t pitch, float alpha, uint64_t out_nv12) const;
-    int32_t consumeNvofSceneCut(RtxNgxBridge* bridge) const;
+    // ABI v8: explicit temporal-hint control and warp blocking for shot grouping.
+    [[nodiscard]] bool hasInterpolateExApi() const noexcept { return interpolate_nv12_ex_ != nullptr; }
+    RtxResult interpolateNv12Ex(RtxNgxBridge* bridge, uint64_t prev_nv12, uint64_t curr_nv12,
+                                uint32_t pitch, float alpha, uint64_t out_nv12,
+                                int32_t temporal_hints, int32_t block_warp) const;
+    // ABI v8: 64 8x8 block-SAD values of the last NVOFA interpolation.
+    [[nodiscard]] bool hasBlockSadApi() const noexcept { return last_block_sad_ != nullptr; }
+    RtxResult lastBlockSad(RtxNgxBridge* bridge, uint32_t* out_block_sad) const;
+    // ABI v9: P010 interpolation with explicit geometry (VSR-first pairs at output resolution) and
+    // shot-group temporal control.
+    [[nodiscard]] bool hasInterpP010ExApi() const noexcept { return interpolate_p010_ex_ != nullptr; }
+    RtxResult interpolateP010Ex(RtxNgxBridge* bridge, uint64_t prev_y, uint64_t prev_uv, uint64_t curr_y,
+                                uint64_t curr_uv, uint32_t pitch, uint32_t width, uint32_t height,
+                                float alpha, uint64_t out_y, uint64_t out_uv,
+                                int32_t temporal_hints, int32_t scene_max_sample_val) const;
     uint64_t getInterpBuffer(RtxNgxBridge* bridge, uint32_t width, uint32_t height) const;
+    uint64_t getInterpSlot(RtxNgxBridge* bridge, uint32_t slot, uint32_t pitch, uint32_t height) const;
+    bool hasInterpSlotApi() const noexcept { return get_interp_slot_ != nullptr; }
     int32_t initRife(RtxNgxBridge* bridge, const char* engine_path, uint32_t width, uint32_t height) const;
     int32_t initRifeEx(RtxNgxBridge* bridge, const char* engine_path,
                        const RtxRifeInitConfig* config, uint64_t* out_trt_peak_bytes) const;
@@ -110,7 +135,7 @@ private:
     PreviewSlotFlags preview_slot_flags_ = std::make_shared<std::array<std::atomic<std::uint32_t>, kPreviewSlotCount>>();
     std::atomic<std::uint32_t> preview_latest_slot_{0};
     std::atomic<std::uint64_t> preview_generation_{0};
-    RtxNgxBridge* preview_bridge_ = nullptr;
+    std::atomic<RtxNgxBridge*> preview_bridge_{nullptr};
 
     void* handle_ = nullptr;
     bool embedded_ = false;
@@ -137,8 +162,14 @@ private:
                                             uint32_t, int32_t, int32_t, uint64_t*,
                                             uint64_t*) = nullptr;
     int32_t(RTX_SHIM_CALL* interpolate_nv12_)(RtxNgxBridge*, uint64_t, uint64_t, uint32_t, float, uint64_t) = nullptr;
-    int32_t(RTX_SHIM_CALL* consume_nvof_scene_cut_)(RtxNgxBridge*) = nullptr;
+    int32_t(RTX_SHIM_CALL* interpolate_nv12_ex_)(RtxNgxBridge*, uint64_t, uint64_t, uint32_t, float, uint64_t,
+                                                int32_t, int32_t) = nullptr;
+    int32_t(RTX_SHIM_CALL* last_block_sad_)(RtxNgxBridge*, uint32_t*) = nullptr;
+    int32_t(RTX_SHIM_CALL* interpolate_p010_ex_)(RtxNgxBridge*, uint64_t, uint64_t, uint64_t, uint64_t, uint32_t,
+                                                 uint32_t, uint32_t, float, uint64_t, uint64_t,
+                                                 int32_t, int32_t) = nullptr;
     uint64_t(RTX_SHIM_CALL* get_interp_buffer_)(RtxNgxBridge*, uint32_t, uint32_t) = nullptr;
+    uint64_t(RTX_SHIM_CALL* get_interp_slot_)(RtxNgxBridge*, uint32_t, uint32_t, uint32_t) = nullptr;
     int32_t(RTX_SHIM_CALL* init_rife_)(RtxNgxBridge*, const char*, uint32_t, uint32_t) = nullptr;
     int32_t(RTX_SHIM_CALL* init_rife_ex_)(RtxNgxBridge*, const char*, const RtxRifeInitConfig*, uint64_t*) = nullptr;
     int32_t(RTX_SHIM_CALL* interpolate_rife_)(RtxNgxBridge*, uint64_t, uint64_t, uint32_t, float, uint64_t, int32_t, int32_t*) = nullptr;

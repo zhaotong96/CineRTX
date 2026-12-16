@@ -2,6 +2,9 @@
 // Copyright (C) 2026 RTX Transcode Engine contributors
 
 #include "rtx/param_schema.h"
+#include "rtx/i18n.h"
+#include "rtx/playback_enhance.h"
+#include "shim/rife_bucket.h"
 #include "rtx/string_utils.h"
 
 // Phase 11.2 (A-03): the JSON scanning primitives are the shared
@@ -15,6 +18,8 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <initializer_list>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -35,13 +40,8 @@ namespace rtx {
 namespace {
 
 std::filesystem::path executableDirectory() {
-#if defined(_WIN32)
-    wchar_t buffer[MAX_PATH] = {};
-    const DWORD len = ::GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-    if (len > 0 && len < MAX_PATH) {
-        return std::filesystem::path(buffer).parent_path();
-    }
-#endif
+    const auto directory = rtx::str::moduleDirectory();
+    if (!directory.empty()) return directory;
     std::error_code ec;
     const auto cwd = std::filesystem::current_path(ec);
     return ec ? std::filesystem::path{} : cwd;
@@ -90,12 +90,11 @@ Result<bool> jsonMemberInt(const std::vector<std::pair<std::string, std::string_
         }
         token = token.substr(1, token.size() - 2);
     }
-    int parsed = 0;
-    const auto [ptr, ec] = std::from_chars(token.data(), token.data() + token.size(), parsed);
-    if (ec != std::errc{} || ptr != token.data() + token.size()) {
+    const auto parsed = rtx::str::parseInt<int>(token);
+    if (!parsed.has_value()) {
         return err(ErrorCode::InvalidArgument, std::format("profile.{} must be an integer", key));
     }
-    out = parsed;
+    out = *parsed;
     return true;
 }
 Result<bool> jsonMemberBool(const std::vector<std::pair<std::string, std::string_view>>& members, std::string_view key, bool& out) {
@@ -151,38 +150,40 @@ std::string deriveOutputPath(std::string_view input_path,
                                                            : rtx::str::utf8ToPath(out_name);
     return rtx::str::pathToUtf8(out);
 }
-std::filesystem::path resolveDefaultRifeEnginePath(std::string_view explicit_path) {
+std::filesystem::path resolveDefaultRifeEnginePath(std::string_view explicit_path, uint32_t src_w, uint32_t src_h) {
     const std::string trimmed = std::string(rtx::str::trimAscii(explicit_path));
     if (!trimmed.empty()) {
         return rtx::str::utf8ToPath(trimmed);
     }
+    const rtx::RifeAspectBucket bucket = rtx::classifyRifeBucket(src_w, src_h);
+    const std::string bucket_name = rtx::rifeBucketEngineFilename(bucket);
     const std::filesystem::path exe_dir = executableDirectory();
-    const std::filesystem::path candidates[] = {
-        exe_dir / "models" / "rife_v4.25.engine",
-        exe_dir / "models" / "rife_v4.25_wide.engine",
-        exe_dir / "models" / "rife_v4.25_ultra.engine",
-        exe_dir / "models" / "rife_v4.25_square.engine",
-        exe_dir / "models" / "rife_v4.25_tall.engine",
-        exe_dir / "models" / "rife_v4.25_landscape.engine",
-        exe_dir / "models" / "rife_v4.25_portrait.engine",
-        std::filesystem::path("models") / "rife_v4.25.engine",
-        std::filesystem::path("models") / "rife_v4.25_wide.engine",
-        std::filesystem::path("models") / "rife_v4.25_ultra.engine",
-        std::filesystem::path("models") / "rife_v4.25_square.engine",
-        std::filesystem::path("models") / "rife_v4.25_tall.engine",
-        std::filesystem::path("models") / "rife_v4.25_landscape.engine",
-        std::filesystem::path("models") / "rife_v4.25_portrait.engine",
-        exe_dir / "rife.engine",
-        std::filesystem::path("rife.engine"),
+    const std::filesystem::path model_dirs[] = {
+        exe_dir / "models",
+        std::filesystem::path("models"),
     };
     std::error_code ec;
-    for (const auto& candidate : candidates) {
-        if (!candidate.empty() && std::filesystem::exists(candidate, ec) && !ec) {
+    for (const auto& dir : model_dirs) {
+        const auto candidate = dir / bucket_name;
+        if (std::filesystem::exists(candidate, ec) && !ec) {
             return candidate;
         }
     }
-    return exe_dir.empty() ? (std::filesystem::path("models") / "rife_v4.25.engine")
-                           : (exe_dir / "models" / "rife_v4.25.engine");
+    if (bucket == rtx::RifeAspectBucket::Wide) {
+        const std::filesystem::path legacy[] = {
+            exe_dir / "models" / "rife_v4.25.engine",
+            std::filesystem::path("models") / "rife_v4.25.engine",
+            exe_dir / "rife.engine",
+            std::filesystem::path("rife.engine"),
+        };
+        for (const auto& candidate : legacy) {
+            if (std::filesystem::exists(candidate, ec) && !ec) {
+                return candidate;
+            }
+        }
+    }
+    // Not built yet: return the bucket-named path. The bridge builds or selects that engine from its ONNX source.
+    return (exe_dir.empty() ? std::filesystem::path("models") : exe_dir / "models") / bucket_name;
 }
 Result<void> validateAndNormalizeProfile(TranscodeProfile& profile, bool require_io_paths) {
     forEachProfileField(profile, [](const ParamMeta& meta, auto& field) {
@@ -193,7 +194,7 @@ Result<void> validateAndNormalizeProfile(TranscodeProfile& profile, bool require
         }
     });
 
-    // Wave 1-B: av1_cpu (libsvtav1) & hevc_cpu (libx265) CRF unlocked.
+    // Wave 1-B: av1_cpu (libsvtav1) CRF unlocked.
     if (profile.codec == "h264" || profile.codec == "avc" || profile.codec == "2") {
         return err(ErrorCode::InvalidArgument,
                    "profile.codec 'h264' (8-bit SDR) is not supported by the 10-bit HDR10 remaster pipeline; use 'av1' or 'hevc'");
@@ -217,8 +218,13 @@ Result<void> validateAndNormalizeProfile(TranscodeProfile& profile, bool require
     } else if (profile.rate_control == "4") {
         profile.rate_control = "crf";
     }
-    if (profile.rate_control == "crf" && profile.codec != "av1_cpu" && profile.codec != "hevc_cpu") {
+    if (profile.rate_control == "crf" && profile.codec != "av1_cpu") {
         profile.rate_control = "cq";
+    }
+    // The shared quality field spans NVENC CQ/QP (0..51) and SVT-AV1 CRF (0..63).
+    if (profile.rate_control != "crf" && profile.qp > 51) {
+        return err(ErrorCode::InvalidArgument,
+                   "qp above 51 requires rate_control 'crf' (CPU SVT-AV1)");
     }
     if (profile.resolution.empty()) {
         profile.resolution = "4k";
@@ -280,10 +286,6 @@ Result<void> validateAndNormalizeProfile(TranscodeProfile& profile, bool require
     if (profile.target_width < 0 || profile.target_height < 0) {
         return err(ErrorCode::InvalidArgument, "target geometry must be non-negative");
     }
-    if (profile.fps_mode == "60-rife" || profile.fps_mode == "120-rife") {
-        const std::filesystem::path resolved_rife = resolveDefaultRifeEnginePath(profile.rife_engine);
-        profile.rife_engine = rtx::str::pathToUtf8(resolved_rife);
-    }
     profile.output = deriveOutputPath(profile.input, profile.codec, profile.output, profile.auto_output);
 
     if (require_io_paths) {
@@ -301,8 +303,8 @@ Result<void> validateAndNormalizeProfile(TranscodeProfile& profile, bool require
     return {};
 }
 HwTranscodeOptions profileToHwOptions(const TranscodeProfile& profile) {
-    const bool is_cpu = (profile.codec == "av1_cpu" || profile.codec == "hevc_cpu");
-    const VideoCodec codec = (profile.codec == "hevc" || profile.codec == "hevc_cpu") ? VideoCodec::HEVC : VideoCodec::AV1;
+    const bool is_cpu = (profile.codec == "av1_cpu");
+    const VideoCodec codec = (profile.codec == "hevc") ? VideoCodec::HEVC : VideoCodec::AV1;
     int rc = 3;
     if (profile.rate_control == "cq") {
         rc = 3;
@@ -322,6 +324,7 @@ HwTranscodeOptions profileToHwOptions(const TranscodeProfile& profile) {
     bool fruc = true;
     Rational fps{60, 1};
     std::filesystem::path rife_path;
+    bool rife_auto = false;
     if (profile.fps_mode == "original") {
         fruc = false;
         fps = Rational{0, 1};
@@ -331,10 +334,12 @@ HwTranscodeOptions profileToHwOptions(const TranscodeProfile& profile) {
     } else if (profile.fps_mode == "60-rife") {
         fruc = true;
         fps = Rational{60, 1};
+        rife_auto = profile.rife_engine.empty();
         rife_path = resolveDefaultRifeEnginePath(profile.rife_engine);
     } else if (profile.fps_mode == "120-rife") {
         fruc = true;
         fps = Rational{120, 1};
+        rife_auto = profile.rife_engine.empty();
         rife_path = resolveDefaultRifeEnginePath(profile.rife_engine);
     } else {
         fruc = true;
@@ -349,7 +354,6 @@ HwTranscodeOptions profileToHwOptions(const TranscodeProfile& profile) {
         .frame_limit = profile.frames,
         .codec = codec,
         .use_cpu_encoder = is_cpu,
-        .cpu_preset = std::to_string(profile.preset),
         .bitrate_kbps = profile.bitrate_kbps,
         .preset = profile.preset,
         .rate_control = rc,
@@ -368,6 +372,7 @@ HwTranscodeOptions profileToHwOptions(const TranscodeProfile& profile) {
         .fruc_enabled = fruc,
         .target_fps = fps,
         .rife_engine_path = std::move(rife_path),
+        .rife_engine_auto = rife_auto,
     };
 }
 Result<TranscodeProfile> parseProfileFromJson(std::string_view json_text) {
@@ -494,14 +499,74 @@ std::string exportSchemaJson() {
         }
         out += (i + 1 < kParamDescriptors.size()) ? "},\n" : "}\n";
     }
-    out += "  ],\n  \"i18n\": ";
+    out += "  ],\n  \"player\": ";
+    out += exportPlayerSchemaJson();
+    out += ",\n  \"pipeline\": ";
+    out += exportPipelineSchemaJson();
+    out += ",\n  \"i18n\": ";
     out += exportI18nJson();
     out += "\n}\n";
     return out;
 }
+std::string exportPipelineSchemaJson() {
+    constexpr std::array<std::pair<PipelineStage, StrId>, kPipelineCardCount> kCards{{
+        {PipelineStage::Decode, StrId::PipelineCardDecode},
+        {PipelineStage::Vsr, StrId::PipelineCardVsr},
+        {PipelineStage::Fruc, StrId::PipelineCardFg},
+        {PipelineStage::TrueHdr, StrId::PipelineCardTrueHdr},
+        {PipelineStage::Lut3D, StrId::PipelineCardLut},
+        {PipelineStage::Encode, StrId::PipelineCardEncode},
+    }};
+    std::string out = "{\"cards\": [";
+    for (std::size_t i = 0; i < kCards.size(); ++i) {
+        const auto& [stage, label] = kCards[i];
+        const bool draggable = stage == PipelineStage::Vsr || stage == PipelineStage::Fruc;
+        out += std::format(
+            "{}{{\"stage\": \"{}\", \"labelId\": \"{}\", \"draggable\": {}}}",
+            i == 0 ? "" : ", ", pipelineStageName(stage), strIdName(label), draggable);
+    }
+    out += "], \"orders\": {";
+    constexpr std::array<std::pair<std::string_view, bool>, 2> kOrders{{
+        {"vsr-first", true}, {"fg-first", false}}};
+    for (std::size_t i = 0; i < kOrders.size(); ++i) {
+        HwTranscodeOptions opts{};
+        opts.vsr_before_fg = kOrders[i].second;
+        const auto track = pipelineCardTrack(opts);
+        out += std::format("{}\"{}\": [", i == 0 ? "" : ", ", kOrders[i].first);
+        for (std::size_t card = 0; card < track.size(); ++card) {
+            out += std::format("{}\"{}\"", card == 0 ? "" : ", ", pipelineStageName(track[card]));
+        }
+        out += "]";
+    }
+    out += "}}";
+    return out;
+}
+
+bool isTargetFpsCliValue(std::string_view value) noexcept {
+    std::string_view csv = kTargetFpsCliOptions;
+    while (!csv.empty()) {
+        const std::size_t comma = csv.find(',');
+        const std::string_view token = (comma == std::string_view::npos) ? csv : csv.substr(0, comma);
+        if (value == token) return true;
+        if (comma == std::string_view::npos) break;
+        csv.remove_prefix(comma + 1);
+    }
+    return false;
+}
+
+std::optional<std::string> targetFpsToFpsMode(std::string_view value, bool rife_engine) {
+    if (!isTargetFpsCliValue(value)) return std::nullopt;
+    if (value == "original") return std::string("original");
+    return std::string(value) + (rife_engine ? "-rife" : "-nvofa");
+}
 
 std::string formatCliHelp() {
-    std::string out = "Schema-driven options (SSOT kParamDescriptors):\n";
+    std::string out = tr(StrId::CliSchemaOptionsHeading) + "\n";
+    const auto format = [](StrId id,
+                           std::initializer_list<std::pair<std::string_view, std::string_view>> args) {
+        return formatI18nNamed(id,
+            std::span<const std::pair<std::string_view, std::string_view>>(args.begin(), args.size()));
+    };
     for (const auto& [meta, ptr] : kParamDescriptors) {
         (void)ptr;
         const auto& [jk, cli_flag, kind, label_id, min_val, max_val, default_int, default_bool, default_str, enum_csv, nl] = meta;
@@ -509,18 +574,42 @@ std::string formatCliHelp() {
         if (cli_flag.empty()) continue;
         std::string constraint;
         switch (kind) {
-            case ParamKind::Int:
-                constraint = std::format("[{}..{}, default={}]", min_val, max_val, default_int);
+            case ParamKind::Int: {
+                const std::string min = std::to_string(min_val);
+                const std::string max = std::to_string(max_val);
+                const std::string value = std::to_string(default_int);
+                const std::string default_label = tr(StrId::CliDefault);
+                constraint = format(StrId::CliIntegerConstraint, {
+                    {"min", min}, {"max", max}, {"default_label", default_label}, {"value", value},
+                });
                 break;
-            case ParamKind::Enum:
-                constraint = std::format("{{{}, default={}}}", enum_csv, default_str);
+            }
+            case ParamKind::Enum: {
+                const std::string default_label = tr(StrId::CliDefault);
+                // --target-fps is the user-facing CLI spelling: it accepts original/60/120 while
+                // TranscodeProfile keeps the internal fps_mode tokens.
+                const bool target_fps_flag = cli_flag == "--target-fps";
+                const std::string_view options = target_fps_flag ? kTargetFpsCliOptions : enum_csv;
+                const std::string_view value = target_fps_flag ? std::string_view("60") : default_str;
+                constraint = format(StrId::CliEnumConstraint, {
+                    {"options", options}, {"default_label", default_label}, {"value", value},
+                });
                 break;
-            case ParamKind::Bool:
-                constraint = std::format("[bool, default={}]", default_bool ? "true" : "false");
+            }
+            case ParamKind::Bool: {
+                const std::string type = tr(StrId::CliBoolean);
+                const std::string default_label = tr(StrId::CliDefault);
+                const std::string value = default_bool ? "true" : "false";
+                constraint = format(StrId::CliBooleanConstraint, {
+                    {"type", type}, {"default_label", default_label}, {"value", value},
+                });
                 break;
-            case ParamKind::String:
-                constraint = "[string]";
+            }
+            case ParamKind::String: {
+                const std::string type = tr(StrId::CliString);
+                constraint = format(StrId::CliStringConstraint, {{"type", type}});
                 break;
+            }
         }
         out += std::format("  {:18} {:32} {}\n", cli_flag, constraint, tr(label_id));
     }

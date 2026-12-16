@@ -121,6 +121,7 @@ private:
     bool import_into_cuda(TextureTuple* texture, std::string* error);
 
     void* cuda_context_ = nullptr;
+    int cuda_primary_device_ = -1;
     void* device_ = nullptr;
     void* queue_ = nullptr;
     void* fence_ = nullptr;

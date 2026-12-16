@@ -22,6 +22,8 @@ ShimProbeResult probeShim();
 
 std::string formatProbeHuman(const ShimProbeResult& probe);
 std::string formatProbeJson(const ShimProbeResult& probe);
+// --probe --json document: the shim probe fields plus the NGX bridge capability block.
+std::string formatCombinedProbeJson(const ShimProbeResult& probe);
 std::string escapeJson(const std::string& value);
 
 std::string capabilityList(uint32_t caps);

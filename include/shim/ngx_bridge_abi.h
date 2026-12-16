@@ -18,7 +18,7 @@
 extern "C" {
 #endif
 
-#define RTX_NGX_BRIDGE_ABI_VERSION 5u
+#define RTX_NGX_BRIDGE_ABI_VERSION 9u
 
 typedef struct RtxNgxBridge RtxNgxBridge;
 
@@ -138,8 +138,8 @@ typedef struct RtxNgxRemasterInput {
     /* ABI v3 (Phase 7, Task 7-A1): the former int32_t reserved[5] tail is
      * remapped onto named fields with the identical total struct size and the
      * identical field offsets, so the wire layout is byte-compatible. */
-    uint64_t preview_rgba10_ptr; /* CUdeviceptr of a 960x540 R10G10B10A2 buffer
-                                  * (rtx_ngx_bridge_preview_buffer), 0 = skip */
+    uint64_t preview_rgba10_ptr; /* CUdeviceptr of a square R10G10B10A2 preview
+                                  * envelope slot (rtx_ngx_bridge_preview_buffer), 0 = skip */
     uint32_t preview_pitch;      /* bytes per preview row */
     float split_x_norm;          /* 0.0..1.0 A/B split (<0 disables split) */
     int32_t reset_temporal;      /* 0 = maintain history, 1 = reset temporal history (scene cut) */
@@ -198,13 +198,59 @@ RTX_SHIM_API uint32_t RTX_SHIM_CALL rtx_ngx_bridge_abi_version(void);
 RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_set_lut3d(
     RtxNgxBridge* bridge, const uint16_t* lut_half4_data, int32_t grid_size);
 
-/* Returns the bridge-allocated 3-slot 960x540 R10G10B10A2 shared preview
- * buffer ring (3 x 2.07 MB = 6.22 MB of VRAM total; ABI v5 upgraded from the
- * former 2-slot plain-CUDA ring to shared D3D12 buffers).  The GUI passes one
- * slot pointer per remaster through RtxNgxRemasterInput::preview_rgba10_ptr.
+/* Returns the bridge-allocated 3-slot square R10G10B10A2 shared preview
+ * buffer ring (RTX_PREVIEW_ENVELOPE x RTX_PREVIEW_ENVELOPE; ABI v5 upgraded
+ * from the former 2-slot plain-CUDA ring to shared D3D12 buffers).  The pack
+ * kernel aspect-fits the source into the envelope and centres it; consumers
+ * locate the active rectangle with rtx_preview_fit_rect() instead of
+ * reverse-engineering geometry from byte counts.  The GUI passes one slot
+ * pointer per remaster through RtxNgxRemasterInput::preview_rgba10_ptr.
  * slot is 0..2; device_ptr == 0 means the preview path is unavailable. */
 RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_preview_buffer(
     RtxNgxBridge* bridge, uint32_t slot, uint64_t* device_ptr, uint32_t* pitch);
+
+/* Phase 14 (P-1): square preview envelope edge in pixels.  The shared preview
+ * ring is allocated once at this size and never rebuilt for a different
+ * source aspect ratio. */
+#define RTX_PREVIEW_ENVELOPE 960u
+
+/* Rounds half-to-even like CUDA __float2int_rn so the host rectangle matches
+ * the pack kernel exactly. */
+static inline int rtx_preview_round_even(float value) {
+    const int base = (int)value;
+    const float frac = value - (float)base;
+    if (frac > 0.5f) return base + 1;
+    if (frac < 0.5f) return base;
+    return (base & 1) ? base + 1 : base;
+}
+
+/* Active rectangle (origin + size) of a source frame inside the square
+ * preview envelope, mirroring the pack kernel's aspect-preserving centred
+ * fit.  Consumers must use this instead of inferring geometry from resource
+ * byte counts or pitch.  Any output pointer may be NULL. */
+static inline void rtx_preview_fit_rect(uint32_t src_w, uint32_t src_h,
+                                       uint32_t* out_x, uint32_t* out_y,
+                                       uint32_t* out_w, uint32_t* out_h) {
+    uint32_t dst_w = RTX_PREVIEW_ENVELOPE;
+    uint32_t dst_h = RTX_PREVIEW_ENVELOPE;
+    if (src_w > 0u && src_h > 0u) {
+        const float scale_x = (float)RTX_PREVIEW_ENVELOPE / (float)src_w;
+        const float scale_y = (float)RTX_PREVIEW_ENVELOPE / (float)src_h;
+        const float fit = scale_x < scale_y ? scale_x : scale_y;
+        int w = rtx_preview_round_even((float)src_w * fit);
+        int h = rtx_preview_round_even((float)src_h * fit);
+        if (w < 1) w = 1;
+        if (h < 1) h = 1;
+        if (w > (int)RTX_PREVIEW_ENVELOPE) w = (int)RTX_PREVIEW_ENVELOPE;
+        if (h > (int)RTX_PREVIEW_ENVELOPE) h = (int)RTX_PREVIEW_ENVELOPE;
+        dst_w = (uint32_t)w;
+        dst_h = (uint32_t)h;
+    }
+    if (out_w) *out_w = dst_w;
+    if (out_h) *out_h = dst_h;
+    if (out_x) *out_x = (RTX_PREVIEW_ENVELOPE - dst_w) >> 1;
+    if (out_y) *out_y = (RTX_PREVIEW_ENVELOPE - dst_h) >> 1;
+}
 
 /* Legacy host-download path (<= 15 Hz synchronous cuMemcpyDtoH).  Superseded
  * by rtx_ngx_bridge_borrow_preview in ABI v5; retained for ABI stability and
@@ -229,8 +275,44 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_nv12(
     RtxNgxBridge* bridge, uint64_t prev_nv12, uint64_t curr_nv12,
     uint32_t pitch, float alpha, uint64_t out_nv12);
 
+/* ABI v8 append-only (P-4 Shot-GOP): NVOFA interpolation with explicit temporal
+ * state control.  temporal_hints: 0 = keep the driver's temporal hints (frames
+ * inside one shot), 1 = drop them (first pair of a shot, seek, discontinuity).
+ * block_warp: 1 = never warp, emit the nearest endpoint frame (hard cut, strobe
+ * or black guard).  Scene-cut decisions belong to the Core's ShotGroupSegmenter;
+ * the bridge only publishes the raw block-SAD grid via last_block_sad. */
+RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_nv12_ex(
+    RtxNgxBridge* bridge, uint64_t prev_nv12, uint64_t curr_nv12,
+    uint32_t pitch, float alpha, uint64_t out_nv12,
+    int32_t temporal_hints, int32_t block_warp);
+
+/* ABI v8 append-only (P-4 Shot-GOP): copies the 64 8x8 block-SAD values of the
+ * last interpolate_nv12 call into out_block_sad[64].  Returns RTX_ERR_NOT_FOUND
+ * before the first interpolation that produced them. */
+RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_last_block_sad(
+    RtxNgxBridge* bridge, uint32_t* out_block_sad);
+
+/* ABI v9: P010 interpolation with explicit frame geometry, for pairs that live
+ * at the (upscaled) output resolution instead of the source resolution.
+ * width/height describe both the P010 planes and the NV12 staging views used
+ * for flow estimation.  temporal_hints follows the P-4 shot-group contract
+ * (0 = keep the driver's hints inside one shot, 1 = drop them at the first pair
+ * of a shot, after a seek or any discontinuity).  scene_max_sample_val is kept
+ * in the ABI for callers that calibrate Core-side shot detection (255 for SDR
+ * views, lower for PQ-compressed luma); the bridge itself does not consume it. */
+RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_p010_ex(
+    RtxNgxBridge* bridge, uint64_t prev_y, uint64_t prev_uv, uint64_t curr_y, uint64_t curr_uv,
+    uint32_t pitch, uint32_t width, uint32_t height, float alpha, uint64_t out_y, uint64_t out_uv,
+    int32_t temporal_hints, int32_t scene_max_sample_val);
+
 RTX_SHIM_API uint64_t RTX_SHIM_CALL rtx_ngx_bridge_get_interp_buffer(
     RtxNgxBridge* bridge, uint32_t width, uint32_t height);
+
+/* ABI v6 append-only: NV12 output slot 0..3 of pitch * height * 3 / 2 bytes.
+ * Playback interpolation keeps several generated frames alive at once, which
+ * the single rtx_ngx_bridge_get_interp_buffer cannot express. */
+RTX_SHIM_API uint64_t RTX_SHIM_CALL rtx_ngx_bridge_get_interp_slot(
+    RtxNgxBridge* bridge, uint32_t slot, uint32_t pitch, uint32_t height);
 
 /* Phase 8 路线 B append-only ABI 扩展：TensorRT RIFE 深度学习补帧 */
 
@@ -259,11 +341,6 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_build_rife_engine(
     uint32_t err_cap            /* err_buf 容量 */
 );
 RTX_SHIM_API void RTX_SHIM_CALL rtx_ngx_bridge_destroy_rife(
-    RtxNgxBridge* bridge
-);
-/* Returns 1 if the last NVOFA interpolate_nv12 call detected a hard scene cut
- * (atomically resets the latched flag to 0 on read). */
-RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_consume_nvof_scene_cut(
     RtxNgxBridge* bridge
 );
 /* ------------------------------------------------------------------------- */

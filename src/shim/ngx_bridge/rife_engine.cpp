@@ -639,7 +639,7 @@ int32_t RifeEngine::interpolate(
             (void)nv_cuda::streamSync(effective_stream);
             std::array<uint32_t, 64> block_sad{};
             (void)nv_cuda::memcpyDtoH(block_sad.data(), d_block_sad_, sizeof(block_sad));
-            const bool is_cut = evalBlockSadSceneCut(block_sad, width_, height_, ema_motion_);
+            const bool is_cut = evalBlockSadSceneCut(block_sad, width_, height_, ema_motion_, 255u);
             effective_scene_cut = (is_cut || (scene_cut && *scene_cut != 0)) ? 1 : 0;
         } else if (d_sad_sum_) {
             (void)nv_cuda::streamSync(effective_stream);

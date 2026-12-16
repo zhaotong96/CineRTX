@@ -125,11 +125,6 @@ MemoryAvioContext makeMemoryAvioRead(std::span<const uint8_t> read_only_buf) {
     return createAvio(new MemoryAvioState{read_only_buf, nullptr, 0, false, nullptr}, 0);
 }
 
-MemoryAvioContext makeMemoryAvioRead(std::span<const std::byte> read_only_buf) {
-    return makeMemoryAvioRead(std::span<const uint8_t>(
-        reinterpret_cast<const uint8_t*>(read_only_buf.data()), read_only_buf.size()));
-}
-
 MemoryAvioContext makeMemoryAvioWrite(std::vector<uint8_t>* write_buf) {
     return createAvio(new MemoryAvioState{{}, write_buf, 0, true, nullptr}, 1);
 }
@@ -152,21 +147,8 @@ bool memoryAvioWritable(const MemoryAvioContext& ctx) noexcept {
     return wr;
 }
 
-size_t memoryAvioPosition(const MemoryAvioContext& ctx) noexcept {
-    if (!ctx) return 0;
-    const auto& [rv, wv, pos, wr, avio] = *ctx;
-    (void)rv; (void)wv; (void)wr; (void)avio;
-    return pos;
-}
-
 size_t memoryAvioSize(const MemoryAvioContext& ctx) noexcept {
     return ctx ? stateSize(*ctx) : 0;
-}
-
-void memoryAvioSetSeekable(const MemoryAvioContext& ctx, bool seekable) noexcept {
-    if (auto* avio = memoryAvioRaw(ctx); avio != nullptr) {
-        avio->seekable = seekable ? AVIO_SEEKABLE_NORMAL : 0;
-    }
 }
 
 }  // namespace rtx::io

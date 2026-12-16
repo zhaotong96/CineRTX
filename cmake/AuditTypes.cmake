@@ -34,9 +34,13 @@ set(_RTX_SEEN_INV_TEXTS "")
 file(GLOB_RECURSE _rtx_audit_files
     "${RTX_AUDIT_ROOT}/include/*.h"
     "${RTX_AUDIT_ROOT}/include/*.hpp"
+    "${RTX_AUDIT_ROOT}/include/*.cuh"
     "${RTX_AUDIT_ROOT}/src/*.h"
     "${RTX_AUDIT_ROOT}/src/*.hpp"
-    "${RTX_AUDIT_ROOT}/src/*.cpp")
+    "${RTX_AUDIT_ROOT}/src/*.cpp"
+    "${RTX_AUDIT_ROOT}/src/*.cu"
+    "${RTX_AUDIT_ROOT}/src/*.cuh"
+    "${RTX_AUDIT_ROOT}/src/*.hlsl")
 list(SORT _rtx_audit_files)
 
 foreach(_file IN LISTS _rtx_audit_files)
@@ -170,7 +174,7 @@ if(_violation_count GREATER 0)
     endforeach()
     if(RTX_AUDIT_TYPES_STRICT)
         message(FATAL_ERROR
-            "[AuditTypes] ${_violation_count} violation(s) detected (valid justified types: ${RTX_TYPE_COUNT}/${RTX_TYPE_MAX_COUNT}). See docs/phase12/04.")
+            "[AuditTypes] ${_violation_count} violation(s) detected (valid justified types: ${RTX_TYPE_COUNT}/${RTX_TYPE_MAX_COUNT}). See docs/HISTORY_SUMMARY.md (P12).")
     else()
         message(WARNING
             "[AuditTypes] ${_violation_count} Wave 12.2 violation(s) pending (valid=${RTX_TYPE_COUNT}/${RTX_TYPE_MAX_COUNT}); run 'cmake -P cmake/AuditTypes.cmake' for hard-gate enforcement.")
@@ -180,7 +184,7 @@ endif()
 if(RTX_TYPE_COUNT GREATER RTX_TYPE_MAX_COUNT)
     if(RTX_AUDIT_TYPES_STRICT)
         message(FATAL_ERROR
-            "[AuditTypes] HARD CAP EXCEEDED: ${RTX_TYPE_COUNT} named types exceed Wave 12.2 limit of ${RTX_TYPE_MAX_COUNT}. See docs/phase12/04.")
+            "[AuditTypes] HARD CAP EXCEEDED: ${RTX_TYPE_COUNT} named types exceed Wave 12.2 limit of ${RTX_TYPE_MAX_COUNT}. See docs/HISTORY_SUMMARY.md (P12).")
     else()
         message(WARNING
             "[AuditTypes] Wave 12.2 type count ${RTX_TYPE_COUNT} exceeds cap ${RTX_TYPE_MAX_COUNT} (Wave 12.2-B pending).")

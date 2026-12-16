@@ -423,6 +423,15 @@ inline COLORREF setTextColor(HDC hdc, COLORREF color) noexcept {
     return fn ? fn(hdc, color) : CLR_INVALID;
 }
 
+inline COLORREF getPixel(HDC hdc, int x, int y) noexcept {
+    using Fn = COLORREF(WINAPI*)(HDC, int, int);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = gdi32Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "GetPixel")) : nullptr;
+    }();
+    return fn ? fn(hdc, x, y) : CLR_INVALID;
+}
+
 inline BOOL textOutW(HDC hdc, int x, int y, LPCWSTR lpString, int c) noexcept {
     using Fn = BOOL(WINAPI*)(HDC, int, int, LPCWSTR, int);
     static Fn fn = []() noexcept -> Fn {
@@ -868,6 +877,15 @@ inline LRESULT sendMessageW(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) n
     return fn ? fn(hwnd, msg, wParam, lParam) : 0;
 }
 
+inline BOOL enumChildWindows(HWND parent, WNDENUMPROC callback, LPARAM lParam) noexcept {
+    using Fn = BOOL(WINAPI*)(HWND, WNDENUMPROC, LPARAM);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = user32Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "EnumChildWindows")) : nullptr;
+    }();
+    return fn ? fn(parent, callback, lParam) : FALSE;
+}
+
 inline HWND setCapture(HWND hwnd) noexcept {
     using Fn = HWND(WINAPI*)(HWND);
     static Fn fn = []() noexcept -> Fn {
@@ -992,6 +1010,114 @@ inline HWND windowFromDC(HDC hdc) noexcept {
         return m ? reinterpret_cast<Fn>(GetProcAddress(m, "WindowFromDC")) : nullptr;
     }();
     return fn ? fn(hdc) : nullptr;
+}
+
+// ---- ws2_32.dll (embedded WebUI HTTP/SSE server, D-3) ----------------------
+// Opaque-ABI wrappers: SOCKET is uintptr_t and sockaddr/WSADATA stay owned by the
+// caller's winsock2.h, so this header keeps zero winsock type bleed.
+[[nodiscard]] inline HMODULE ws2Module() noexcept {
+    static HMODULE mod = loadSystemDll(L"ws2_32.dll");
+    return mod;
+}
+
+inline int wsaStartup(uint16_t version, void* data) noexcept {
+    using Fn = int(WINAPI*)(uint16_t, void*);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = ws2Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "WSAStartup")) : nullptr;
+    }();
+    return fn ? fn(version, data) : -1;
+}
+
+inline int wsaCleanup() noexcept {
+    using Fn = int(WINAPI*)();
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = ws2Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "WSACleanup")) : nullptr;
+    }();
+    return fn ? fn() : -1;
+}
+
+inline uintptr_t wsSocket(int af, int type, int protocol) noexcept {
+    using Fn = uintptr_t(WINAPI*)(int, int, int);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = ws2Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "socket")) : nullptr;
+    }();
+    return fn ? fn(af, type, protocol) : ~uintptr_t{0};
+}
+
+inline int wsConnect(uintptr_t s, const void* name, int namelen) noexcept {
+    using Fn = int(WINAPI*)(uintptr_t, const void*, int);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = ws2Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "connect")) : nullptr;
+    }();
+    return fn ? fn(s, name, namelen) : -1;
+}
+
+inline int wsBind(uintptr_t s, const void* name, int namelen) noexcept {
+    using Fn = int(WINAPI*)(uintptr_t, const void*, int);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = ws2Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "bind")) : nullptr;
+    }();
+    return fn ? fn(s, name, namelen) : -1;
+}
+
+inline int wsListen(uintptr_t s, int backlog) noexcept {
+    using Fn = int(WINAPI*)(uintptr_t, int);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = ws2Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "listen")) : nullptr;
+    }();
+    return fn ? fn(s, backlog) : -1;
+}
+
+inline uintptr_t wsAccept(uintptr_t s, void* addr, int* addrlen) noexcept {
+    using Fn = uintptr_t(WINAPI*)(uintptr_t, void*, int*);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = ws2Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "accept")) : nullptr;
+    }();
+    return fn ? fn(s, addr, addrlen) : ~uintptr_t{0};
+}
+
+inline int wsRecv(uintptr_t s, char* buf, int len, int flags) noexcept {
+    using Fn = int(WINAPI*)(uintptr_t, char*, int, int);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = ws2Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "recv")) : nullptr;
+    }();
+    return fn ? fn(s, buf, len, flags) : -1;
+}
+
+inline int wsSend(uintptr_t s, const char* buf, int len, int flags) noexcept {
+    using Fn = int(WINAPI*)(uintptr_t, const char*, int, int);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = ws2Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "send")) : nullptr;
+    }();
+    return fn ? fn(s, buf, len, flags) : -1;
+}
+
+inline int wsClosesocket(uintptr_t s) noexcept {
+    using Fn = int(WINAPI*)(uintptr_t);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = ws2Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "closesocket")) : nullptr;
+    }();
+    return fn ? fn(s) : -1;
+}
+
+
+inline int wsShutdown(uintptr_t s, int how) noexcept {
+    using Fn = int(WINAPI*)(uintptr_t, int);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = ws2Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "shutdown")) : nullptr;
+    }();
+    return fn ? fn(s, how) : -1;
 }
 
 }  // namespace rtx::sys

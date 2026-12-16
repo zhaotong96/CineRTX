@@ -51,7 +51,6 @@ using LogSinkCallback = std::function<void(LogLevel level, std::string_view mess
 void setLogLevel(LogLevel min_level) noexcept;
 // Controls minimum severity for stderr console emission (DebugView always
 // receives Info/Warn/Error, and Debug when min_level <= LogLevel::Debug).
-[[nodiscard]] LogLevel currentLogLevel() noexcept;
 
 void setConsoleLogEnabled(bool enabled) noexcept;
 // Enables or disables stderr console emission (e.g. disabled during --json or

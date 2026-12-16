@@ -184,6 +184,29 @@ RTX_TEST(rife_scene_cut_threshold_logic) {
     float diff_exact = computeNormDiff(sad_exact);
     RTX_CHECK(diff_exact >= 0.3499f && diff_exact <= 0.3501f);
 }
+RTX_TEST(rife_block_sad_pq_domain_calibration) {
+    // A hard cut between two shots in a PQ HDR view measures about half the SDR
+    // block-SAD distance (4K remaster sample: 0.093-0.118 vs 0.20-0.23).  The
+    // SDR-calibrated thresholds miss it at 255 and catch it at the PQ ceiling
+    // rtx::kPqSceneMaxSampleVal, while ordinary PQ motion stays quiet.
+    constexpr uint32_t kWidth = 3840;
+    constexpr uint32_t kHeight = 2160;
+    const double block_pixels = (kWidth / 8.0) * (kHeight / 8.0);
+    const auto plane = [&](double mu255) {
+        std::array<uint32_t, 64> sad{};
+        sad.fill(static_cast<uint32_t>(mu255 * block_pixels * 255.0));
+        return sad;
+    };
+    float ema = 0.01f;
+    RTX_CHECK(!rtx_ngx::evalBlockSadSceneCut(plane(0.10), kWidth, kHeight, ema, 255u));
+    ema = 0.01f;
+    RTX_CHECK(rtx_ngx::evalBlockSadSceneCut(plane(0.10), kWidth, kHeight, ema, 85u));
+    RTX_CHECK_EQ(ema, 0.03f);  // a cut restarts the motion baseline
+    ema = 0.01f;
+    RTX_CHECK(!rtx_ngx::evalBlockSadSceneCut(plane(0.02), kWidth, kHeight, ema, 85u));
+    ema = 0.01f;
+    RTX_CHECK(rtx_ngx::evalBlockSadSceneCut(plane(0.21), kWidth, kHeight, ema, 255u));
+}
 // Hard scene cut diff: average delta 100 per pixel (~39.22%)
 RTX_TEST(rife_model_variants_and_geometry) {
     auto calculatePaddedDims = [](uint32_t w, uint32_t h) -> std::pair<uint32_t, uint32_t> {
@@ -348,6 +371,9 @@ RTX_TEST(rife_four_phase_monotonic_progression) {
             pass = false;
             break;
         }
+        // Pageable HtoD returns once the data is staged, not once the DMA lands;
+        // the RIFE stream is non-blocking and does not order after this copy.
+        if (cuda.ctx_sync != nullptr) (void)cuda.ctx_sync();
         const float alphas[4] = {0.2f, 0.4f, 0.6f, 0.8f};
         std::vector<unsigned char> outputs[4];
         double centroids[4] = {-1.0, -1.0, -1.0, -1.0};
@@ -659,6 +685,8 @@ RTX_TEST(rife_fp16_roundtrip_and_cache_progression) {
             pass = false;
             break;
         }
+        // Same ordering rule as the FP32 probe above: stage-complete is not DMA-complete.
+        if (cuda.ctx_sync != nullptr) (void)cuda.ctx_sync();
         const float alphas[4] = {0.2f, 0.4f, 0.6f, 0.8f};
         std::vector<unsigned char> outputs[4];
         double centroids[4] = {-1.0, -1.0, -1.0, -1.0};

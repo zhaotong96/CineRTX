@@ -15,45 +15,19 @@
 #include "rtx/logger.h"
 #include "rtx/nvidia_shim.h"
 #include "rtx/playback_session.h"
+#include "rtx/string_utils.h"
 
-#if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <unknwn.h>
 #include <windows.h>
-#else
-#include <dlfcn.h>
-#include <unistd.h>
-#endif
 
 namespace rtx {
 namespace {
 
-#if defined(_WIN32)
-std::wstring widen(const std::string& value) {
-    if (value.empty()) {
-        return {};
-    }
-    const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.c_str(),
-                                         static_cast<int>(value.size()), nullptr, 0);
-    if (size <= 0) {
-        return {};
-    }
-    std::wstring wide(static_cast<size_t>(size), L'\0');
-    MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.c_str(),
-                        static_cast<int>(value.size()), wide.data(), size);
-    return wide;
-}
-std::string executableDirectory() {
-    wchar_t buffer[32768] = {};
-    const DWORD length = GetModuleFileNameW(nullptr, buffer, 32768);
-    if (length == 0 || length >= 32768) {
-        return {};
-    }
-    const std::filesystem::path path(std::wstring(buffer, length));
-    const std::u8string directory = path.parent_path().u8string();
-    return std::string(directory.begin(), directory.end());
-}
+std::wstring widen(const std::string& value) { return rtx::str::utf8ToWideStrict(value); }
+std::string executableDirectory() { return rtx::str::pathToUtf8(rtx::str::moduleDirectory()); }
 void* openSharedLibrary(const std::string& path, bool absolute_path) {
     const std::wstring wide = widen(path);
     if (wide.empty()) return nullptr;
@@ -66,24 +40,6 @@ void* openSharedLibrary(const std::string& path, bool absolute_path) {
 void* resolveSymbol(void* handle, const char* name) {
     return reinterpret_cast<void*>(GetProcAddress(reinterpret_cast<HMODULE>(handle), name));
 }
-#else
-std::string executableDirectory() {
-    char buffer[4096] = {};
-    const ssize_t length = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
-    if (length <= 0) {
-        return {};
-    }
-    return std::filesystem::path(std::string(buffer, static_cast<size_t>(length)))
-        .parent_path()
-        .string();
-}
-void* openSharedLibrary(const std::string& path, bool /*absolute_path*/) {
-    return dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
-}
-void* resolveSymbol(void* handle, const char* name) {
-    return dlsym(handle, name);
-}
-#endif
 
 template <typename Fn>
 bool bindSym(void* handle, Fn& target, const char* name) noexcept {
@@ -94,116 +50,24 @@ bool bindSym(void* handle, Fn& target, const char* name) noexcept {
 }
 
 std::string bridgeFileName() {
-#if defined(_WIN32)
     return "rtx_ngx_bridge.dll";
-#elif defined(__APPLE__)
-    return "librtx_ngx_bridge.dylib";
-#else
-    return "librtx_ngx_bridge.so";
-#endif
 }
 std::atomic<NgxRemasterBridge*>& activePreviewMonitor() noexcept {
     static std::atomic<NgxRemasterBridge*> monitor{nullptr};
     return monitor;
 }
+// Serialises monitor publication, clearing and every borrow/retain so the loader pointer and the
+// borrowed ring cannot be invalidated halfway through a consumer operation (audit A-02).
+std::mutex& activePreviewMutex() noexcept {
+    static std::mutex mutex;
+    return mutex;
+}
 }  // namespace
 
-std::optional<VideoFrameSink> createHeadlessPreviewSink(const MediaInfo& info,
-                                                        std::function<void()> on_frame,
-                                                        BorrowCallback& out_borrow) {
-    NvidiaShim shim;
-    std::string shim_error;
-    if (!shim.open(&shim_error)) {
-        logError("headless preview sink: rtx_shim unavailable: " + shim_error);
-        return std::nullopt;
-    }
-    RtxDiagnostics diagnostics{};
-    if (shim.probe(&diagnostics) != RTX_OK) {
-        logError("headless preview sink: rtx_shim probe failed");
-        return std::nullopt;
-    }
-    auto loader = std::make_shared<NgxRemasterBridge>();
-    std::string bridge_err;
-    if (!loader->open(&bridge_err) || !loader->hasPlaybackPackApi()) {
-        logError("headless preview sink: rtx_ngx_bridge.dll unavailable: " + bridge_err);
-        return std::nullopt;
-    }
-    RtxNgxBridgeConfig config{};
-    std::memcpy(config.luid, diagnostics.device.luid, sizeof(config.luid));
-    config.luid_node_mask = diagnostics.device.luid_node_mask;
-    config.input_width = info.width;
-    config.input_height = info.height;
-    config.output_width = config.input_width;
-    config.output_height = config.input_height;
-    config.vsr_quality = 0;
-    config.enable_truehdr = 0;
-    config.reserved[0] = 1u;
-
-    RtxNgxBridge* raw_bridge = nullptr;
-    if (loader->create(&config, &raw_bridge) != RTX_OK || raw_bridge == nullptr) {
-        logError("headless preview sink: headless bridge create failed");
-        return std::nullopt;
-    }
-    std::shared_ptr<RtxNgxBridge> bridge(raw_bridge, [loader](RtxNgxBridge* b) {
-        if (b != nullptr) loader->releaseBridge(b);
-    });
-    const auto [cp, ct, cm, cr] = info.color;
-    (void)cp; (void)ct;
-    const int32_t full_range = cr == ColorRange::Full ? 1 : 0;
-    const int32_t matrix = cm == MatrixCoefficients::BT2020NC ? 1 : 0;
-    auto slot_flags = std::make_shared<std::array<std::atomic<std::uint32_t>, 3>>();
-    auto latest_slot = std::make_shared<std::atomic<std::uint32_t>>(0);
-    auto published = std::make_shared<std::atomic<bool>>(false);
-
-    out_borrow = [loader, bridge, slot_flags, latest_slot, published](
-                     std::uint32_t& slot, PreviewSlotBorrow& borrow) -> bool {
-        if (!published->load(std::memory_order_acquire) || !loader->hasBorrowPreviewApi()) return false;
-        const std::uint32_t latest = latest_slot->load(std::memory_order_acquire);
-        if (latest == slot) return false;
-        void* device = nullptr;
-        void* resource = nullptr;
-        std::uint32_t pitch = 0;
-        if (loader->borrowPreview(bridge.get(), latest, &device, &resource, &pitch) != RTX_OK ||
-            resource == nullptr) {
-            return false;
-        }
-        slot = latest;
-        borrow = {device, resource, pitch, slot_flags};
-        return true;
-    };
-
-    auto present_fn = [loader, bridge, slot_flags, latest_slot, published, full_range, matrix,
-                       on_frame = std::move(on_frame)](const RtxFrameDesc& frame, int64_t,
-                                                       uint64_t) -> Result<void> {
-        std::uint32_t slot = 0;
-        bool acquired = false;
-        for (std::uint32_t i = 0; i < 3u; ++i) {
-            std::uint32_t expected = 0;
-            if ((*slot_flags)[i].compare_exchange_strong(expected, 1u, std::memory_order_acq_rel)) {
-                slot = i;
-                acquired = true;
-                break;
-            }
-        }
-        if (!acquired) return {};
-        const int32_t packed = loader->playbackPack(
-            bridge.get(), frame.planes[0], frame.planes[1], frame.pitches[0], frame.pitches[1],
-            static_cast<std::uint32_t>(frame.width), static_cast<std::uint32_t>(frame.height),
-            frame.format, full_range, matrix, slot);
-        if (packed != RTX_OK) {
-            (*slot_flags)[slot].store(0, std::memory_order_release);
-            return err(ErrorCode::Internal, "playback pack failed", std::to_string(static_cast<int>(packed)));
-        }
-        latest_slot->store(slot, std::memory_order_release);
-        published->store(true, std::memory_order_release);
-        if (on_frame) on_frame();
-        return {};
-    };
-    return VideoFrameSink{std::move(present_fn), []() noexcept -> uint64_t { return UINT64_MAX; }};
-}
 void NgxRemasterBridge::publishActivePreviewBridge(NgxRemasterBridge& loader,
                                                    RtxNgxBridge* bridge) {
-    loader.preview_bridge_ = bridge;
+    std::lock_guard<std::mutex> lock(activePreviewMutex());
+    loader.preview_bridge_.store(bridge, std::memory_order_release);
     for (auto& flag : *loader.preview_slot_flags_) {
         flag.store(0, std::memory_order_release);
     }
@@ -212,24 +76,29 @@ void NgxRemasterBridge::publishActivePreviewBridge(NgxRemasterBridge& loader,
     activePreviewMonitor().store(&loader, std::memory_order_release);
 }
 void NgxRemasterBridge::clearActivePreviewBridge(NgxRemasterBridge* loader) noexcept {
+    std::lock_guard<std::mutex> lock(activePreviewMutex());
     NgxRemasterBridge* expected = loader;
     activePreviewMonitor().compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
 }
 bool NgxRemasterBridge::borrowActivePreview(std::uint32_t slot, void** out_d3d12_device,
                                             void** out_d3d12_resource, std::uint32_t* out_pitch) {
+    std::lock_guard<std::mutex> lock(activePreviewMutex());
     NgxRemasterBridge* loader = activePreviewMonitor().load(std::memory_order_acquire);
     return loader != nullptr &&
            loader->borrowPreviewSlot(slot, out_d3d12_device, out_d3d12_resource, out_pitch);
 }
 std::uint32_t NgxRemasterBridge::latestPreviewSlot() {
+    std::lock_guard<std::mutex> lock(activePreviewMutex());
     NgxRemasterBridge* loader = activePreviewMonitor().load(std::memory_order_acquire);
     return loader != nullptr ? loader->latestPublishedSlot() : 0;
 }
 std::uint64_t NgxRemasterBridge::latestPreviewGeneration() noexcept {
+    std::lock_guard<std::mutex> lock(activePreviewMutex());
     NgxRemasterBridge* loader = activePreviewMonitor().load(std::memory_order_acquire);
     return loader != nullptr ? loader->previewGeneration() : 0u;
 }
 PreviewSlotFlags NgxRemasterBridge::previewSlotFlags() {
+    std::lock_guard<std::mutex> lock(activePreviewMutex());
     NgxRemasterBridge* loader = activePreviewMonitor().load(std::memory_order_acquire);
     return loader != nullptr ? loader->previewSlotFlagsArray() : PreviewSlotFlags{};
 }
@@ -264,11 +133,36 @@ std::uint64_t NgxRemasterBridge::previewGeneration() const noexcept {
 bool NgxRemasterBridge::borrowPreviewSlot(std::uint32_t slot, void** out_d3d12_device,
                                           void** out_d3d12_resource,
                                           std::uint32_t* out_pitch) noexcept {
-    if (preview_bridge_ == nullptr || borrow_preview_ == nullptr) {
+    RtxNgxBridge* bridge = preview_bridge_.load(std::memory_order_acquire);
+    if (bridge == nullptr || borrow_preview_ == nullptr) {
         return false;
     }
-    return borrow_preview_(preview_bridge_, slot, out_d3d12_device, out_d3d12_resource,
-                           out_pitch) == RTX_OK;
+    return borrow_preview_(bridge, slot, out_d3d12_device, out_d3d12_resource, out_pitch) == RTX_OK;
+}
+std::shared_ptr<void> NgxRemasterBridge::retainActivePreview(void* d3d12_device,
+                                                             void* d3d12_resource) {
+    std::lock_guard<std::mutex> lock(activePreviewMutex());
+    NgxRemasterBridge* loader = activePreviewMonitor().load(std::memory_order_acquire);
+    return loader != nullptr ? loader->retainPreview(d3d12_device, d3d12_resource)
+                             : std::shared_ptr<void>{};
+}
+bool NgxRemasterBridge::borrowAndRetainActivePreview(std::uint32_t slot,
+                                                     void** out_d3d12_device,
+                                                     void** out_d3d12_resource,
+                                                     std::uint32_t* out_pitch,
+                                                     PreviewSlotFlags* out_flags,
+                                                     std::shared_ptr<void>* out_keepalive) {
+    std::lock_guard<std::mutex> lock(activePreviewMutex());
+    NgxRemasterBridge* loader = activePreviewMonitor().load(std::memory_order_acquire);
+    if (loader == nullptr ||
+        !loader->borrowPreviewSlot(slot, out_d3d12_device, out_d3d12_resource, out_pitch)) {
+        return false;
+    }
+    if (out_flags != nullptr) *out_flags = loader->previewSlotFlagsArray();
+    if (out_keepalive != nullptr) {
+        *out_keepalive = loader->retainPreview(*out_d3d12_device, *out_d3d12_resource);
+    }
+    return true;
 }
 NgxRemasterBridge::~NgxRemasterBridge() { close(); }
 
@@ -338,8 +232,11 @@ bool NgxRemasterBridge::open(std::string* error) {
     (void)bindSym(handle_, playback_pack_, "rtx_ngx_bridge_playback_pack");
     (void)bindSym(handle_, upload_frame_, "rtx_ngx_bridge_upload_frame");
     (void)bindSym(handle_, interpolate_nv12_, "rtx_ngx_bridge_interpolate_nv12");
-    (void)bindSym(handle_, consume_nvof_scene_cut_, "rtx_ngx_bridge_consume_nvof_scene_cut");
+    (void)bindSym(handle_, interpolate_nv12_ex_, "rtx_ngx_bridge_interpolate_nv12_ex");
+    (void)bindSym(handle_, last_block_sad_, "rtx_ngx_bridge_last_block_sad");
+    (void)bindSym(handle_, interpolate_p010_ex_, "rtx_ngx_bridge_interpolate_p010_ex");
     (void)bindSym(handle_, get_interp_buffer_, "rtx_ngx_bridge_get_interp_buffer");
+    (void)bindSym(handle_, get_interp_slot_, "rtx_ngx_bridge_get_interp_slot");
     (void)bindSym(handle_, init_rife_, "rtx_ngx_bridge_init_rife");
     (void)bindSym(handle_, init_rife_ex_, "rtx_ngx_bridge_init_rife_ex");
     (void)bindSym(handle_, interpolate_rife_, "rtx_ngx_bridge_interpolate_rife");
@@ -356,11 +253,7 @@ bool NgxRemasterBridge::open(std::string* error) {
 }
 void NgxRemasterBridge::close() {
     if (handle_ != nullptr) {
-#if defined(_WIN32)
         FreeLibrary(reinterpret_cast<HMODULE>(handle_));
-#else
-        dlclose(handle_);
-#endif
         handle_ = nullptr;
     }
     embedded_ = false;
@@ -378,7 +271,11 @@ void NgxRemasterBridge::close() {
     playback_pack_ = nullptr;
     upload_frame_ = nullptr;
     interpolate_nv12_ = nullptr;
+    interpolate_nv12_ex_ = nullptr;
+    last_block_sad_ = nullptr;
+    interpolate_p010_ex_ = nullptr;
     get_interp_buffer_ = nullptr;
+    get_interp_slot_ = nullptr;
     init_rife_ = nullptr;
     init_rife_ex_ = nullptr;
     interpolate_rife_ = nullptr;
@@ -430,6 +327,21 @@ int32_t NgxRemasterBridge::borrowPreview(RtxNgxBridge* bridge, uint32_t slot,
                ? borrow_preview_(bridge, slot, out_d3d12_device, out_d3d12_resource, out_pitch)
                : RTX_ERR_DLL_MISSING;
 }
+std::shared_ptr<void> NgxRemasterBridge::retainPreview(void* d3d12_device, void* d3d12_resource) const {
+    if (d3d12_device == nullptr || d3d12_resource == nullptr) {
+        return nullptr;
+    }
+    auto* refs = new std::pair<IUnknown*, IUnknown*>(static_cast<IUnknown*>(d3d12_device),
+                                                     static_cast<IUnknown*>(d3d12_resource));
+    refs->first->AddRef();
+    refs->second->AddRef();
+    return std::shared_ptr<void>(refs, [](void* p) {
+        auto* held = static_cast<std::pair<IUnknown*, IUnknown*>*>(p);
+        held->second->Release();
+        held->first->Release();
+        delete held;
+    });
+}
 int32_t NgxRemasterBridge::playbackPack(RtxNgxBridge* bridge, uint64_t y_plane, uint64_t uv_plane,
                                         uint32_t y_pitch, uint32_t uv_pitch, uint32_t width,
                                         uint32_t height, int32_t format, int32_t full_range,
@@ -455,11 +367,37 @@ RtxResult NgxRemasterBridge::interpolateNv12(RtxNgxBridge* bridge, uint64_t prev
                ? static_cast<RtxResult>(interpolate_nv12_(bridge, prev_nv12, curr_nv12, pitch, alpha, out_nv12))
                : RTX_ERR_DLL_MISSING;
 }
-int32_t NgxRemasterBridge::consumeNvofSceneCut(RtxNgxBridge* bridge) const {
-    return consume_nvof_scene_cut_ != nullptr ? consume_nvof_scene_cut_(bridge) : 0;
+RtxResult NgxRemasterBridge::interpolateNv12Ex(RtxNgxBridge* bridge, uint64_t prev_nv12,
+                                               uint64_t curr_nv12, uint32_t pitch,
+                                               float alpha, uint64_t out_nv12,
+                                               int32_t temporal_hints, int32_t block_warp) const {
+    return interpolate_nv12_ex_ != nullptr
+               ? static_cast<RtxResult>(interpolate_nv12_ex_(bridge, prev_nv12, curr_nv12, pitch, alpha,
+                                                             out_nv12, temporal_hints, block_warp))
+               : RTX_ERR_DLL_MISSING;
+}
+RtxResult NgxRemasterBridge::lastBlockSad(RtxNgxBridge* bridge, uint32_t* out_block_sad) const {
+    return last_block_sad_ != nullptr
+               ? static_cast<RtxResult>(last_block_sad_(bridge, out_block_sad))
+               : RTX_ERR_DLL_MISSING;
+}
+RtxResult NgxRemasterBridge::interpolateP010Ex(RtxNgxBridge* bridge, uint64_t prev_y, uint64_t prev_uv,
+                                               uint64_t curr_y, uint64_t curr_uv, uint32_t pitch,
+                                               uint32_t width, uint32_t height, float alpha,
+                                               uint64_t out_y, uint64_t out_uv,
+                                               int32_t temporal_hints, int32_t scene_max_sample_val) const {
+    return interpolate_p010_ex_ != nullptr
+               ? static_cast<RtxResult>(interpolate_p010_ex_(bridge, prev_y, prev_uv, curr_y, curr_uv,
+                                                             pitch, width, height, alpha, out_y, out_uv,
+                                                             temporal_hints, scene_max_sample_val))
+               : RTX_ERR_DLL_MISSING;
 }
 uint64_t NgxRemasterBridge::getInterpBuffer(RtxNgxBridge* bridge, uint32_t width, uint32_t height) const {
     return get_interp_buffer_ != nullptr ? get_interp_buffer_(bridge, width, height) : 0;
+}
+uint64_t NgxRemasterBridge::getInterpSlot(RtxNgxBridge* bridge, uint32_t slot, uint32_t pitch,
+                                          uint32_t height) const {
+    return get_interp_slot_ != nullptr ? get_interp_slot_(bridge, slot, pitch, height) : 0;
 }
 int32_t NgxRemasterBridge::initRife(RtxNgxBridge* bridge, const char* engine_path, uint32_t width, uint32_t height) const {
     return init_rife_ != nullptr ? init_rife_(bridge, engine_path, width, height) : RTX_ERR_DLL_MISSING;

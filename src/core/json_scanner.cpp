@@ -291,12 +291,11 @@ Result<int64_t> memberInt64(const std::vector<std::pair<std::string, std::string
     const std::pair<std::string, std::string_view>* m = findMember(ms, key);
     if (m == nullptr) return default_val;
     if (m->second == "null") return default_val;
-    int64_t val = 0;
-    const auto [ptr, ec] = std::from_chars(m->second.data(), m->second.data() + m->second.size(), val);
-    if (ec != std::errc{} || ptr != m->second.data() + m->second.size()) {
+    const auto val = rtx::str::parseInt<int64_t>(m->second);
+    if (!val.has_value()) {
         return err(ErrorCode::InvalidArgument, std::format("malformed integer in JSON key \"{}\"", key));
     }
-    return val;
+    return *val;
 }
 Result<int> memberInt(const std::vector<std::pair<std::string, std::string_view>>& ms, std::string_view key, int default_val) {
     const auto r = memberInt64(ms, key, default_val);

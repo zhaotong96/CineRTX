@@ -2,7 +2,7 @@
 // Copyright (C) 2026 RTX Transcode Engine contributors
 //
 // Phase 11.3-R: contract tests for the native C++23 constexpr descriptor table
-// (kParamDescriptors, validateParamDescriptors, kParamSchema, kFieldBindings,
+// (kParamDescriptors, validateParamDescriptors, kFieldBindings,
 // kCliFlags, forEachProfileField, findCliFieldBinding) and zero-dependency JSON
 // layer in src/core/param_schema.cpp.
 
@@ -62,14 +62,14 @@ TranscodeProfile distinctProfile() {
 RTX_TEST(param_schema_generated_table_contract) {
     RTX_REQUIRE_EQ(kParamDescriptors.size(), 20u);
     RTX_REQUIRE(validateParamDescriptors());
-    RTX_REQUIRE_EQ(kParamSchema.size(), 20u);
     RTX_REQUIRE_EQ(kFieldBindings<TranscodeProfile>.size(), 20u);
     RTX_REQUIRE_EQ(kCliFlags.size(), 15u);
 
     std::vector<std::string_view> keys;
     std::vector<std::string_view> flags;
-    for (const auto& [json_key, cli_flag, kind, label_id, min_val, max_val, default_int, default_bool, default_str, enum_csv, nl] : kParamSchema) {
-        (void)default_bool; (void)nl;
+    for (const auto& [meta, member] : kParamDescriptors) {
+        const auto& [json_key, cli_flag, kind, label_id, min_val, max_val, default_int, default_bool, default_str, enum_csv, nl] = meta;
+        (void)member; (void)default_bool; (void)nl;
         RTX_CHECK(!json_key.empty());
         RTX_CHECK(label_id != StrId::AppTitle);
         RTX_CHECK(std::find(keys.begin(), keys.end(), json_key) == keys.end());
@@ -90,17 +90,40 @@ RTX_TEST(param_schema_generated_table_contract) {
     std::vector<std::string_view> visited;
     TranscodeProfile probe{};
     forEachProfileField(probe, [&](const ParamMeta& meta, auto&) { const auto& [jk, cf, kd, lb, mn, mx, di, db, ds, ec, nl] = meta; (void)cf;(void)kd;(void)lb;(void)mn;(void)mx;(void)di;(void)db;(void)ds;(void)ec;(void)nl; visited.push_back(jk); });
-// forEachProfileField must visit the members in kParamSchema order.
+// forEachProfileField must visit the members in kParamDescriptors order.
     RTX_REQUIRE_EQ(visited.size(), keys.size());
     for (size_t i = 0; i < keys.size(); ++i) {
         RTX_CHECK_EQ(visited[i], keys[i]);
     }
 }
+RTX_TEST(param_schema_target_fps_cli_strict_enum) {
+    RTX_CHECK_EQ(kTargetFpsCliOptions, std::string_view("original,60,120"));
+    for (std::string_view accepted : {"original", "60", "120"}) {
+        RTX_CHECK(isTargetFpsCliValue(accepted));
+    }
+    for (std::string_view rejected : {"24", "30", "60.0", "59.94", "60-nvofa"}) {
+        RTX_CHECK(!isTargetFpsCliValue(rejected));
+        RTX_CHECK(!targetFpsToFpsMode(rejected, false).has_value());
+    }
+    // RTX_CHECK_EQ binds a reference; keep each optional alive before dereferencing it.
+    const auto original_rife = targetFpsToFpsMode("original", true);
+    const auto nvofa_60 = targetFpsToFpsMode("60", false);
+    const auto rife_60 = targetFpsToFpsMode("60", true);
+    const auto nvofa_120 = targetFpsToFpsMode("120", false);
+    const auto rife_120 = targetFpsToFpsMode("120", true);
+    RTX_REQUIRE(original_rife.has_value() && nvofa_60.has_value() && rife_60.has_value() &&
+                nvofa_120.has_value() && rife_120.has_value());
+    RTX_CHECK_EQ(*original_rife, std::string("original"));
+    RTX_CHECK_EQ(*nvofa_60, std::string("60-nvofa"));
+    RTX_CHECK_EQ(*rife_60, std::string("60-rife"));
+    RTX_CHECK_EQ(*nvofa_120, std::string("120-nvofa"));
+    RTX_CHECK_EQ(*rife_120, std::string("120-rife"));
+}
 RTX_TEST(param_schema_cli_flag_map_binds_generated_members) {
     for (const auto& [flag, schema_index] : kCliFlags) {
         const ProfileMemberPtr* binding = findCliFieldBinding<TranscodeProfile>(flag);
         RTX_REQUIRE(binding != nullptr);
-        RTX_REQUIRE(schema_index < kParamSchema.size());
+        RTX_REQUIRE(schema_index < kParamDescriptors.size());
         TranscodeProfile probe{};
         std::string touched;
         forEachProfileField(probe, [&](const ParamMeta& meta, auto& field) {
@@ -124,7 +147,7 @@ RTX_TEST(param_schema_cli_flag_map_binds_generated_members) {
                 touched = "bool";
             }
         }, *binding);
-        const auto& [json_key, cf, kind, lb, mn, mx, di, db, ds, ec, nl] = kParamSchema[schema_index];
+        const auto& [json_key, cf, kind, lb, mn, mx, di, db, ds, ec, nl] = kParamDescriptors[schema_index].first;
         (void)cf;(void)lb;(void)mn;(void)mx;(void)di;(void)db;(void)ds;(void)ec;(void)nl;
         if (kind == ParamKind::String || kind == ParamKind::Enum) {
             RTX_CHECK_EQ(touched, std::string(json_key));
@@ -139,11 +162,14 @@ RTX_TEST(param_schema_cli_flag_map_binds_generated_members) {
         RTX_CHECK(findCliFieldBinding<TranscodeProfile>(flag) == nullptr);
     }
 }
-// Valueless inversion flags and the Rational-valued --target-fps stay handwritten.
+// Valueless inversion flags stay handwritten; --target-fps parses the strict
+// literal set original/60/120 (see kTargetFpsCliOptions).
 RTX_TEST(param_schema_json_round_trip_all_twenty_fields) {
     const TranscodeProfile original = distinctProfile();
     const std::string json = profileToJson(original);
-    for (const auto& [json_key, cf, kd, lb, mn, mx, di, db, ds, ec, nl] : kParamSchema) {
+    for (const auto& [meta, member] : kParamDescriptors) {
+        const auto& [json_key, cf, kd, lb, mn, mx, di, db, ds, ec, nl] = meta;
+        (void)member;
         (void)cf;(void)kd;(void)lb;(void)mn;(void)mx;(void)di;(void)db;(void)ds;(void)ec;(void)nl;
         const std::string needle = std::string("\"") + std::string(json_key) + "\":";
         RTX_CHECK(json.find(needle) != std::string::npos);
@@ -267,8 +293,7 @@ RTX_TEST(param_schema_json_legacy_aliases) {
 // Quoted integers stay accepted for WebUI state.json compatibility.
     auto parsed_hevc = parseProfileFromJson(R"({"codec":"hevc_cpu"})");
     RTX_REQUIRE(parsed_hevc.has_value());
-    auto val_hevc = validateAndNormalizeProfile(*parsed_hevc, false);
-    RTX_REQUIRE(val_hevc.has_value());
+    RTX_CHECK(!validateAndNormalizeProfile(*parsed_hevc, false).has_value());
 
     auto parsed_av1 = parseProfileFromJson(R"({"codec":"av1_cpu"})");
     RTX_REQUIRE(parsed_av1.has_value());
@@ -303,8 +328,14 @@ RTX_TEST(param_schema_normalization_is_table_driven) {
     RTX_CHECK_EQ(p.lut, std::string("Grade.CUBE"));
     RTX_CHECK_EQ(p.rife_engine, std::string(""));
 
+    TranscodeProfile bad_order = p;
+    bad_order.pipeline_order = "truehdr-first";
+    RTX_CHECK(!validateAndNormalizeProfile(bad_order, /*require_io_paths=*/false).has_value());
+
     size_t lowered = 0;
-    for (const auto& [jk, cf, kd, lb, mn, mx, di, db, ds, ec, normalized_lower] : kParamSchema) {
+    for (const auto& [meta, member] : kParamDescriptors) {
+        const auto& [jk, cf, kd, lb, mn, mx, di, db, ds, ec, normalized_lower] = meta;
+        (void)member;
         (void)jk;(void)cf;(void)kd;(void)lb;(void)mn;(void)mx;(void)di;(void)db;(void)ds;(void)ec;
         if (normalized_lower) ++lowered;
     }
@@ -338,9 +369,7 @@ RTX_TEST(param_schema_cross_field_codec_and_rate_control) {
     TranscodeProfile x265{};
     x265.codec = "hevc_cpu";
     x265.rate_control = "crf";
-    auto r_x265 = validateAndNormalizeProfile(x265, false);
-    RTX_REQUIRE(r_x265.has_value());
-    RTX_CHECK_EQ(x265.rate_control, std::string("crf"));
+    RTX_CHECK(!validateAndNormalizeProfile(x265, false).has_value());
 
     TranscodeProfile nvenc{};
     nvenc.codec = "av1";
@@ -412,7 +441,12 @@ RTX_TEST(param_schema_cross_field_geometry_and_output) {
     TranscodeProfile rife{};
     rife.fps_mode = "120-rife";
     RTX_REQUIRE(validateAndNormalizeProfile(rife, false).has_value());
-    RTX_CHECK(!rife.rife_engine.empty());
+    RTX_CHECK(rife.rife_engine.empty());
+    const HwTranscodeOptions rife_opts = profileToHwOptions(rife);
+    RTX_CHECK(!rife_opts.rife_engine_path.empty());
+    RTX_CHECK(rife_opts.rife_engine_auto);
+
+    RTX_CHECK(resolveDefaultRifeEnginePath({}, 1080, 1920).filename() == "rife_v4.25_tall.engine");
 
     TranscodeProfile bad_fps{};
     bad_fps.fps_mode = "240-nvofa";
@@ -424,7 +458,9 @@ RTX_TEST(param_schema_export_schema_json_covers_table) {
     RTX_CHECK(json.find("\"defaults\"") != std::string::npos);
     RTX_CHECK(json.find("\"i18n\"") != std::string::npos);
     size_t entries = 0;
-    for (const auto& [json_key, cli_flag, kind, label_id, mn, mx, di, db, ds, ec, nl] : kParamSchema) {
+    for (const auto& [meta, member] : kParamDescriptors) {
+        const auto& [json_key, cli_flag, kind, label_id, mn, mx, di, db, ds, ec, nl] = meta;
+        (void)member;
         (void)mn;(void)mx;(void)di;(void)db;(void)ds;(void)ec;(void)nl;
         const std::string key = std::string("\"key\": \"") + std::string(json_key) + "\"";
         const std::string cli = std::string("\"cli\": \"") + std::string(cli_flag) + "\"";

@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later WITH Plugin-Exception
 # Copyright (C) 2026 RTX Transcode Engine contributors
 #
-# Cross-platform CI: compliance first, then Linux GCC, Windows MSVC, and the
-# portable Zig toolchain. Tagged commits additionally produce the audited
-# Windows release archive.
+# Windows-only CI: compliance first, then Windows MSVC and the portable Zig
+# toolchain. Tagged commits additionally produce the audited release archive.
 
 name: ci
 
@@ -25,7 +24,7 @@ env:
 jobs:
   compliance:
     name: SPDX and boundary audit
-    runs-on: ubuntu-24.04
+    runs-on: windows-2022
     timeout-minutes: 10
     steps:
       - name: Check out source
@@ -45,59 +44,6 @@ jobs:
 
       - name: Audit baseline symbol contracts
         run: cmake -P cmake/ContractGuard.cmake
-
-  linux-gcc:
-    name: Linux GCC (${{ matrix.build_type }})
-    needs: compliance
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        build_type: [Release, RelWithDebInfo]
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - name: Install Ninja and FFmpeg development packages
-        # The media container layer is unconditional, and on Linux it is
-        # resolved through pkg-config, so the four -dev packages are a hard
-        # configure-time dependency rather than an optional extra.
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build pkg-config \
-            libavformat-dev libavcodec-dev libswresample-dev libavutil-dev
-
-      - name: Configure
-        run: >-
-          cmake --preset linux-release
-          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-
-      - name: Build
-        run: cmake --build --preset linux-release
-
-      - name: Test
-        # The concurrency tests are exercised repeatedly: a rare scheduling
-        # dependent failure must be caught here rather than on a user machine.
-        run: ctest --preset linux-release --output-on-failure --repeat until-fail:10
-
-      - name: Audit ELF dynamic dependencies
-        run: |
-          ldd .vs/build/cmake/linux-release/CineRTX
-          ! ldd .vs/build/cmake/linux-release/CineRTX | grep -iE "libcuda|libnvcuvid|libnvidia-encode|libnvinfer"
-
-      - name: Probe and CLI smoke test
-        run: |
-          set -euo pipefail
-          ./.vs/build/cmake/linux-release/CineRTX --version
-          ./.vs/build/cmake/linux-release/CineRTX --help
-          ./.vs/build/cmake/linux-release/CineRTX --schema-json > .vs/build/schema.json
-          jq -e '.defaults.codec == "av1" and (.params | length == 20) and any(.params[]; .key == "codec") and (.i18n.en != null) and (.i18n.zh != null)' .vs/build/schema.json > /dev/null
-          # In headless CI containers without NVIDIA GPUs, probe may exit 0, 4 or 5
-          ./.vs/build/cmake/linux-release/CineRTX --probe --json > .vs/build/probe.json || true
-          jq -e '.abi_version == 2 or .abi_version == 4' .vs/build/probe.json > /dev/null
 
   windows-msvc:
     name: Windows MSVC
@@ -126,9 +72,12 @@ jobs:
         shell: pwsh
         run: |
           $exe = ".vs/build/cmake/windows-msvc-ninja/CineRTX.exe"
-          & $exe --version
+          # CineRTX.exe is a GUI-subsystem binary: `& $exe` does not wait and leaves
+          # $LASTEXITCODE null, so `if ($LASTEXITCODE -ne 0)` would `exit $null` (0)
+          # and skip every later check. cmd /c waits for the process and sets it.
+          cmd /c "`"$exe`" --version"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $exe --help
+          cmd /c "`"$exe`" --help"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmd /c "`"$exe`" --schema-json > .vs\build\schema.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -137,7 +86,10 @@ jobs:
           $s = Get-Content .vs/build/schema.json -Raw | ConvertFrom-Json
           if ($s.defaults.codec -ne 'av1' -or $s.params.Count -ne 20 -or -not ($s.params | Where-Object { $_.key -eq 'codec' }) -or -not $s.i18n) { throw 'schema JSON validation failed' }
           $p = Get-Content .vs/build/probe.json -Raw | ConvertFrom-Json
-          if ($p.abi_version -notin @(2, 4)) { throw "Unexpected abi_version: $($p.abi_version)" }
+          $abiHeader = Get-Content include/shim/rtx_shim_abi.h -Raw
+          $expectedAbi = [int]([regex]::Match($abiHeader, '#define RTX_SHIM_ABI_VERSION\s+(\d+)').Groups[1].Value)
+          if ($expectedAbi -eq 0) { throw 'RTX_SHIM_ABI_VERSION not found in include/shim/rtx_shim_abi.h' }
+          if ($p.loaded -and $p.abi_version -ne $expectedAbi) { throw "Unexpected abi_version: $($p.abi_version), expected $expectedAbi" }
           Write-Host "Smoke test ok, params=$($s.params.Count) abi=$($p.abi_version)"
 
       - name: Upload portable binaries
@@ -188,9 +140,9 @@ jobs:
         shell: pwsh
         run: |
           $exe = ".vs/build/cmake/zig-windows/CineRTX.exe"
-          & $exe --version
+          cmd /c "`"$exe`" --version"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $exe --help
+          cmd /c "`"$exe`" --help"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmd /c "`"$exe`" --schema-json > .vs\build\schema.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -199,7 +151,10 @@ jobs:
           $s = Get-Content .vs/build/schema.json -Raw | ConvertFrom-Json
           if ($s.defaults.codec -ne 'av1' -or $s.params.Count -ne 20 -or -not ($s.params | Where-Object { $_.key -eq 'codec' }) -or -not $s.i18n) { throw 'schema JSON validation failed' }
           $p = Get-Content .vs/build/probe.json -Raw | ConvertFrom-Json
-          if ($p.abi_version -notin @(2, 4)) { throw "Unexpected abi_version: $($p.abi_version)" }
+          $abiHeader = Get-Content include/shim/rtx_shim_abi.h -Raw
+          $expectedAbi = [int]([regex]::Match($abiHeader, '#define RTX_SHIM_ABI_VERSION\s+(\d+)').Groups[1].Value)
+          if ($expectedAbi -eq 0) { throw 'RTX_SHIM_ABI_VERSION not found in include/shim/rtx_shim_abi.h' }
+          if ($p.loaded -and $p.abi_version -ne $expectedAbi) { throw "Unexpected abi_version: $($p.abi_version), expected $expectedAbi" }
           Write-Host "Smoke test ok, params=$($s.params.Count) abi=$($p.abi_version)"
 
       - name: Upload portable binaries
@@ -214,7 +169,7 @@ jobs:
   package:
     name: Package release archive
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux-gcc, windows-msvc, windows-zig]
+    needs: [windows-msvc, windows-zig]
     runs-on: windows-2022
     timeout-minutes: 20
     permissions:

@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH Plugin-Exception
 // Copyright (C) 2026 RTX Transcode Engine contributors
 //
-// Zero-allocation, O(1) strongly-typed localisation (W7-3 + Stage 2 SSOT).
-//
-// There is no resource file, no JSON parser, no heap allocation and no map
-// lookup on the paint path: every user-visible string across Win32 GUI, CLI,
-// and WebUI is a compile-time index into a static const array that lives in
-// .rdata. The table size is checked against the StrId enum at compile time, so
-// a forgotten translation is a build error rather than a blank label at run time.
+// Strongly typed localisation backed by a configure-time generated catalogue.
+// The generated table is compiled into the application; runtime lookups remain
+// static-index reads and do not load locale files or allocate on the Win32 paint path.
 
 #pragma once
 
@@ -22,15 +18,33 @@
 
 namespace rtx {
 
-enum class Language : uint8_t { En = 0, Zh = 1, Count = 2 };
+// Locale order is the sorted locales/*.json order; the generated catalogue
+// table is indexed by this enum, so keep it in sync with the file list.
+enum class Language : uint8_t {
+    Ar = 0,  // ar-SA
+    De,      // de-DE
+    En,      // en-US
+    Es,      // es-ES
+    Fr,      // fr-FR
+    Hi,      // hi-IN
+    Id,      // id-ID
+    It,      // it-IT
+    Ja,      // ja-JP
+    Ko,      // ko-KR
+    Nl,      // nl-NL
+    Pl,      // pl-PL
+    Pt,      // pt-BR
+    Ru,      // ru-RU
+    Th,      // th-TH
+    Tr,      // tr-TR
+    Vi,      // vi-VN
+    Zh,      // zh-CN
+    Count
+};
 
 enum class StrId : uint32_t {
     AppTitle = 0,
-    AppSubtitle,
-    StatusHardware,
-    StatusNgxPlugins,
     StatusFrucEngine,
-    StatusVramWatermark,
     ParamInput,
     ParamOutput,
     ParamCodec,
@@ -50,9 +64,7 @@ enum class StrId : uint32_t {
     ButtonStop,
     ButtonDropFirst,
     TelemetryTitle,
-    TelemetrySubtitle,
     ProgressLabel,
-    ProgressWorking,
     ProgressIdle,
     StatThroughput,
     StatFrames,
@@ -63,8 +75,6 @@ enum class StrId : uint32_t {
     ValueRunning,
     ValueDash,
     StatusGpuProbing,
-    StatusGpuMissing,
-    StatusShimMissing,
     StatusReady,
     StatusWorking,
     StatusStopping,
@@ -74,20 +84,12 @@ enum class StrId : uint32_t {
     StatusSamePath,
     StatusDropFileOnly,
     StatusBusy,
-    StatusNoThread,
     LangToggleHint,
     ViewportTitle,
-    ViewportSplitHint,
-    AudioMixerTitle,
-    WatermarkLow,
-    WatermarkHigh,
-    WatermarkCritical,
     ErrorInvalidArgument,
     ErrorIo,
     ErrorOutOfMemory,
     ErrorDeviceLost,
-    SelfTestPass,
-    SelfTestFail,
     StatusProbeOk,
 
 // Stage 2 SSOT additions: unified WebUI & shared parameter labels
@@ -105,18 +107,28 @@ enum class StrId : uint32_t {
     WuiProbeRun,
     WuiReportTitle,
     WuiLogTitle,
-    WuiShowLog,
     WuiFsGo,
     WuiFsUp,
     WuiFsSelect,
     WuiFoot,
     WuiProbeUnavailable,
     WuiReqFailed,
+    WuiThemeLabel,
+    WuiThemeCinema,
+    WuiThemeGraphite,
+    WuiThemeDaylight,
+    WuiThemeMidnight,
+    PlayerVsrScale,
+    PlayerInterp,
+    PlayerInterpFactor,
+    PlayerOptOff,
+    PlayerOptOn,
+    PlayerOptNvofa,
+    PlayerOptRife,
 
 // Stage 2 SSOT additions: unified dropdown option labels (Win32 GUI + WebUI)
     OptCodecAv1,
     OptCodecHevc,
-    OptCodecH264,
     OptPresetP1,
     OptPresetP2,
     OptPresetP3,
@@ -147,7 +159,6 @@ enum class StrId : uint32_t {
     OptRcCq,
     OptRcCrf,
     OptCodecAv1Cpu,
-    OptCodecHevcCpu,
     ParamPipelineOrder,
     OptPipeVsrFirst,
     OptPipeFgFirst,
@@ -157,17 +168,153 @@ enum class StrId : uint32_t {
     BtnQueueDown,
     BtnQueueSkip,
 
+    // Win32 workstation chrome and dynamic status messages.
+    GuiWorkspaceEncoder,
+    GuiWorkspacePlayer,
+    GuiWorkspaceNle,
+    GuiPresetsTitle,
+    GuiPresetMaster,
+    GuiPresetRife,
+    GuiPresetEsports,
+    GuiPresetCompat,
+    GuiPresetNative,
+    GuiQueueTitle,
+    GuiQueueAdd,
+    GuiQueueRemove,
+    GuiQueueClear,
+    GuiBinTitle,
+    GuiMarkIn,
+    GuiMarkOut,
+    GuiRazor,
+    GuiStepBack,
+    GuiStepForward,
+    GuiSendEncoder,
+    PlayerOpenInEncoder,
+    GuiProbe,
+    GuiLanguageToggle,
+    GuiPlay,
+    GuiPause,
+    GuiFullscreenHint,
+    GuiTimelineTitle,
+    GuiSubtitle,
+    GuiNleTimecode,
+    GuiNleExportFailed,
+    GuiNleExportCancelled,
+    GuiNleExportComplete,
+    GuiProbeDialogTitle,
+    GuiVsrActive,
+    GuiVsrBypass,
+    GuiQueuePending,
+    GuiQueueDone,
+    GuiQueueFailed,
+    GuiQueueCancelled,
+    GuiQueueRunning,
+    GuiTelemetryBatch,
+    GuiTelemetryProgress,
+    GuiInputFileNotFound,
+    GuiRifeConfigValidationFailed,
+    GuiRifeBanner,
+    GuiJobEnqueueFailed,
+    GuiTranscodeFailed,
+    GuiUnknownError,
+
+    // Human-readable CLI messages. Protocol keys and hardware identifiers stay stable.
+    CliErrorPrefix,
+    CliRequiresValue,
+    CliUnknownLanguage,
+    CliInvalidInteger,
+    CliInvalidFrameRate,
+    CliInvalidProfile,
+    CliUnknownArgument,
+    CliNoCommand,
+    CliBuildRequiresOnnx,
+    CliBuildRequiresEngine,
+    CliSchemaOptionsHeading,
+    CliDefault,
+    CliBoolean,
+    CliString,
+    CliIntegerConstraint,
+    CliEnumConstraint,
+    CliBooleanConstraint,
+    CliStringConstraint,
+    CliNgxBridgeProbeTitle,
+    CliShimProbeTitle,
+    CliStatusLabel,
+    CliDetailLine,
+    CliBridgeLine,
+    CliBridgeFeaturesLine,
+    CliQueryCapsError,
+    CliAvailable,
+    CliMissing,
+    CliCreated,
+    CliNotCreated,
+    CliUnavailable,
+    CliBackendLine,
+    CliPathLine,
+    CliInputLine,
+    CliOutputLine,
+    CliFramesLine,
+    CliBitstreamLine,
+    CliZeroCopyLine,
+    CliYes,
+    CliNo,
+    CliHostCopiesLine,
+    CliFrucLine,
+    CliElapsedLine,
+    CliProgressKnown,
+    CliProgressUnknown,
+    CliShimLine,
+    CliResultLine,
+    CliDiagnosticLine,
+    CliSummaryLine,
+    CliDeviceLine,
+    CliComputeLine,
+    CliVramLine,
+    CliCudaLine,
+    CliCapabilitiesLine,
+    CliComponentsTitle,
+    CliNoCapabilities,
+    CliComponentLine,
+    CliBuildingRifeEngine,
+    CliOnnxLine,
+    CliEngineLine,
+    CliProfileOptLine,
+    CliBuildFailed,
+    CliBuildSucceeded,
+    CliBridgeLoadFailed,
+    CliRifeApiUnsupported,
+    GuiFilterSupportedMedia,
+    GuiFilterMp4,
+    GuiFilterMatroska,
+    GuiFilterLut,
+    GuiFilterEngine,
+    GuiFilterAllFiles,
+
+    // Phase 14 (P-13): pipeline card editor (titles appended in StrId order).
+    PipelineCardDecode,
+    PipelineCardVsr,
+    PipelineCardFg,
+    PipelineCardTrueHdr,
+    PipelineCardLut,
+    PipelineCardEncode,
+    PipelineRejectEndpoints,
+    PipelineRejectAiOrder,
+    PipelineRejectColorAfterAi,
+    PipelineRejectUnknownStage,
+    PipelineRejectColorOrder,
+
     Count
 };
 
-using TextId = StrId;  // historical alias, kept for call sites
+
 
 inline constexpr size_t kStrIdCount = static_cast<size_t>(StrId::Count);
-static_assert(kStrIdCount == 125, "the i18n SSOT table is specified as 125 strongly-typed entries");
 
 Language currentLanguage() noexcept;
 void setLanguage(Language language) noexcept;
+// Advances to the next language in the catalogue order and returns it (Ctrl+L).
 Language toggleLanguage() noexcept;
+// Short UI token ("en", "zh", "ja", ...) used by the schema i18n object and WebUI state.
 const char* languageTag(Language language) noexcept;
 Result<Language> parseLanguage(std::string_view tag);
 
@@ -198,6 +345,11 @@ std::string exportI18nJson();
     std::span<const std::pair<std::string_view, std::string_view>> args,
     char* out_buf,
     size_t out_cap) noexcept;
+
+// Allocating convenience wrapper for CLI/UI messages with named placeholders.
+[[nodiscard]] std::string formatI18nNamed(
+    StrId id,
+    std::span<const std::pair<std::string_view, std::string_view>> args);
 
 
 // Wave D-2 (80_ Task D-2): Single-source std::vformat interpolation (stateless, zero global flags).

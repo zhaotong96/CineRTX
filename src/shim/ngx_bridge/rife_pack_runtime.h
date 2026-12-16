@@ -56,16 +56,23 @@ RtxResult launchEvalBlockSad8x8(uint64_t prev_y, uint64_t curr_y, uint32_t pitch
                                 uint64_t d_block_sad_64, void* stream);
 const char* rifePackLastError();
 
-/* MIT-native 8x8 block-SAD shot-boundary detector shared by RIFE and NVOFA. */
+/* MIT-native 8x8 block-SAD shot-boundary detector shared by RIFE and NVOFA.
+ * max_sample_val is the normalisation ceiling of the luma domain the SAD was
+ * measured in: 255 for SDR 8-bit views, lower for a PQ view whose luma L1 is
+ * compressed by the transfer function (the thresholds below were calibrated
+ * on SDR). */
 inline bool evalBlockSadSceneCut(const std::array<uint32_t, 64>& block_sad,
-                                 uint32_t width, uint32_t height, float& ema_motion) noexcept {
-    if (width == 0 || height == 0) return false;
+                                 uint32_t width, uint32_t height, float& ema_motion,
+                                 uint32_t max_sample_val) noexcept {
+    if (width == 0 || height == 0 || max_sample_val == 0) return false;
     uint64_t total_sad = 0;
     for (uint32_t s : block_sad) total_sad += s;
-    const double total_denom = static_cast<double>(width) * static_cast<double>(height) * 255.0;
+    const double total_denom =
+        static_cast<double>(width) * static_cast<double>(height) * static_cast<double>(max_sample_val);
     const float mu_k = static_cast<float>(static_cast<double>(total_sad) / total_denom);
     const double block_denom = (std::max)(1.0, static_cast<double>(width) / 8.0) *
-                               (std::max)(1.0, static_cast<double>(height) / 8.0) * 255.0;
+                               (std::max)(1.0, static_cast<double>(height) / 8.0) *
+                               static_cast<double>(max_sample_val);
     int outliers = 0;
     for (uint32_t s : block_sad) {
         if (static_cast<float>(static_cast<double>(s) / block_denom) > 0.16f) ++outliers;

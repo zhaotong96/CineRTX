@@ -14,46 +14,16 @@
 #include <vector>
 
 #include "nv_func_tables.h"
+#include "rtx/string_utils.h"
 
-#if defined(_WIN32)
 #include <windows.h>
-#else
-#include <unistd.h>
-#endif
 
 namespace rtx_shim {
 namespace {
 
-std::filesystem::path utf8ToPath(const std::string& value) {
-    return std::filesystem::path(std::u8string(value.begin(), value.end()));
-}
-std::string pathToUtf8(const std::filesystem::path& path) {
-#if defined(_WIN32)
-    const std::u8string value = path.u8string();
-    return std::string(value.begin(), value.end());
-#else
-    return path.string();
-#endif
-}
-std::string executableDirectory() {
-#if defined(_WIN32)
-    wchar_t buffer[32768] = {};
-    const DWORD length = GetModuleFileNameW(nullptr, buffer, 32768);
-    if (length == 0 || length >= 32768) {
-        return {};
-    }
-    return pathToUtf8(std::filesystem::path(std::wstring(buffer, length)).parent_path());
-#else
-    char buffer[4096] = {};
-    const ssize_t length = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
-    if (length <= 0) {
-        return {};
-    }
-    return std::filesystem::path(std::string(buffer, static_cast<size_t>(length)))
-        .parent_path()
-        .string();
-#endif
-}
+std::filesystem::path utf8ToPath(const std::string& value) { return rtx::str::utf8ToPath(value); }
+std::string pathToUtf8(const std::filesystem::path& path) { return rtx::str::pathToUtf8(path); }
+std::string executableDirectory() { return rtx::str::pathToUtf8(rtx::str::moduleDirectory()); }
 bool fileExists(const std::string& path) {
     std::error_code error;
     return !path.empty() && std::filesystem::is_regular_file(utf8ToPath(path), error);
@@ -80,23 +50,17 @@ bool openSdkLibrary(DynLibrary& library, const std::string& name, bool system_fa
     }
     return false;
 }
-std::string platformLibraryName([[maybe_unused]] const char* windows_name, [[maybe_unused]] const char* posix_name) {
-#if defined(_WIN32)
+std::string platformLibraryName(const char* windows_name) {
     return windows_name;
-#else
-    return posix_name;
-#endif
 }
 std::string errorOr(const std::string& value, const char* fallback) {
     return value.empty() ? std::string(fallback) : value;
 }
 }  // namespace
 
-bool openNvidiaLibrary(DynLibrary& library, const char* windows_name,
-                       const char* posix_name, bool system_fallback,
+bool openNvidiaLibrary(DynLibrary& library, const char* windows_name, bool system_fallback,
                        std::string* error) {
-    return openSdkLibrary(library, platformLibraryName(windows_name, posix_name),
-                          system_fallback, error);
+    return openSdkLibrary(library, platformLibraryName(windows_name), system_fallback, error);
 }
 static RuntimeComponent& rtAddComponent(NvidiaRuntime& rt, const std::string& name) {
     auto& [cuda_, nvenc_, nvcuvid_, ngx_, components_, nvenc_version_] = rt;
@@ -110,7 +74,7 @@ bool rtLoadCuda(NvidiaRuntime& rt, std::string* error) {
     auto& [comp_name, comp_path, present, version, note] = rtAddComponent(rt, "CUDA driver");
     (void)comp_name; (void)version;
     std::string message;
-    if (!dynOpenSystem(cuda_, platformLibraryName("nvcuda.dll", "libcuda.so.1"), &message)) {
+    if (!dynOpenSystem(cuda_, platformLibraryName("nvcuda.dll"), &message)) {
         note = errorOr(message, "nvcuda not found");
         if (error != nullptr) *error = note;
         return false;
@@ -126,7 +90,7 @@ bool rtLoadNvenc(NvidiaRuntime& rt, std::string* error) {
     auto& [comp_name, comp_path, present, comp_ver, note] = rtAddComponent(rt, "NVENC");
     (void)comp_name;
     std::string message;
-    const std::string name = platformLibraryName("nvEncodeAPI64.dll", "libnvidia-encode.so.1");
+    const std::string name = platformLibraryName("nvEncodeAPI64.dll");
     if (!openSdkLibrary(nvenc_, name, true, &message)) {
         note = errorOr(message, "NVENC library not found");
         if (error != nullptr) *error = note;
@@ -156,7 +120,7 @@ bool rtLoadNvcuvid(NvidiaRuntime& rt, std::string* error) {
     auto& [comp_name, comp_path, present, version, note] = rtAddComponent(rt, "NVDEC (cuvid)");
     (void)comp_name; (void)version;
     std::string message;
-    const std::string name = platformLibraryName("nvcuvid.dll", "libnvcuvid.so.1");
+    const std::string name = platformLibraryName("nvcuvid.dll");
     if (!openSdkLibrary(nvcuvid_, name, true, &message)) {
         note = errorOr(message, "nvcuvid not found");
         if (error != nullptr) *error = note;
@@ -170,15 +134,9 @@ bool rtLoadNvcuvid(NvidiaRuntime& rt, std::string* error) {
 bool rtLoadNgx(NvidiaRuntime& rt, std::string* error) {
     auto& [cuda_, nvenc_, nvcuvid_, ngx_, components_, nvenc_version_] = rt;
     (void)cuda_; (void)nvenc_; (void)nvcuvid_; (void)components_; (void)nvenc_version_;
-#if defined(_WIN32)
     const char* primary = "nvsdk_ngx_d.dll";
     const char* fallback = "nvsdk_ngx.dll";
     const char* feature_names[] = {"nvngx_vsr.dll", "nvngx_truehdr.dll"};
-#else
-    const char* primary = "libnvsdk_ngx.so";
-    const char* fallback = "libnvsdk_ngx.so";
-    const char* feature_names[] = {"libnvngx_vsr.so", "libnvngx_truehdr.so"};
-#endif
     std::vector<std::string> directories;
     const std::string application_directory = executableDirectory();
     if (!application_directory.empty()) {

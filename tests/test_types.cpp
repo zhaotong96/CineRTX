@@ -12,6 +12,7 @@
 #include "rtx/raii_owners.h"
 #include "rtx/geometry.h"
 #include "rtx/json_scanner.h"
+#include "rtx/hw_transcode.h"
 #include "rtx/status.h"
 #include "rtx/types.h"
 
@@ -317,4 +318,19 @@ RTX_TEST(json_scanner_contract) {
     const std::string escaped = json::escapeJson("hello\n\"world\"");
     RTX_CHECK_EQ(escaped, "hello\\n\\\"world\\\"");
     RTX_CHECK_EQ(json::jsonQuoted("a"), "\"a\"");
+}
+RTX_TEST(hw_transcode_report_json_escaping) {
+    rtx::HwTranscodeReport report;
+    report.backend = R"(q"uote\path)";
+    report.input_container = "\u6d4b\u8bd5";  // UTF-8, must survive as text
+    const std::string json = report.toJson();
+    RTX_CHECK(json.find(R"(\")") != std::string::npos);
+    RTX_CHECK(json.find("\\\\") != std::string::npos);
+    RTX_CHECK(json.find("\u6d4b\u8bd5") != std::string::npos);
+    std::size_t pos = 0;
+    auto parsed = json::scanObject(json, pos);
+    RTX_REQUIRE(parsed.has_value());
+    auto backend = json::memberString(*parsed, "backend");
+    RTX_REQUIRE(backend.has_value());
+    RTX_CHECK_EQ(*backend, report.backend);
 }

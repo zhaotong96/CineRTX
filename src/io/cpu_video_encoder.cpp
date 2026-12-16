@@ -18,6 +18,7 @@ extern "C" {
 #include <libavutil/frame.h>
 #include <libavutil/mastering_display_metadata.h>
 #include <libavutil/opt.h>
+#include <libavutil/pixdesc.h>
 #include <libavutil/pixfmt.h>
 }
 
@@ -95,8 +96,16 @@ CpuVideoEncoder& CpuVideoEncoder::operator=(CpuVideoEncoder&& other) noexcept {
     return *this;
 }
 
-Result<std::vector<Packet>> CpuVideoEncoder::drainPackets() {
-    std::vector<Packet> out;
+const char* CpuVideoEncoder::codecName() const noexcept {
+    return (ctx_ != nullptr && ctx_->codec != nullptr && ctx_->codec->name != nullptr) ? ctx_->codec->name : "";
+}
+
+const char* CpuVideoEncoder::pixelFormatName() const noexcept {
+    const char* name = (ctx_ != nullptr) ? av_get_pix_fmt_name(ctx_->pix_fmt) : nullptr;
+    return name != nullptr ? name : "";
+}
+
+Result<std::vector<Packet>> CpuVideoEncoder::drainPackets() {    std::vector<Packet> out;
     for (;;) {
         const int rc = avcodec_receive_packet(ctx_, pkt_);
         if (rc == AVERROR(EAGAIN) || rc == AVERROR_EOF) break;
@@ -140,7 +149,7 @@ Result<CpuVideoEncoder> CpuVideoEncoder::create(
     c->height = height;
     c->time_base = AVRational{1, 90000};
     c->framerate = AVRational{static_cast<int>(frame_rate.num), static_cast<int>(frame_rate.den)};
-    c->pix_fmt = (codec_id == VideoCodec::H264) ? AV_PIX_FMT_YUV420P : AV_PIX_FMT_YUV420P10LE;
+    c->pix_fmt = AV_PIX_FMT_YUV420P10LE;
     c->thread_count = threads;
     c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
     if (hdr.enabled) {
@@ -150,20 +159,9 @@ Result<CpuVideoEncoder> CpuVideoEncoder::create(
         const auto [cp, ct, cm, cr] = hdr.color; (void)cp; (void)ct; (void)cm;
         c->color_range = (cr == ColorRange::Full) ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
     }
-    if (codec_id == VideoCodec::AV1) {
-        av_opt_set_int(c->priv_data, "rc", 0, 0);
-        av_opt_set_int(c->priv_data, "crf", std::clamp(crf, 0, 63), 0);
-        av_opt_set_int(c->priv_data, "preset", std::clamp(preset, 1, 12), 0);
-    } else if (codec_id == VideoCodec::HEVC) {
-        av_opt_set_int(c->priv_data, "crf", std::clamp(crf, 0, 51), 0);
-        static constexpr const char* kX265Presets[] = {
-            "ultrafast", "superfast", "veryfast", "faster", "fast",
-            "medium", "slow", "slower", "veryslow", "placebo"
-        };
-        av_opt_set(c->priv_data, "preset", kX265Presets[std::clamp(preset, 0, 9)], 0);
-    } else {
-        av_opt_set_int(c->priv_data, "crf", std::clamp(crf, 0, 51), 0);
-    }
+    av_opt_set_int(c->priv_data, "rc", 0, 0);
+    av_opt_set_int(c->priv_data, "crf", std::clamp(crf, 0, 63), 0);
+    av_opt_set_int(c->priv_data, "preset", std::clamp(preset, 1, 12), 0);
     if (const int rc = avcodec_open2(c, codec, nullptr); rc < 0) {
         return err(ErrorCode::Internal, "avcodec_open2 failed for CPU CRF encoder", std::to_string(rc));
     }
