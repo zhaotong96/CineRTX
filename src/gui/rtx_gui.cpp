@@ -348,7 +348,7 @@ void setWorkspace(HWND hwnd, rtx::gui::WorkspaceMode mode) {
         }
     }
     static const char* names[] = {"encoder", "player", "nle"};
-    rtx::logInfo(std::string("workspace -> ") + names[static_cast<int>(mode)]);
+    rtx::logInfo(rtx::gui::requireApp(hwnd).logger, std::string("workspace -> ") + names[static_cast<int>(mode)]);
 }
 void setBorderlessFullscreen(HWND hwnd, bool fullscreen) {
     if (fullscreen == rtx::gui::requireApp(hwnd).fullscreen) {
@@ -387,7 +387,6 @@ void commitViewportVsrScale(HWND hwnd) {
     }
     const rtx::gui::DynamicVsrTarget target =
         rtx::gui::computeViewportVsrTarget(rtx::gui::requireApp(hwnd).srcWidth, rtx::gui::requireApp(hwnd).srcHeight, vp.right, vp.bottom);
-    rtx::gui::storeActiveVsrTarget(target);
     const auto [target_w, target_h, scale, vsr_active] = target;
     rtx::gui::requireApp(hwnd).previewViewport->resizeSwapChain(vp.right, vp.bottom);
     const std::wstring scaleStr = rtx::gui::formatVsrScale(static_cast<float>(scale));
@@ -403,10 +402,12 @@ void commitViewportVsrScale(HWND hwnd) {
         std::pair<std::string_view, std::string_view>{"scale", scale_text},
     };
     const std::wstring osd = vsr_active
-        ? rtx::gui::formatI18nWide(rtx::StrId::GuiVsrActive, active_args)
-        : rtx::gui::formatI18nWide(rtx::StrId::GuiVsrBypass, bypass_args);
+        ? rtx::gui::formatI18nWide(rtx::gui::requireApp(hwnd).language, rtx::StrId::GuiVsrActive,
+                                   active_args)
+        : rtx::gui::formatI18nWide(rtx::gui::requireApp(hwnd).language, rtx::StrId::GuiVsrBypass,
+                                   bypass_args);
     rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_VSR_OSD, osd.c_str());
-    rtx::logInfo("VSR: " + wideToUtf8(osd) + " (viewport " + std::to_string(vp.right) + "x" +
+    rtx::logInfo(rtx::gui::requireApp(hwnd).logger, "VSR: " + wideToUtf8(osd) + " (viewport " + std::to_string(vp.right) + "x" +
                  std::to_string(vp.bottom) + ")");
 }
 void applyProbedMedia(HWND hwnd, const std::filesystem::path& path) {
@@ -427,7 +428,7 @@ void applyProbedMedia(HWND hwnd, const std::filesystem::path& path) {
             rtx::Flicks(media_dur)).count();
         rtx::sys::sendMessageW(rtx::sys::getDlgItem(hwnd, IDC_TRK_SCRUB), kTbmSetRangeMax, TRUE,
                      static_cast<LPARAM>(duration_ms));
-        rtx::logInfo("media probed: " + wideToUtf8(path.wstring()) + " " +
+        rtx::logInfo(app.logger, "media probed: " + wideToUtf8(path.wstring()) + " " +
                      std::to_string(media_w) + "x" + std::to_string(media_h) + " " +
                      std::to_string(duration_ms) + " ms");
     }
@@ -477,7 +478,7 @@ void onStartTranscode(HWND hwnd) {
     if (const std::string_view reason = rtx::gui::validateProfilePipeline(app.profile);
         !reason.empty()) {
         rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS,
-                                 rtx::trW(rtx::gui::pipelineRejectStrId(reason)));
+                                 rtx::trW(app.language, rtx::gui::pipelineRejectStrId(reason)));
         return;
     }
 
@@ -498,8 +499,8 @@ void onStartTranscode(HWND hwnd) {
     }
     if (!hasPending || (!uiInputUtf8.empty() && !inputAlreadyQueued && !app.activeSyncId.has_value())) {
         if (inPath[0] == L'\0') {
-            rtx::sys::messageBoxW(hwnd, rtx::trW(rtx::StrId::StatusDropFileOnly),
-                        rtx::trW(rtx::StrId::AppTitle), MB_ICONWARNING);
+            rtx::sys::messageBoxW(hwnd, rtx::trW(app.language, rtx::StrId::StatusDropFileOnly),
+                        rtx::trW(app.language, rtx::StrId::AppTitle), MB_ICONWARNING);
             return;
         }
         const std::filesystem::path input_file(inPath);
@@ -508,9 +509,11 @@ void onStartTranscode(HWND hwnd) {
             const std::array args{
                 std::pair<std::string_view, std::string_view>{"path", input_path},
             };
-            const std::wstring msg = rtx::gui::formatI18nWide(rtx::StrId::GuiInputFileNotFound, args);
-            rtx::logError("onStartTranscode: input file missing: " + wideToUtf8(inPath));
-            rtx::sys::messageBoxW(hwnd, msg.c_str(), rtx::trW(rtx::StrId::AppTitle), MB_ICONERROR);
+            const std::wstring msg =
+                rtx::gui::formatI18nWide(app.language, rtx::StrId::GuiInputFileNotFound, args);
+            rtx::logError(app.logger, "onStartTranscode: input file missing: " + wideToUtf8(inPath));
+            rtx::sys::messageBoxW(hwnd, msg.c_str(), rtx::trW(app.language, rtx::StrId::AppTitle),
+                                  MB_ICONERROR);
             return;
         }
         rtx::TranscodeProfile profile = guiProfile(app);
@@ -524,13 +527,14 @@ void onStartTranscode(HWND hwnd) {
         }
         auto enq = app.jobQueue.enqueueJob({input_file}, profile, input_file.parent_path());
         if (!enq.has_value()) {
-            rtx::logError("onStartTranscode: enqueueJob failed: " + enq.error().message);
+            rtx::logError(app.logger, "onStartTranscode: enqueueJob failed: " + enq.error().message);
             const std::array args{
                 std::pair<std::string_view, std::string_view>{"detail", enq.error().message},
             };
             const std::wstring message =
-                rtx::gui::formatI18nWide(rtx::StrId::GuiJobEnqueueFailed, args);
-            rtx::sys::messageBoxW(hwnd, message.c_str(), rtx::trW(rtx::StrId::AppTitle), MB_ICONERROR);
+                rtx::gui::formatI18nWide(app.language, rtx::StrId::GuiJobEnqueueFailed, args);
+            rtx::sys::messageBoxW(hwnd, message.c_str(), rtx::trW(app.language, rtx::StrId::AppTitle),
+                                  MB_ICONERROR);
             return;
         }
         app.selectedJobId = enq.value();
@@ -548,16 +552,18 @@ void onStartTranscode(HWND hwnd) {
             const rtx::HwTranscodeOptions opts = rtx::profileToHwOptions(check);
             const int expectedFps = (jprof.fps_mode == "120-rife") ? 120 : 60;
             if (!v.has_value() || opts.target_fps.num != expectedFps || opts.rife_engine_path.empty()) {
-                const std::wstring errMsg = rtx::trW(rtx::StrId::GuiRifeConfigValidationFailed);
-                rtx::logError("onStartTranscode: RIFE contract validation failed");
-                rtx::sys::messageBoxW(hwnd, errMsg.c_str(), rtx::trW(rtx::StrId::AppTitle), MB_ICONERROR);
+                const std::wstring errMsg =
+                    rtx::trW(app.language, rtx::StrId::GuiRifeConfigValidationFailed);
+                rtx::logError(app.logger, "onStartTranscode: RIFE contract validation failed");
+                rtx::sys::messageBoxW(hwnd, errMsg.c_str(), rtx::trW(app.language, rtx::StrId::AppTitle),
+                                      MB_ICONERROR);
                 return;
             }
             const std::string fps_text = std::to_string(expectedFps);
             const std::array args{
                 std::pair<std::string_view, std::string_view>{"fps", fps_text},
             };
-            rifeBanner = rtx::gui::formatI18nWide(rtx::StrId::GuiRifeBanner, args);
+            rifeBanner = rtx::gui::formatI18nWide(app.language, rtx::StrId::GuiRifeBanner, args);
         }
     }
     refreshQueueListbox(hwnd);
@@ -567,27 +573,30 @@ void onStartTranscode(HWND hwnd) {
     syncControlStates(hwnd);
     rtx::sys::sendMessageW(rtx::sys::getDlgItem(hwnd, IDC_PROGRESS), kPbmSetPos, 0, 0);
     rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS,
-                    rifeBanner.empty() ? rtx::trW(rtx::StrId::StatusWorking) : rifeBanner.c_str());
+                    rifeBanner.empty() ? rtx::trW(app.language, rtx::StrId::StatusWorking)
+                                      : rifeBanner.c_str());
     app.jobQueue.startWorker();
 }
 void onStopTranscode(HWND hwnd) {
     if (!guiIsTranscoding(rtx::gui::requireApp(hwnd))) return;
     rtx::gui::requireApp(hwnd).cancelRequested.store(true, std::memory_order_release);
     rtx::gui::requireApp(hwnd).jobQueue.skipCurrentJob();
-    rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS, rtx::trW(rtx::StrId::StatusStopping));
+    rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS,
+                              rtx::trW(rtx::gui::requireApp(hwnd).language, rtx::StrId::StatusStopping));
 }
 using BrowseSpec = std::tuple<int, int, rtx::StrId, const wchar_t*, bool, bool>;
-void appendFileFilter(std::wstring& filter, rtx::StrId label_id, const wchar_t* pattern) {
-    filter.append(rtx::trW(label_id));
+void appendFileFilter(const rtx::LanguageState& language, std::wstring& filter,
+                      rtx::StrId label_id, const wchar_t* pattern) {
+    filter.append(rtx::trW(language, label_id));
     filter.push_back(L'\0');
     filter.append(pattern);
     filter.push_back(L'\0');
 }
-std::wstring makeMediaFilter() {
+std::wstring makeMediaFilter(const rtx::LanguageState& language) {
     std::wstring filter;
-    appendFileFilter(filter, rtx::StrId::GuiFilterSupportedMedia,
+    appendFileFilter(language, filter, rtx::StrId::GuiFilterSupportedMedia,
                      L"*.mp4;*.mkv;*.mov;*.webm;*.avi;*.ts;*.m2ts;*.flv;*.mxf;*.wmv;*.asf;*.mpg;*.mpeg;*.vob;*.rmvb;*.ivf");
-    appendFileFilter(filter, rtx::StrId::GuiFilterAllFiles, L"*.*");
+    appendFileFilter(language, filter, rtx::StrId::GuiFilterAllFiles, L"*.*");
     filter.push_back(L'\0');
     return filter;
 }
@@ -691,16 +700,17 @@ void onBrowse(HWND hwnd, const BrowseSpec& spec) {
     const auto& [btn_id, ctrl, filter_id, pattern, save, probe] = spec;
     (void)btn_id;
     std::wstring filter;
+    const rtx::LanguageState& language = rtx::gui::requireApp(hwnd).language;
     if (filter_id == rtx::StrId::GuiFilterSupportedMedia) {
-        appendFileFilter(filter, filter_id, pattern);
-        appendFileFilter(filter, rtx::StrId::GuiFilterAllFiles, L"*.*");
+        appendFileFilter(language, filter, filter_id, pattern);
+        appendFileFilter(language, filter, rtx::StrId::GuiFilterAllFiles, L"*.*");
     } else if (filter_id == rtx::StrId::GuiFilterMp4) {
-        appendFileFilter(filter, rtx::StrId::GuiFilterMp4, L"*.mp4");
-        appendFileFilter(filter, rtx::StrId::GuiFilterMatroska, L"*.mkv");
-        appendFileFilter(filter, rtx::StrId::GuiFilterAllFiles, L"*.*");
+        appendFileFilter(language, filter, rtx::StrId::GuiFilterMp4, L"*.mp4");
+        appendFileFilter(language, filter, rtx::StrId::GuiFilterMatroska, L"*.mkv");
+        appendFileFilter(language, filter, rtx::StrId::GuiFilterAllFiles, L"*.*");
     } else {
-        appendFileFilter(filter, filter_id, pattern);
-        appendFileFilter(filter, rtx::StrId::GuiFilterAllFiles, L"*.*");
+        appendFileFilter(language, filter, filter_id, pattern);
+        appendFileFilter(language, filter, rtx::StrId::GuiFilterAllFiles, L"*.*");
     }
     filter.push_back(L'\0');
     const auto chosen = runComFileDialog(hwnd, filter.c_str(), save, false);
@@ -724,7 +734,7 @@ void onBrowse(HWND hwnd, const BrowseSpec& spec) {
     }
 }
 void onQueueAdd(HWND hwnd) {
-    const std::wstring filter = makeMediaFilter();
+    const std::wstring filter = makeMediaFilter(rtx::gui::requireApp(hwnd).language);
     const auto inputs = runComFileDialog(hwnd, filter.c_str(), false, true);
     if (inputs.empty()) {
         return;
@@ -733,8 +743,9 @@ void onQueueAdd(HWND hwnd) {
     rtx::TranscodeProfile profile = guiProfile(rtx::gui::requireApp(hwnd));
     if (const std::string_view reason = rtx::gui::validateProfilePipeline(profile);
         !reason.empty()) {
-        rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS,
-                                 rtx::trW(rtx::gui::pipelineRejectStrId(reason)));
+        rtx::sys::setDlgItemTextW(
+            hwnd, IDC_LBL_STATUS,
+            rtx::trW(rtx::gui::requireApp(hwnd).language, rtx::gui::pipelineRejectStrId(reason)));
         return;
     }
     profile.input = wideToUtf8(inputs.front().wstring());
@@ -775,7 +786,7 @@ void onNleExport(HWND hwnd) {
     }
 }
 void onToggleLanguage(HWND hwnd) {
-    rtx::toggleLanguage();
+    rtx::toggleLanguage(rtx::gui::requireApp(hwnd).language);
     refreshUiLanguage(hwnd);
     refreshQueueListbox(hwnd);
 }
@@ -807,13 +818,13 @@ void refreshQueueListbox(HWND hwnd) {
             const std::array args{
                 std::pair<std::string_view, std::string_view>{"percent", percent},
             };
-            label = rtx::gui::formatI18nWide(rtx::StrId::GuiQueueRunning, args);
+            label = rtx::gui::formatI18nWide(app.language, rtx::StrId::GuiQueueRunning, args);
         } else {
             const rtx::StrId status_id = jst == rtx::JobStatus::Completed ? rtx::StrId::GuiQueueDone
                                          : jst == rtx::JobStatus::Failed ? rtx::StrId::GuiQueueFailed
                                          : jst == rtx::JobStatus::Cancelled ? rtx::StrId::GuiQueueCancelled
                                                                            : rtx::StrId::GuiQueuePending;
-            label = rtx::trW(status_id);
+            label = rtx::trW(app.language, status_id);
         }
         std::wstring label2 = label + (jinputs.empty() ? L"" : jinputs.front().wstring()) +
                              L" [" + utf8ToWide(jprof.codec) + L"/" +
@@ -852,7 +863,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
             (void)rtx::sys::dwmSetWindowAttribute(hwnd, kDwmwaUseImmersiveDarkMode, &dark, sizeof(dark));
             rtx::gui::createWorkstationControls(hwnd, rtx::gui::requireApp(hwnd).hFont.get());
-            auto viewport = rtx::gui::PreviewViewport::create(hwnd, kPreviewWidth, kPreviewHeight);
+            auto viewport = rtx::gui::PreviewViewport::create(rtx::gui::requireApp(hwnd).logger, hwnd,
+                                                              kPreviewWidth, kPreviewHeight,
+                                                              rtx::gui::requireApp(hwnd).deferredRetirement);
             if (viewport.has_value()) {
                 rtx::gui::requireApp(hwnd).previewViewport.emplace(std::move(viewport.value()));
             }
@@ -866,8 +879,8 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             syncControlStates(hwnd);
             applyWorkspaceLayout(hwnd);
             commitViewportVsrScale(hwnd);
-            rtx::gui::requireApp(hwnd).jobQueue.setEventCallback([hwnd](const rtx::JobQueueEvent& evt) {
-                const auto& [kind, job_id, snapshot] = evt;
+            rtx::gui::requireApp(hwnd).jobQueue.setPreviewMonitor(&rtx::gui::requireApp(hwnd).activePreviewMonitor);
+            rtx::gui::requireApp(hwnd).jobQueue.setEventCallback([hwnd](const rtx::JobQueueEvent& evt) {                const auto& [kind, job_id, snapshot] = evt;
                 if (kind == rtx::JobQueueEventKind::JobProgress) {
                     const auto& [sjid, sjn, sji, sjeo, sjod, sjp, sjst, sjfi, sjfp, sjtp, sjfps, sjel, sjem, sjfr] = snapshot;
                     (void)sjid;(void)sjn;(void)sji;(void)sjeo;(void)sjod;(void)sjp;(void)sjst;(void)sjfi;(void)sjfp;(void)sjel;(void)sjem;(void)sjfr;
@@ -1118,7 +1131,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         }
         case WM_HOTKEY: {
-            rtx::toggleLanguage();
+            rtx::toggleLanguage(rtx::gui::requireApp(hwnd).language);
             refreshUiLanguage(hwnd);
             return 0;
         }
@@ -1196,12 +1209,15 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 std::pair<std::string_view, std::string_view>{"fps", fps_text},
             };
             const std::wstring status_buf = snapshots.size() > 1
-                ? rtx::gui::formatI18nWide(rtx::StrId::GuiTelemetryBatch, batch_args)
-                : rtx::gui::formatI18nWide(rtx::StrId::GuiTelemetryProgress, progress_args);
+                ? rtx::gui::formatI18nWide(rtx::gui::requireApp(hwnd).language,
+                                           rtx::StrId::GuiTelemetryBatch, batch_args)
+                : rtx::gui::formatI18nWide(rtx::gui::requireApp(hwnd).language,
+                                           rtx::StrId::GuiTelemetryProgress, progress_args);
             rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_TELEMETRY, status_buf.c_str());
             return 0;
         }
         case WM_APP_QUEUE_UPDATED: {
+            const rtx::LanguageState& language = rtx::gui::requireApp(hwnd).language;
             refreshQueueListbox(hwnd);
             if (rtx::gui::requireApp(hwnd).jobQueue.isWorkerRunning()) {
                 return 0;
@@ -1219,22 +1235,23 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 else if (jst == rtx::JobStatus::Cancelled) anyCancelled = true;
             }
             if (hasFailed) {
-                rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS, rtx::trW(rtx::StrId::StatusFailed));
+                rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS, rtx::trW(language, rtx::StrId::StatusFailed));
                 const std::string detail = lastFailedError.empty()
-                    ? rtx::tr(rtx::StrId::GuiUnknownError)
+                    ? rtx::tr(language, rtx::StrId::GuiUnknownError)
                     : lastFailedError;
                 const std::array args{
                     std::pair<std::string_view, std::string_view>{"detail", detail},
                 };
                 const std::wstring message =
-                    rtx::gui::formatI18nWide(rtx::StrId::GuiTranscodeFailed, args);
-                rtx::logError("transcode failed: " + lastFailedError);
-                rtx::sys::messageBoxW(hwnd, message.c_str(), rtx::trW(rtx::StrId::AppTitle), MB_ICONERROR);
+                    rtx::gui::formatI18nWide(language, rtx::StrId::GuiTranscodeFailed, args);
+                rtx::logError(rtx::gui::requireApp(hwnd).logger, "transcode failed: " + lastFailedError);
+                rtx::sys::messageBoxW(hwnd, message.c_str(), rtx::trW(language, rtx::StrId::AppTitle),
+                                      MB_ICONERROR);
             } else if (anyCancelled) {
-                rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS, rtx::trW(rtx::StrId::StatusCancelled));
+                rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS, rtx::trW(language, rtx::StrId::StatusCancelled));
             } else {
                 rtx::sys::sendMessageW(rtx::sys::getDlgItem(hwnd, IDC_PROGRESS), kPbmSetPos, 1000, 0);
-                rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS, rtx::trW(rtx::StrId::StatusDonePrefix));
+                rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS, rtx::trW(language, rtx::StrId::StatusDonePrefix));
             }
             return 0;
         }
@@ -1243,7 +1260,9 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             HDC hdc = rtx::sys::beginPaint(hwnd, &ps);
             RECT rc{};
             rtx::sys::getClientRect(hwnd, &rc);
-            rtx::gui::paintWorkspaceChrome(hdc, rc, rtx::gui::requireApp(hwnd).workspace, rtx::gui::requireApp(hwnd).hFont.get());
+            rtx::gui::paintWorkspaceChrome(hdc, rc, rtx::gui::requireApp(hwnd).workspace,
+                                          rtx::gui::requireApp(hwnd).hFont.get(),
+                                          rtx::gui::requireApp(hwnd).language);
             rtx::sys::endPaint(hwnd, &ps);
             return 0;
         }
@@ -1395,11 +1414,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR /*commandLine*/, int s
         return 1;
     }
     (void)rtx::sys::ensureGdi32Loaded();
+    // The GUI composition root: this app owns the logger every GUI component uses.
+    auto app_owner = std::make_unique<rtx::gui::WorkstationApp>();
     // ISSUE-027 (P-3h): declare Per-Monitor DPI Aware V2 before the first window exists, so the client rect, the
     // composition swap chain and the presented frame all use physical pixels instead of DWM-scaled logical ones.
     const BOOL dpi_aware =
         rtx::sys::setProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    rtx::logInfo(std::format("gui: per-monitor DPI aware V2 {}, system dpi {}", dpi_aware ? "declared" : "unavailable",
+    rtx::logInfo(app_owner->logger, std::format("gui: per-monitor DPI aware V2 {}, system dpi {}", dpi_aware ? "declared" : "unavailable",
                              rtx::sys::getDpiForSystem()));
     const DWORD icce[2] = {sizeof(DWORD) * 2u, kIccInitFlags};
     (void)rtx::sys::initCommonControlsEx(icce);
@@ -1422,11 +1443,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR /*commandLine*/, int s
     }
     // Create hidden at a nominal size and correct it to the DPI of the monitor the window landed
     // on before the first show: getDpiForSystem would size for the primary monitor instead.
-    auto app_owner = std::make_unique<rtx::gui::WorkstationApp>();
     HWND hwnd = rtx::sys::createWindowExW(
         WS_EX_ACCEPTFILES,
         wc.lpszClassName,
-        rtx::trW(rtx::StrId::AppTitle),
+        rtx::trW(app_owner->language, rtx::StrId::AppTitle),
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         CW_USEDEFAULT, CW_USEDEFAULT,
         1220, 860,
@@ -1455,10 +1475,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR /*commandLine*/, int s
         if (!startPlaybackSession(hwnd, std::filesystem::path(quickPlayFile))) {
             app_owner->isPlaying = false;
             rtx::gui::setGuiPlaying(*app_owner, false);
-            rtx::logError("quick-play launch failed: " + wideToUtf8(quickPlayFile));
+            rtx::logError(app_owner->logger, "quick-play launch failed: " + wideToUtf8(quickPlayFile));
         } else {
             rtx::sys::invalidateRect(rtx::sys::getDlgItem(hwnd, IDC_BTN_PLAYER_PLAY), nullptr, FALSE);
-            rtx::logInfo("quick-play launch: " + wideToUtf8(quickPlayFile) + " playback started");
+            rtx::logInfo(app_owner->logger, "quick-play launch: " + wideToUtf8(quickPlayFile) + " playback started");
         }
     }
     MSG msg{};

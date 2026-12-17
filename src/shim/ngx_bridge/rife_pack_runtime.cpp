@@ -2,7 +2,7 @@
  * Copyright (c) 2026 RTX Transcode Engine contributors
  *
  * Runtime loader and launcher for RIFE pre/post-processing CUDA kernels.
- * Phase 12 (Wave 12.2-B1): zero named wrapper structs; reuses nv_cuda::*
+ * Phase 12 (Wave 12.2-B1): zero named wrapper structs; reuses cuda.*
  * free-function driver dispatch and structured bindings.
  */
 
@@ -41,19 +41,19 @@ bool g_attempted = false;
 bool g_ready = false;
 std::string g_error;
 
-bool bindPrimaryContext() {
+bool bindPrimaryContext(const nv_cuda::NvCudaDriver& cuda) {
     NvCuContext current = nullptr;
-    if (nv_cuda::ctxGetCurrent(&current) == kSuccess && current != nullptr) {
+    if (cuda.ctxGetCurrent(&current) == kSuccess && current != nullptr) {
         return true;
     }
     if (!g_primary_context_retained) {
         int dev = 0;
-        if (const NvCuResult dev_res = nv_cuda::deviceGet(&dev, 0); dev_res != kSuccess) {
-            g_error = nv_cuda::formatError("cuDeviceGet failed:", dev_res);
+        if (const NvCuResult dev_res = cuda.deviceGet(&dev, 0); dev_res != kSuccess) {
+            g_error = cuda.formatError("cuDeviceGet failed:", dev_res);
             return false;
         }
-        if (const NvCuResult retain_res = nv_cuda::primaryCtxRetain(&g_primary_context, dev); retain_res != kSuccess) {
-            g_error = nv_cuda::formatError("cuDevicePrimaryCtxRetain failed:", retain_res);
+        if (const NvCuResult retain_res = cuda.primaryCtxRetain(&g_primary_context, dev); retain_res != kSuccess) {
+            g_error = cuda.formatError("cuDevicePrimaryCtxRetain failed:", retain_res);
             return false;
         }
         g_primary_context_retained = true;
@@ -62,58 +62,58 @@ bool bindPrimaryContext() {
         g_error = "no CUDA context available for RIFE kernels";
         return false;
     }
-    if (const NvCuResult set_res = nv_cuda::ctxSetCurrent(g_primary_context); set_res != kSuccess) {
-        g_error = nv_cuda::formatError("cuCtxSetCurrent failed:", set_res);
+    if (const NvCuResult set_res = cuda.ctxSetCurrent(g_primary_context); set_res != kSuccess) {
+        g_error = cuda.formatError("cuCtxSetCurrent failed:", set_res);
         return false;
     }
     return true;
 }
 
-bool ensureLoaded() {
+bool ensureLoaded(const nv_cuda::NvCudaDriver& cuda) {
     if (g_ready) return true;
     if (g_attempted) return false;
     g_attempted = true;
 
-    if (!nv_cuda::driverAvailable()) {
+    if (!cuda.driverAvailable()) {
         g_error = "nvcuda.dll is not available";
         return false;
     }
-    if (!nv_cuda::moduleApiLoaded()) {
+    if (!cuda.moduleApiLoaded()) {
         g_error = "CUDA driver is missing required module/launch APIs";
         return false;
     }
-    (void)nv_cuda::init(0);
+    (void)cuda.init(0);
     // The kernel cache lives for the process, so it keeps its own primary-context reference: the bridge or
     // decoder whose context is current here releases its reference long before (ISSUE-031).
     if (!g_primary_context_retained) {
         NvCuContext current = nullptr;
         NvCuContext primary = nullptr;
         int device = 0;
-        if (nv_cuda::ctxGetCurrent(&current) == kSuccess && current != nullptr &&
-            nv_cuda::ctxGetDevice(&device) == kSuccess &&
-            nv_cuda::primaryCtxRetain(&primary, device) == kSuccess) {
+        if (cuda.ctxGetCurrent(&current) == kSuccess && current != nullptr &&
+            cuda.ctxGetDevice(&device) == kSuccess &&
+            cuda.primaryCtxRetain(&primary, device) == kSuccess) {
             g_primary_context = primary;
             g_primary_context_retained = true;
         }
     }
-    if (!bindPrimaryContext()) return false;
+    if (!bindPrimaryContext(cuda)) return false;
 
-    if (const NvCuResult load_res = nv_cuda::moduleLoadData(&g_module, kRifePackPtx); load_res != kSuccess) {
-        g_error = nv_cuda::formatError("cuModuleLoadData failed for rife_pack:", load_res);
+    if (const NvCuResult load_res = cuda.moduleLoadData(&g_module, kRifePackPtx); load_res != kSuccess) {
+        g_error = cuda.formatError("cuModuleLoadData failed for rife_pack:", load_res);
         return false;
     }
-    (void)nv_cuda::moduleGetFunction(&g_preprocess_kernel, g_module, "rife_nv12_to_nchw_7ch_fp32");
+    (void)cuda.moduleGetFunction(&g_preprocess_kernel, g_module, "rife_nv12_to_nchw_7ch_fp32");
     if (!g_preprocess_kernel) {
-        (void)nv_cuda::moduleGetFunction(&g_preprocess_kernel, g_module, "rife_preprocess_nv12_to_rgb");
+        (void)cuda.moduleGetFunction(&g_preprocess_kernel, g_module, "rife_preprocess_nv12_to_rgb");
     }
-    (void)nv_cuda::moduleGetFunction(&g_postprocess_kernel, g_module, "rife_nchw_3ch_fp32_to_nv12");
+    (void)cuda.moduleGetFunction(&g_postprocess_kernel, g_module, "rife_nchw_3ch_fp32_to_nv12");
     if (!g_postprocess_kernel) {
-        (void)nv_cuda::moduleGetFunction(&g_postprocess_kernel, g_module, "rife_postprocess_rgb_to_nv12");
+        (void)cuda.moduleGetFunction(&g_postprocess_kernel, g_module, "rife_postprocess_rgb_to_nv12");
     }
-    (void)nv_cuda::moduleGetFunction(&g_preprocess_separate_kernel, g_module, "rife_preprocess_nv12_to_separate_rgb");
-    (void)nv_cuda::moduleGetFunction(&g_fp32_to_fp16_kernel, g_module, "rife_fp32_to_fp16");
-    (void)nv_cuda::moduleGetFunction(&g_fp16_to_fp32_kernel, g_module, "rife_fp16_to_fp32");
-    (void)nv_cuda::moduleGetFunction(&g_eval_block_sad_kernel, g_module, "rtx_eval_block_sad_8x8");
+    (void)cuda.moduleGetFunction(&g_preprocess_separate_kernel, g_module, "rife_preprocess_nv12_to_separate_rgb");
+    (void)cuda.moduleGetFunction(&g_fp32_to_fp16_kernel, g_module, "rife_fp32_to_fp16");
+    (void)cuda.moduleGetFunction(&g_fp16_to_fp32_kernel, g_module, "rife_fp16_to_fp32");
+    (void)cuda.moduleGetFunction(&g_eval_block_sad_kernel, g_module, "rtx_eval_block_sad_8x8");
 
     if (!g_preprocess_kernel || !g_postprocess_kernel ||
         !g_fp32_to_fp16_kernel || !g_fp16_to_fp32_kernel) {
@@ -125,22 +125,22 @@ bool ensureLoaded() {
     return true;
 }
 
-RtxResult launchChecked(NvCuFunction fn, const char* name,
+RtxResult launchChecked(const nv_cuda::NvCudaDriver& cuda, NvCuFunction fn, const char* name,
                         unsigned gx, unsigned gy, unsigned bx, unsigned by,
                         void* stream, void** args) {
-    const NvCuResult res = nv_cuda::launchKernel(fn, gx, gy, 1, bx, by, 1, 0, stream, args, nullptr);
+    const NvCuResult res = cuda.launchKernel(fn, gx, gy, 1, bx, by, 1, 0, stream, args, nullptr);
     if (res != kSuccess) {
-        g_error = nv_cuda::formatError((std::string("cuLaunchKernel failed for ") + name + ":").c_str(), res);
+        g_error = cuda.formatError((std::string("cuLaunchKernel failed for ") + name + ":").c_str(), res);
         return RTX_ERR_INTERNAL;
     }
     return RTX_OK;
 }
 
-RtxResult launchConvert1D(NvCuFunction& fn, const char* name, const char* missing_msg,
+RtxResult launchConvert1D(const nv_cuda::NvCudaDriver& cuda, NvCuFunction& fn, const char* name, const char* missing_msg,
                           uint64_t src, uint64_t dst, uint32_t count, void* stream) {
     if (src == 0 || dst == 0 || count == 0) return RTX_ERR_INVALID_ARGUMENT;
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!ensureLoaded() || !bindPrimaryContext()) return RTX_ERR_NGX;
+    if (!ensureLoaded(cuda) || !bindPrimaryContext(cuda)) return RTX_ERR_NGX;
     if (!fn) {
         g_error = missing_msg;
         return RTX_ERR_UNSUPPORTED;
@@ -148,16 +148,16 @@ RtxResult launchConvert1D(NvCuFunction& fn, const char* name, const char* missin
     unsigned long long p_src = src, p_dst = dst;
     unsigned int p_count = count;
     void* args[] = {&p_src, &p_dst, &p_count};
-    return launchChecked(fn, name, (count + 255u) / 256u, 1, 256, 1, stream, args);
+    return launchChecked(cuda, fn, name, (count + 255u) / 256u, 1, 256, 1, stream, args);
 }
 
 }  // namespace
 
 namespace rtx_ngx {
 
-bool isRifePackAvailable() {
+bool isRifePackAvailable(const nv_cuda::NvCudaDriver& cuda) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    return ensureLoaded();
+    return ensureLoaded(cuda);
 }
 
 const char* rifePackLastError() {
@@ -166,6 +166,7 @@ const char* rifePackLastError() {
 }
 
 RtxResult launchRifePreprocess(
+    const nv_cuda::NvCudaDriver& cuda,
     const std::tuple<uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
                      uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
                      float, int32_t, uint64_t, int32_t, uint32_t, uint32_t>& launch,
@@ -177,7 +178,7 @@ RtxResult launchRifePreprocess(
         return RTX_ERR_INVALID_ARGUMENT;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!ensureLoaded() || !bindPrimaryContext()) return RTX_ERR_NGX;
+    if (!ensureLoaded(cuda) || !bindPrimaryContext(cuda)) return RTX_ERR_NGX;
     unsigned long long p_prev = y0, p_curr = y1, p_out = out_tensor, p_sad = d_sad;
     unsigned int p_pitch = y_pitch, p_w = w, p_h = h, p_padw = pad_w, p_padh = pad_h;
     unsigned int p_full = static_cast<unsigned int>(full_range);
@@ -186,11 +187,12 @@ RtxResult launchRifePreprocess(
     unsigned int p_infer_h = (infer_h > 0u) ? infer_h : h;
     void* args[] = {&p_prev, &p_curr, &p_pitch, &p_w, &p_h, &p_padw, &p_padh,
                     &p_full, &p_alpha, &p_out, &p_sad, &p_infer_w, &p_infer_h};
-    return launchChecked(g_preprocess_kernel, "rife_preprocess",
+    return launchChecked(cuda, g_preprocess_kernel, "rife_preprocess",
                          (pad_w + 15u) / 16u, (pad_h + 15u) / 16u, 16, 16, stream, args);
 }
 
 RtxResult launchRifePreprocessSeparate(
+    const nv_cuda::NvCudaDriver& cuda,
     const std::tuple<uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
                      uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
                      float, int32_t, uint64_t, int32_t>& launch,
@@ -203,7 +205,7 @@ RtxResult launchRifePreprocessSeparate(
         return RTX_ERR_INVALID_ARGUMENT;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!ensureLoaded() || !bindPrimaryContext()) return RTX_ERR_NGX;
+    if (!ensureLoaded(cuda) || !bindPrimaryContext(cuda)) return RTX_ERR_NGX;
     if (!g_preprocess_separate_kernel) {
         g_error = "rife_preprocess_nv12_to_separate_rgb is not in the Phase 9 PTX module";
         return RTX_ERR_UNSUPPORTED;
@@ -215,11 +217,12 @@ RtxResult launchRifePreprocessSeparate(
     float p_alpha = alpha;
     void* args[] = {&p_y0, &p_uv0, &p_y1, &p_uv1, &p_img0, &p_img1, &p_timestep,
                     &p_w, &p_h, &p_ypitch, &p_uvpitch, &p_padw, &p_padh, &p_alpha, &p_full, &p_sad};
-    return launchChecked(g_preprocess_separate_kernel, "rife_preprocess_separate",
+    return launchChecked(cuda, g_preprocess_separate_kernel, "rife_preprocess_separate",
                          (pad_w + 15u) / 16u, (pad_h + 15u) / 16u, 16, 16, stream, args);
 }
 
 RtxResult launchRifePostprocess(
+    const nv_cuda::NvCudaDriver& cuda,
     const std::tuple<uint64_t, uint64_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t,
                      uint32_t, uint32_t, int32_t, uint32_t, uint32_t>& launch,
     void* stream) {
@@ -228,7 +231,7 @@ RtxResult launchRifePostprocess(
     (void)uv_plane; (void)uv_pitch;
     if (rgb == 0 || y_plane == 0 || w == 0 || h == 0) return RTX_ERR_INVALID_ARGUMENT;
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!ensureLoaded() || !bindPrimaryContext()) return RTX_ERR_NGX;
+    if (!ensureLoaded(cuda) || !bindPrimaryContext(cuda)) return RTX_ERR_NGX;
     unsigned long long p_src = rgb, p_dst = y_plane;
     unsigned int p_pitch = y_pitch, p_w = w, p_h = h, p_padw = pad_w, p_padh = pad_h;
     unsigned int p_full = static_cast<unsigned int>(full_range);
@@ -236,39 +239,42 @@ RtxResult launchRifePostprocess(
     unsigned int p_infer_h = (infer_h > 0u) ? infer_h : h;
     void* args[] = {&p_src, &p_dst, &p_pitch, &p_w, &p_h, &p_padw, &p_padh,
                     &p_full, &p_infer_w, &p_infer_h};
-    return launchChecked(g_postprocess_kernel, "rife_postprocess",
+    return launchChecked(cuda, g_postprocess_kernel, "rife_postprocess",
                          (w + 15u) / 16u, (h + 15u) / 16u, 16, 16, stream, args);
 }
 
-RtxResult launchFp32ToFp16(uint64_t src_fp32, uint64_t dst_fp16, uint32_t count, void* stream) {
-    return launchConvert1D(g_fp32_to_fp16_kernel, "rife_fp32_to_fp16",
+RtxResult launchFp32ToFp16(const nv_cuda::NvCudaDriver& cuda, uint64_t src_fp32,
+                           uint64_t dst_fp16, uint32_t count, void* stream) {
+    return launchConvert1D(cuda, g_fp32_to_fp16_kernel, "rife_fp32_to_fp16",
                            "rife_fp32_to_fp16 is not in the PTX module",
                            src_fp32, dst_fp16, count, stream);
 }
 
-RtxResult launchFp16ToFp32(uint64_t src_fp16, uint64_t dst_fp32, uint32_t count, void* stream) {
-    return launchConvert1D(g_fp16_to_fp32_kernel, "rife_fp16_to_fp32",
+RtxResult launchFp16ToFp32(const nv_cuda::NvCudaDriver& cuda, uint64_t src_fp16,
+                           uint64_t dst_fp32, uint32_t count, void* stream) {
+    return launchConvert1D(cuda, g_fp16_to_fp32_kernel, "rife_fp16_to_fp32",
                            "rife_fp16_to_fp32 is not in the PTX module",
                            src_fp16, dst_fp32, count, stream);
 }
 
-RtxResult launchEvalBlockSad8x8(uint64_t prev_y, uint64_t curr_y, uint32_t pitch,
+RtxResult launchEvalBlockSad8x8(const nv_cuda::NvCudaDriver& cuda,
+                                uint64_t prev_y, uint64_t curr_y, uint32_t pitch,
                                 uint32_t width, uint32_t height,
                                 uint64_t d_block_sad_64, void* stream) {
     if (prev_y == 0 || curr_y == 0 || d_block_sad_64 == 0 || width == 0 || height == 0 || pitch == 0) {
         return RTX_ERR_INVALID_ARGUMENT;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!ensureLoaded() || !bindPrimaryContext()) return RTX_ERR_NGX;
+    if (!ensureLoaded(cuda) || !bindPrimaryContext(cuda)) return RTX_ERR_NGX;
     if (!g_eval_block_sad_kernel) {
         g_error = "kernel rtx_eval_block_sad_8x8 is missing from rife_pack.ptx";
         return RTX_ERR_UNSUPPORTED;
     }
-    (void)nv_cuda::memsetD32Async(static_cast<NvCuDevicePtr>(d_block_sad_64), 0, 64, stream);
+    (void)cuda.memsetD32Async(static_cast<NvCuDevicePtr>(d_block_sad_64), 0, 64, stream);
     unsigned long long p_prev = prev_y, p_curr = curr_y, p_out = d_block_sad_64;
     int p_pitch = static_cast<int>(pitch), p_width = static_cast<int>(width), p_height = static_cast<int>(height);
     void* args[] = {&p_prev, &p_curr, &p_pitch, &p_width, &p_height, &p_out};
-    return launchChecked(g_eval_block_sad_kernel, "rtx_eval_block_sad_8x8",
+    return launchChecked(cuda, g_eval_block_sad_kernel, "rtx_eval_block_sad_8x8",
                          (width + 15u) / 16u, (height + 15u) / 16u, 16, 16, stream, args);
 }
 

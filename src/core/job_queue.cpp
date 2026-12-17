@@ -36,26 +36,12 @@ bool areConcatInputsHomogeneous(std::span<const std::filesystem::path> inputs) {
     });
 }
 
-std::string formatEncoderJobSummary(const EncoderJob& job) {
-    const auto& [id, nm, inputs, eo, od, profile, st, fi, fp, tp, fps, el, em, fr] = job;
-    (void)id;(void)nm;(void)eo;(void)od;(void)st;(void)fi;(void)fp;(void)tp;(void)fps;(void)el;(void)em;(void)fr;
-    return std::format("{} file(s) | {} {} {} | {} VSR{} | {}",
-        inputs.size(), profile.codec, profile.rate_control, profile.qp,
-        profile.resolution, profile.vsr_quality, profile.fps_mode);
-}
-
-std::string encoderJobToJson(const EncoderJob& job) {
-    const auto& [job_id, name, inputs, eo, od, pr, status, fi, fp, tp, fps, el, error_message, fr] = job;
-    (void)eo;(void)od;(void)pr;(void)el;(void)fr;
-    return std::format(
-        R"({{"jobId":{},"name":"{}","status":"{}","fileCount":{},"currentFileIndex":{},"currentFilePct":{},"totalJobPct":{},"currentFps":{},"summary":"{}","error":"{}"}})",
-        job_id, rtx::str::escapeJson(name), jobStatusName(status), inputs.size(),
-        fi, fp, tp, fps,
-        rtx::str::escapeJson(formatEncoderJobSummary(job)), rtx::str::escapeJson(error_message));
-}
-
-EncoderJobQueue::EncoderJobQueue(RunnerFunc custom_runner)
-    : runner_(custom_runner ? std::move(custom_runner) : RunnerFunc(&runNvidiaRemasterTranscode)) {}
+EncoderJobQueue::EncoderJobQueue(Logger& logger, RunnerFunc custom_runner)
+    : logger_(logger),
+      runner_(custom_runner ? std::move(custom_runner)
+                            : RunnerFunc([&logger](const HwTranscodeOptions& options) {
+                                  return runNvidiaRemasterTranscode(logger, options);
+                              })) {}
 
 EncoderJobQueue::~EncoderJobQueue() noexcept { stopQueue(true); }
 
@@ -351,7 +337,8 @@ void EncoderJobQueue::workerLoop() {
                 opts.cancel = &job_cancel;
                 opts.split_ratio = &active_split_ratio_;
                 opts.preview = isPreviewEnabled();
-                auto res = runNvidiaRemasterRenderGraph(opts, v_segs);
+                opts.preview_monitor = preview_monitor_.load(std::memory_order_relaxed);
+                auto res = runNvidiaRemasterRenderGraph(logger_, opts, v_segs);
                 if (!res.has_value()) {
                     job_ok = false;
                     err_msg = res.error().toString();
@@ -387,6 +374,7 @@ void EncoderJobQueue::workerLoop() {
             opts.cancel = &job_cancel;
             opts.split_ratio = &active_split_ratio_;
             opts.preview = preview_granted;
+            opts.preview_monitor = preview_monitor_.load(std::memory_order_relaxed);
 
             auto last_prog_emit = std::chrono::steady_clock::now() - std::chrono::seconds(1);
             opts.progress = [this, active_id, i, file_count, &last_prog_emit](const HwTranscodeProgress& p) {
@@ -439,7 +427,7 @@ void EncoderJobQueue::workerLoop() {
                     });
                 }
                 if (!other_running) break;
-                logWarn(std::format("[Job {}] out of VRAM; retrying after a running job finishes",
+                logWarn(logger_, std::format("[Job {}] out of VRAM; retrying after a running job finishes",
                                     active_id));
                 std::unique_lock<std::mutex> wait_lock(mutex_);
                 cv_.wait_for(wait_lock, std::chrono::milliseconds(100),

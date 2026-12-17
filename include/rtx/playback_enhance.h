@@ -11,6 +11,8 @@
 #include <string_view>
 #include <utility>
 
+#include "rtx/i18n.h"
+
 namespace rtx {
 
 enum class PlayerVsrScale : uint8_t { Off = 0, X1_5 = 1, X2 = 2, X3 = 3, X4 = 4 };
@@ -87,6 +89,6 @@ using PlayerAutoGear = std::tuple<int32_t, int32_t, bool>;
 // `player` object of --schema-json: defaults, labels (i18n StrId names) and option tokens for the gears.
 [[nodiscard]] std::string exportPlayerSchemaJson();
 // CLI help lines for the player gear flags, with localised labels.
-[[nodiscard]] std::string formatPlayerCliHelp();
+[[nodiscard]] std::string formatPlayerCliHelp(const LanguageState& language);
 
 }  // namespace rtx

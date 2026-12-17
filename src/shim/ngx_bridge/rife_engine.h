@@ -15,6 +15,7 @@
 #include <tuple>
 
 #include "shim/rife_bucket.h"
+#include "nv_func_tables.h"
 
 namespace rtx_ngx {
 
@@ -64,6 +65,9 @@ public:
     RifeEngine(const RifeEngine&) = delete;
     RifeEngine& operator=(const RifeEngine&) = delete;
 
+    // Binds the CUDA driver table owned by the Bridge; required before loadEngine*.
+    void bindCuda(const nv_cuda::NvCudaDriver& cuda) noexcept { cuda_ = &cuda; }
+
     bool loadEngine(const char* engine_path, uint32_t width, uint32_t height, std::string* error = nullptr);
     bool loadEngineEx(const char* engine_path, uint32_t width, uint32_t height,
                       float scale, uint32_t align_mod, bool reflect_padding,
@@ -80,19 +84,14 @@ public:
     uint32_t inferWidth() const noexcept { return infer_width_; }
     uint32_t inferHeight() const noexcept { return infer_height_; }
     float scale() const noexcept { return scale_; }
-    uint32_t alignMod() const noexcept { return align_mod_; }
-    bool reflectPadding() const noexcept { return reflect_padding_; }
-    uint64_t trtPeakAllocationBytes() const noexcept { return trt_peak_allocation_bytes_; }
-    Variant variant() const noexcept { return variant_; }
     bool isLoaded() const noexcept { return context_ != nullptr; }
-    bool isBuiltinSynth() const noexcept { return builtin_synth_; }
-    bool hasValidAlphaResponse() const noexcept { return alpha_probe_passed_; }
     void resetFramePairCache() noexcept;
 
 private:
     void releaseBuffers() noexcept;
     void releaseTrtObjects() noexcept;
 
+    const nv_cuda::NvCudaDriver* cuda_ = nullptr;  // borrowed from the owning Bridge
     void* runtime_ = nullptr;   // nvinfer1::IRuntime*
     void* engine_ = nullptr;    // nvinfer1::ICudaEngine*
     void* context_ = nullptr;   // nvinfer1::IExecutionContext*

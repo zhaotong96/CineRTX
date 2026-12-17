@@ -6,16 +6,15 @@
 // 以零尾逗号（严格 RFC 8259）输出 JSON，并以无异常 Result<T> 链路解析。
 
 #include "rtx/nle_project.h"
-#include "rtx/string_utils.h"
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <ranges>
 #include <utility>
 
-#include "rtx/json_scanner.h"
+#include "rtx/json.h"
 
 namespace rtx {
 namespace {
@@ -121,12 +120,61 @@ Result<void> applyDelta(NleProject& project, const NleEditDelta& delta, bool inv
     }, delta);
 }
 
-Result<int64_t> parseInt64Token(std::string_view token) {
-    const auto value = rtx::str::parseInt<int64_t>(token);
-    if (!value.has_value()) {
-        return err(ErrorCode::InvalidArgument, "nle: invalid integer token in laneStack");
+const rtx::json::Json* findMember(const rtx::json::Json& object, std::string_view key) {
+    const auto it = object.find(key);
+    return it == object.end() ? nullptr : &*it;
+}
+
+// Integer members keep the historical contract: a missing or null member
+// falls back, a JSON integer is accepted, and anything else is malformed.
+Result<int64_t> memberInt64(const rtx::json::Json& value) {
+    if (value.is_number_unsigned()) {
+        const uint64_t raw = value.get<uint64_t>();
+        if (raw > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+            return err(ErrorCode::InvalidArgument, "nle: JSON integer exceeds int64 range");
+        }
+        return static_cast<int64_t>(raw);
     }
-    return *value;
+    if (value.is_number_integer()) return value.get<int64_t>();
+    return err(ErrorCode::InvalidArgument, "nle: malformed integer in JSON member");
+}
+Result<int64_t> memberInt64(const rtx::json::Json& object, std::string_view key, int64_t fallback) {
+    const rtx::json::Json* member = findMember(object, key);
+    if (member == nullptr || member->is_null()) return fallback;
+    return memberInt64(*member);
+}
+Result<int> memberInt(const rtx::json::Json& object, std::string_view key, int fallback) {
+    auto value = memberInt64(object, key, fallback);
+    if (!value.has_value()) return std::unexpected(value.error());
+    return static_cast<int>(*value);
+}
+Result<double> memberDouble(const rtx::json::Json& object, std::string_view key, double fallback) {
+    const rtx::json::Json* member = findMember(object, key);
+    if (member == nullptr || member->is_null()) return fallback;
+    if (member->is_number()) return member->get<double>();
+    return err(ErrorCode::InvalidArgument, std::format("nle: malformed float in JSON key \"{}\"", key));
+}
+Result<bool> memberBool(const rtx::json::Json& object, std::string_view key, bool fallback) {
+    const rtx::json::Json* member = findMember(object, key);
+    if (member == nullptr) return fallback;
+    if (member->is_boolean()) return member->get<bool>();
+    return err(ErrorCode::InvalidArgument, std::format("nle: expected boolean for JSON key \"{}\"", key));
+}
+Result<std::string> memberString(const rtx::json::Json& object, std::string_view key) {
+    const rtx::json::Json* member = findMember(object, key);
+    if (member == nullptr || member->is_null()) return std::string{};
+    if (!member->is_string()) {
+        return err(ErrorCode::InvalidArgument, std::format("nle: expected string for JSON key \"{}\"", key));
+    }
+    return member->get<std::string>();
+}
+Result<const rtx::json::Json*> memberArray(const rtx::json::Json& object, std::string_view key) {
+    const rtx::json::Json* member = findMember(object, key);
+    if (member == nullptr) return static_cast<const rtx::json::Json*>(nullptr);
+    if (!member->is_array()) {
+        return err(ErrorCode::InvalidArgument, std::format("nle: expected array for JSON key \"{}\"", key));
+    }
+    return member;
 }
 
 }  // namespace
@@ -140,111 +188,109 @@ int64_t NleProject::timelineDurationFlicks() const noexcept {
 }
 
 std::string NleProject::toJson() const {
-    std::string out;
-    out.reserve(512 + assets.size() * 160 + clips.size() * 160);
-    out += "{\n";
-    out += "  \"version\": 1,\n";
-    out += std::format("  \"nextId\": {},\n", next_id);
-    out += std::format("  \"playheadFlicks\": {},\n", playhead_flicks);
-    out += std::format("  \"markInFlicks\": {},\n", mark_in_flicks);
-    out += std::format("  \"markOutFlicks\": {},\n", mark_out_flicks);
-    out += std::format("  \"selectedClipId\": {},\n", selected_clip_id);
+    rtx::json::Json doc = rtx::json::Json::object();
+    doc["version"] = 1;
+    doc["nextId"] = next_id;
+    doc["playheadFlicks"] = playhead_flicks;
+    doc["markInFlicks"] = mark_in_flicks;
+    doc["markOutFlicks"] = mark_out_flicks;
+    doc["selectedClipId"] = selected_clip_id;
 
-    out += "  \"laneStack\": [";
-    for (std::size_t i = 0; i < lane_stack.size(); ++i) {
-        if (i > 0) out += ", ";
-        out += std::to_string(static_cast<int>(lane_stack[i]));
+    rtx::json::Json lane_array = rtx::json::Json::array();
+    for (const int8_t lane : lane_stack) {
+        lane_array.push_back(static_cast<int>(lane));
     }
-    out += "],\n";
+    doc["laneStack"] = std::move(lane_array);
 
-    out += "  \"assets\": [";
-    for (std::size_t i = 0; i < assets.size(); ++i) {
-        if (i > 0) out += ",";
-        const auto& [a_id, a_uuid, a_name, a_path, a_dur, a_w, a_h, a_off] = assets[i];
-        out += "\n    {";
-        out += std::format("\"id\": {}, ", a_id);
-        out += "\"uuid\": " + rtx::json::jsonQuoted(a_uuid) + ", ";
-        out += "\"name\": " + rtx::json::jsonQuoted(a_name) + ", ";
-        out += "\"path\": " + rtx::json::jsonQuoted(a_path) + ", ";
-        out += std::format("\"durationFlicks\": {}, ", a_dur);
-        out += std::format("\"width\": {}, ", a_w);
-        out += std::format("\"height\": {}, ", a_h);
-        out += std::format("\"offline\": {}", a_off ? "true" : "false");
-        out += "}";
+    rtx::json::Json asset_array = rtx::json::Json::array();
+    for (const auto& [a_id, a_uuid, a_name, a_path, a_dur, a_w, a_h, a_off] : assets) {
+        rtx::json::Json item = rtx::json::Json::object();
+        item["id"] = a_id;
+        item["uuid"] = a_uuid;
+        item["name"] = a_name;
+        item["path"] = a_path;
+        item["durationFlicks"] = a_dur;
+        item["width"] = a_w;
+        item["height"] = a_h;
+        item["offline"] = a_off;
+        asset_array.push_back(std::move(item));
     }
-    if (!assets.empty()) out += "\n  ";
-    out += "],\n";
+    doc["assets"] = std::move(asset_array);
 
-    out += "  \"clips\": [";
-    for (std::size_t i = 0; i < clips.size(); ++i) {
-        if (i > 0) out += ",";
-        const auto& [c_id, c_aid, c_name, c_lane, c_st, c_in, c_out, c_gain] = clips[i];
-        out += "\n    {";
-        out += std::format("\"id\": {}, ", c_id);
-        out += std::format("\"assetId\": {}, ", c_aid);
-        out += "\"name\": " + rtx::json::jsonQuoted(c_name) + ", ";
-        out += std::format("\"lane\": {}, ", c_lane);
-        out += std::format("\"startFlicks\": {}, ", c_st);
-        out += std::format("\"inFlicks\": {}, ", c_in);
-        out += std::format("\"outFlicks\": {}, ", c_out);
-        out += std::format("\"gain\": {:.6f}", static_cast<double>(c_gain));
-        out += "}";
+    rtx::json::Json clip_array = rtx::json::Json::array();
+    for (const auto& [c_id, c_aid, c_name, c_lane, c_st, c_in, c_out, c_gain] : clips) {
+        rtx::json::Json item = rtx::json::Json::object();
+        item["id"] = c_id;
+        item["assetId"] = c_aid;
+        item["name"] = c_name;
+        item["lane"] = c_lane;
+        item["startFlicks"] = c_st;
+        item["inFlicks"] = c_in;
+        item["outFlicks"] = c_out;
+        // Gain is a float; the historical format printed six decimals, so
+        // round the double to keep the persisted value identical.
+        item["gain"] = std::round(static_cast<double>(c_gain) * 1e6) / 1e6;
+        clip_array.push_back(std::move(item));
     }
-    if (!clips.empty()) out += "\n  ";
-    out += "]\n";
-    out += "}\n";
-    return out;
+    doc["clips"] = std::move(clip_array);
+
+    const auto dumped = rtx::json::dumpJson(doc);
+    // The boundary rejects invalid UTF-8 instead of emitting a broken
+    // document; this API has no error channel, so callers get an empty
+    // string (fromJson("") surfaces the failure) rather than invalid JSON.
+    if (!dumped.has_value()) return {};
+    return *dumped + "\n";
 }
 
 Result<NleProject> NleProject::fromJson(std::string_view json_text) {
-    std::size_t pos = 0;
-    auto root = rtx::json::scanObject(json_text, pos);
-    if (!root.has_value()) {
-        return std::unexpected(root.error());
-    }
-    rtx::json::skipWs(json_text, pos);
-    if (pos != json_text.size()) {
-        return err(ErrorCode::InvalidArgument, "nle: trailing tokens after root JSON object");
+    auto parsed = rtx::json::parseJson(json_text);
+    if (!parsed.has_value()) return std::unexpected(parsed.error());
+    const rtx::json::Json& root = *parsed;
+    if (!root.is_object()) {
+        return err(ErrorCode::InvalidArgument, "nle: root JSON value must be an object");
     }
 
     NleProject project{};
-    if (auto v = rtx::json::memberInt64(*root, "nextId", 1); v.has_value()) {
+    if (auto v = memberInt64(root, "nextId", 1); v.has_value()) {
         if (*v <= 0) return err(ErrorCode::InvalidArgument, "nle: nextId must be positive");
         project.next_id = static_cast<uint64_t>(*v);
     } else {
         return std::unexpected(v.error());
     }
-    if (auto v = rtx::json::memberInt64(*root, "playheadFlicks", 0); v.has_value()) {
+    if (auto v = memberInt64(root, "playheadFlicks", 0); v.has_value()) {
         project.playhead_flicks = std::max<int64_t>(0, *v);
     } else {
         return std::unexpected(v.error());
     }
-    if (auto v = rtx::json::memberInt64(*root, "markInFlicks", -1); v.has_value()) {
+    if (auto v = memberInt64(root, "markInFlicks", -1); v.has_value()) {
         project.mark_in_flicks = *v;
     } else {
         return std::unexpected(v.error());
     }
-    if (auto v = rtx::json::memberInt64(*root, "markOutFlicks", -1); v.has_value()) {
+    if (auto v = memberInt64(root, "markOutFlicks", -1); v.has_value()) {
         project.mark_out_flicks = *v;
     } else {
         return std::unexpected(v.error());
     }
-    if (auto v = rtx::json::memberInt64(*root, "selectedClipId", 0); v.has_value()) {
+    if (auto v = memberInt64(root, "selectedClipId", 0); v.has_value()) {
         project.selected_clip_id = *v > 0 ? static_cast<uint64_t>(*v) : 0;
     } else {
         return std::unexpected(v.error());
     }
 
-    if (rtx::json::findMember(*root, "laneStack") != nullptr) {
-        auto arr = rtx::json::memberArray(*root, "laneStack");
+    if (findMember(root, "laneStack") != nullptr) {
+        auto arr = memberArray(root, "laneStack");
         if (!arr.has_value()) return std::unexpected(arr.error());
-        if (arr->size() != kNleTrackCount) {
+        const rtx::json::Json& lanes = **arr;
+        if (lanes.size() != kNleTrackCount) {
             return err(ErrorCode::InvalidArgument, "nle: laneStack must have 4 elements");
         }
         std::array<int8_t, kNleTrackCount> parsed_stack{};
         for (std::size_t i = 0; i < kNleTrackCount; ++i) {
-            auto val = parseInt64Token((*arr)[i]);
-            if (!val.has_value()) return std::unexpected(val.error());
+            auto val = memberInt64(lanes[i]);
+            if (!val.has_value()) {
+                return err(ErrorCode::InvalidArgument, "nle: invalid integer token in laneStack");
+            }
             parsed_stack[i] = static_cast<int8_t>(*val);
         }
         if (!validLaneStack(parsed_stack)) {
@@ -253,32 +299,32 @@ Result<NleProject> NleProject::fromJson(std::string_view json_text) {
         project.lane_stack = parsed_stack;
     }
 
-    if (rtx::json::findMember(*root, "assets") != nullptr) {
-        auto arr = rtx::json::memberArray(*root, "assets");
+    if (findMember(root, "assets") != nullptr) {
+        auto arr = memberArray(root, "assets");
         if (!arr.has_value()) return std::unexpected(arr.error());
-        project.assets.reserve(arr->size());
-        for (std::string_view elem : *arr) {
-            std::size_t epos = 0;
-            auto obj = rtx::json::scanObject(elem, epos);
-            if (!obj.has_value()) return std::unexpected(obj.error());
-
-            auto id = rtx::json::memberInt64(*obj, "id", 0);
+        const rtx::json::Json& items = **arr;
+        project.assets.reserve(items.size());
+        for (const rtx::json::Json& obj : items) {
+            if (!obj.is_object()) {
+                return err(ErrorCode::InvalidArgument, "nle: asset entry must be an object");
+            }
+            auto id = memberInt64(obj, "id", 0);
             if (!id.has_value()) return std::unexpected(id.error());
             if (*id <= 0) return err(ErrorCode::InvalidArgument, "nle: asset id must be positive");
-            auto uuid = rtx::json::memberString(*obj, "uuid");
+            auto uuid = memberString(obj, "uuid");
             if (!uuid.has_value()) return std::unexpected(uuid.error());
-            auto name = rtx::json::memberString(*obj, "name");
+            auto name = memberString(obj, "name");
             if (!name.has_value()) return std::unexpected(name.error());
-            auto path = rtx::json::memberString(*obj, "path");
+            auto path = memberString(obj, "path");
             if (!path.has_value()) return std::unexpected(path.error());
-            auto dur = rtx::json::memberInt64(*obj, "durationFlicks", 0);
+            auto dur = memberInt64(obj, "durationFlicks", 0);
             if (!dur.has_value()) return std::unexpected(dur.error());
             if (*dur < 0) return err(ErrorCode::InvalidArgument, "nle: asset duration must be >= 0");
-            auto w = rtx::json::memberInt(*obj, "width", 0);
+            auto w = memberInt(obj, "width", 0);
             if (!w.has_value()) return std::unexpected(w.error());
-            auto h = rtx::json::memberInt(*obj, "height", 0);
+            auto h = memberInt(obj, "height", 0);
             if (!h.has_value()) return std::unexpected(h.error());
-            auto offline = rtx::json::memberBool(*obj, "offline", false);
+            auto offline = memberBool(obj, "offline", false);
             if (!offline.has_value()) return std::unexpected(offline.error());
             const uint64_t aid = static_cast<uint64_t>(*id);
             project.next_id = std::max(project.next_id, aid + 1);
@@ -286,37 +332,37 @@ Result<NleProject> NleProject::fromJson(std::string_view json_text) {
         }
     }
 
-    if (rtx::json::findMember(*root, "clips") != nullptr) {
-        auto arr = rtx::json::memberArray(*root, "clips");
+    if (findMember(root, "clips") != nullptr) {
+        auto arr = memberArray(root, "clips");
         if (!arr.has_value()) return std::unexpected(arr.error());
-        project.clips.reserve(arr->size());
-        for (std::string_view elem : *arr) {
-            std::size_t epos = 0;
-            auto obj = rtx::json::scanObject(elem, epos);
-            if (!obj.has_value()) return std::unexpected(obj.error());
-
-            auto id = rtx::json::memberInt64(*obj, "id", 0);
+        const rtx::json::Json& items = **arr;
+        project.clips.reserve(items.size());
+        for (const rtx::json::Json& obj : items) {
+            if (!obj.is_object()) {
+                return err(ErrorCode::InvalidArgument, "nle: clip entry must be an object");
+            }
+            auto id = memberInt64(obj, "id", 0);
             if (!id.has_value()) return std::unexpected(id.error());
             if (*id <= 0) return err(ErrorCode::InvalidArgument, "nle: clip id must be positive");
-            auto asset_id = rtx::json::memberInt64(*obj, "assetId", 0);
+            auto asset_id = memberInt64(obj, "assetId", 0);
             if (!asset_id.has_value()) return std::unexpected(asset_id.error());
             if (*asset_id <= 0 || project.asset(static_cast<uint64_t>(*asset_id)) == nullptr) {
                 return err(ErrorCode::InvalidArgument, "nle: clip references unknown assetId");
             }
-            auto name = rtx::json::memberString(*obj, "name");
+            auto name = memberString(obj, "name");
             if (!name.has_value()) return std::unexpected(name.error());
-            auto lane = rtx::json::memberInt(*obj, "lane", 1);
+            auto lane = memberInt(obj, "lane", 1);
             if (!lane.has_value()) return std::unexpected(lane.error());
             if (!validLane(*lane)) return err(ErrorCode::InvalidArgument, "nle: clip lane out of range");
-            auto start = rtx::json::memberInt64(*obj, "startFlicks", 0);
+            auto start = memberInt64(obj, "startFlicks", 0);
             if (!start.has_value()) return std::unexpected(start.error());
             if (*start < 0) return err(ErrorCode::InvalidArgument, "nle: clip startFlicks must be >= 0");
-            auto in_f = rtx::json::memberInt64(*obj, "inFlicks", 0);
+            auto in_f = memberInt64(obj, "inFlicks", 0);
             if (!in_f.has_value()) return std::unexpected(in_f.error());
-            auto out_f = rtx::json::memberInt64(*obj, "outFlicks", 0);
+            auto out_f = memberInt64(obj, "outFlicks", 0);
             if (!out_f.has_value()) return std::unexpected(out_f.error());
             if (*in_f < 0 || *out_f < *in_f) return err(ErrorCode::InvalidArgument, "nle: clip in/out range invalid");
-            auto gain = rtx::json::memberDouble(*obj, "gain", 1.0);
+            auto gain = memberDouble(obj, "gain", 1.0);
             if (!gain.has_value()) return std::unexpected(gain.error());
             if (!std::isfinite(*gain) || *gain < 0.0) return err(ErrorCode::InvalidArgument, "nle: clip gain invalid");
             const uint64_t cid = static_cast<uint64_t>(*id);

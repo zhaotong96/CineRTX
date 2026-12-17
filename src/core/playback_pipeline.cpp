@@ -38,9 +38,9 @@ constexpr float kSdrNits = 100.0f;
 #if defined(_WIN32)
 // DXGI is reached through COM interfaces only; the factory entry point is resolved at run time, so the executable
 // keeps no static dxgi import (AuditImports).
-std::optional<double> detectDisplayPeakNitsWin32(const std::uint8_t* luid, const void* monitor) noexcept {
-    const auto unavailable = []() -> std::optional<double> {
-        rtx::logWarn("playback: display peak luminance unavailable; auto gears fall back to 1000 nits");
+std::optional<double> detectDisplayPeakNitsWin32(Logger& logger, const std::uint8_t* luid, const void* monitor) noexcept {
+    const auto unavailable = [&logger]() -> std::optional<double> {
+        rtx::logWarn(logger, "playback: display peak luminance unavailable; auto gears fall back to 1000 nits");
         return std::nullopt;
     };
     IDXGIFactory1* raw_factory = nullptr;
@@ -87,20 +87,20 @@ std::optional<double> detectDisplayPeakNitsWin32(const std::uint8_t* luid, const
 
 // Creates the bridge for the requested shape, then initialises RIFE on it. A failed build is reported, never
 // degraded: SPEC 3.3 forbids retrying without the requested gears. Touches no pipeline state.
-BridgeBuild buildBridge(const std::shared_ptr<NgxRemasterBridge>& loader, const RtxNgxBridgeConfig& config,
+BridgeBuild buildBridge(NgxRemasterBridge& loader, const RtxNgxBridgeConfig& config,
                         bool want_rife, const std::string& rife_request, uint32_t src_w, uint32_t src_h) {
     std::string notes;
     const bool enhanced = config.output_width != config.input_width || config.output_height != config.input_height ||
                           config.enable_truehdr != 0;
     RtxNgxBridge* raw = nullptr;
-    if (loader->create(&config, &raw) != RTX_OK || raw == nullptr) {
+    if (loader.create(&config, &raw) != RTX_OK || raw == nullptr) {
         notes += (enhanced ? "super-resolution/TrueHDR unavailable: " : "playback bridge unavailable: ") +
-                 std::string(loader->lastError(nullptr)) + "; ";
+                 std::string(loader.lastError(nullptr)) + "; ";
         return {nullptr, config, false, notes};
     }
     bool rife_ready = false;
     if (want_rife) {
-        if (!loader->hasRifeExApi()) {
+        if (!loader.hasRifeExApi()) {
             notes += "RIFE unavailable: RIFE API unavailable; ";
         } else {
             const std::string engine = str::pathToUtf8(resolveDefaultRifeEnginePath(rife_request, src_w, src_h));
@@ -113,8 +113,8 @@ BridgeBuild buildBridge(const std::shared_ptr<NgxRemasterBridge>& loader, const 
             cfg.align_mod = 128u;
             cfg.reflect_padding = 1;
             uint64_t trt_peak_bytes = 0;
-            if (loader->initRifeEx(raw, engine.c_str(), &cfg, &trt_peak_bytes) != RTX_OK) {
-                notes += "RIFE unavailable: " + std::string(loader->lastError(raw)) + "; ";
+            if (loader.initRifeEx(raw, engine.c_str(), &cfg, &trt_peak_bytes) != RTX_OK) {
+                notes += "RIFE unavailable: " + std::string(loader.lastError(raw)) + "; ";
             } else {
                 rife_ready = true;
             }
@@ -125,8 +125,9 @@ BridgeBuild buildBridge(const std::shared_ptr<NgxRemasterBridge>& loader, const 
 
 }  // namespace
 
-Result<std::shared_ptr<PlaybackPipeline>> PlaybackPipeline::create(const MediaInfo& info,
-                                                                   std::function<void()> on_frame,
+Result<std::shared_ptr<PlaybackPipeline>> PlaybackPipeline::create(Logger& logger,
+                                                                   const MediaInfo& info,
+                                                                   std::move_only_function<void()> on_frame,
                                                                    PlayerEnhancement initial, bool headless,
                                                                    const void* monitor) {
     NvidiaShim shim;
@@ -138,19 +139,21 @@ Result<std::shared_ptr<PlaybackPipeline>> PlaybackPipeline::create(const MediaIn
     if (shim.probe(&diagnostics) != RTX_OK) {
         return err(ErrorCode::Unsupported, "rtx_shim probe failed");
     }
-    auto loader = std::make_shared<NgxRemasterBridge>();
+    auto loader = std::make_unique<NgxRemasterBridge>();
     std::string bridge_error;
     if (!loader->open(&bridge_error) || !loader->hasPlaybackPackApi()) {
         return err(ErrorCode::DllMissing, "rtx_ngx_bridge.dll unavailable: " + bridge_error);
     }
-    auto pipeline = std::shared_ptr<PlaybackPipeline>(new PlaybackPipeline());
+    auto pipeline = std::shared_ptr<PlaybackPipeline>(new PlaybackPipeline(logger));
     std::memcpy(pipeline->luid_.data(), diagnostics.device.luid, pipeline->luid_.size());
     pipeline->luid_node_mask_ = diagnostics.device.luid_node_mask;
     pipeline->loader_ = std::move(loader);
     pipeline->src_w_ = static_cast<int32_t>(info.width);
     pipeline->src_h_ = static_cast<int32_t>(info.height);
-    const auto [primaries, transfer, matrix, range] = info.color;
-    (void)primaries;
+    const auto& color = info.color;
+    const TransferFunction transfer = std::get<1>(color);
+    const MatrixCoefficients matrix = std::get<2>(color);
+    const ColorRange range = std::get<3>(color);
     pipeline->full_range_ = range == ColorRange::Full ? 1 : 0;
     pipeline->matrix_ = matrix == MatrixCoefficients::BT2020NC ? 1 : 0;
     pipeline->source_pq_ = transfer == TransferFunction::SMPTE2084;
@@ -167,7 +170,7 @@ Result<std::shared_ptr<PlaybackPipeline>> PlaybackPipeline::create(const MediaIn
     pipeline->on_frame_ = std::move(on_frame);
     pipeline->requested_ = std::move(initial);
     pipeline->headless_ = headless;
-    pipeline->display_peak_nits_ = detectDisplayPeakNits(pipeline->luid_.data(), monitor);
+    pipeline->display_peak_nits_ = detectDisplayPeakNits(logger, pipeline->luid_.data(), monitor);
     // Build the bridge before the session starts its audio clock; a first-frame build stalls video while audio runs.
     pipeline->applyRequest(RtxFrameDesc{});
     if (pipeline->fatal_) return std::unexpected(*pipeline->fatal_);
@@ -176,10 +179,14 @@ Result<std::shared_ptr<PlaybackPipeline>> PlaybackPipeline::create(const MediaIn
 
 PlaybackPipeline::~PlaybackPipeline() = default;
 
+Result<void> PlaybackPipeline::presentFrame(const RtxFrameDesc& frame, int64_t, uint64_t) {
+    return presentFrame(frame);
+}
+
 VideoFrameSink PlaybackPipeline::sink() {
-    return VideoFrameSink{
-        [this](const RtxFrameDesc& frame, int64_t, uint64_t) -> Result<void> { return presentFrame(frame); },
-        []() noexcept -> uint64_t { return UINT64_MAX; }};
+    // Non-owning proxy: the handle stores this raw pointer, so the session must be destroyed before the
+    // pipeline (same contract as the previous capturing closures). No allocation or ownership transfer.
+    return this;
 }
 
 FrameInterpolator PlaybackPipeline::interpolator() {
@@ -387,11 +394,13 @@ std::string PlaybackPipeline::note() const {
 }
 
 #if defined(_WIN32)
-std::optional<double> PlaybackPipeline::detectDisplayPeakNits(const std::uint8_t* luid, const void* monitor) noexcept {
-    return detectDisplayPeakNitsWin32(luid, monitor);
+std::optional<double> PlaybackPipeline::detectDisplayPeakNits(Logger& logger, const std::uint8_t* luid,
+                                                              const void* monitor) noexcept {
+    return detectDisplayPeakNitsWin32(logger, luid, monitor);
 }
 #else
-std::optional<double> PlaybackPipeline::detectDisplayPeakNits(const std::uint8_t*, const void*) noexcept {
+std::optional<double> PlaybackPipeline::detectDisplayPeakNits(Logger&, const std::uint8_t*,
+                                                              const void*) noexcept {
     return std::nullopt;
 }
 #endif
@@ -401,23 +410,23 @@ std::optional<double> PlaybackPipeline::detectDisplayPeakNits(const std::uint8_t
 // until the new bridge is ready, so audio and video stay in sync across the pause.
 // Video worker: runs the work with the session held (SPEC 3.3): clock, audio and presentation stay frozen until
 // the new bridge is built and warmed.
-void PlaybackPipeline::underHold(const std::function<void()>& work) {
+void PlaybackPipeline::underHold(std::move_only_function<void()> work) {
     std::function<void(bool)> hold;
     {
         std::lock_guard<std::mutex> lock(control_mutex_);
         hold = hold_;
     }
-    rtx::logInfo("playback: hold on");
+    rtx::logInfo(logger_, "playback: hold on");
     if (hold) hold(true);
     try {
         work();
     } catch (...) {
         if (hold) hold(false);
-        rtx::logInfo("playback: hold off (exception)");
+        rtx::logInfo(logger_, "playback: hold off (exception)");
         throw;
     }
     if (hold) hold(false);
-    rtx::logInfo("playback: hold off");
+    rtx::logInfo(logger_, "playback: hold off");
 }
 
 void PlaybackPipeline::applyRequest(const RtxFrameDesc& frame) {
@@ -478,14 +487,14 @@ void PlaybackPipeline::applyRequest(const RtxFrameDesc& frame) {
     config.vsr_quality = vsr ? want.vsr_quality : 0;
     config.enable_truehdr = truehdr ? 1 : 0;
     config.reserved[0] = 1u;
-    rtx::logInfo(std::format("playback: rebuild bridge vsr={} truehdr={} q={} {}x{} interp={}", vsr, truehdr,
+    rtx::logInfo(logger_, std::format("playback: rebuild bridge vsr={} truehdr={} q={} {}x{} interp={}", vsr, truehdr,
                              quality, out_w, out_h, static_cast<int>(want.interp)));
     // The running bridge stays alive through the build, so a failed VSR build keeps the running gears.
     underHold([&] {
         // NGX admits one live TrueHDR feature per process, so a bridge that hands TrueHDR over (on either side)
         // must be released before its successor is created (ISSUE-029).
         if (truehdr || truehdr_) releaseActiveBridge();
-        adoptBuild(buildBridge(loader_, config, want.interp == PlayerInterp::Rife,
+        adoptBuild(buildBridge(*loader_, config, want.interp == PlayerInterp::Rife,
                                str::pathToUtf8(want.rife_engine), static_cast<uint32_t>(src_w_),
                                static_cast<uint32_t>(src_h_)), want);
         if (bridge_ && frame.pitches[0] > 0) warmBridge(frame);
@@ -506,7 +515,7 @@ void PlaybackPipeline::adoptBuild(const BridgeBuild& built, const PlayerEnhancem
         return;
     }
     retired_bridge_ = std::move(bridge_);
-    bridge_ = std::shared_ptr<RtxNgxBridge>(raw, [loader = loader_](RtxNgxBridge* b) { loader->releaseBridge(b); });
+    bridge_ = std::shared_ptr<RtxNgxBridge>(raw, [loader = loader_.get()](RtxNgxBridge* b) { loader->releaseBridge(b); });
     flags_ = std::make_shared<std::array<std::atomic<std::uint32_t>, kSlotCount>>();
     out_w_ = static_cast<uint32_t>(config.output_width);
     out_h_ = static_cast<uint32_t>(config.output_height);
@@ -671,7 +680,7 @@ void PlaybackPipeline::observeOutput(const RtxFrameDesc& frame) {
     window_frames_ = 0;
     window_media_90k_ = 0;
     const auto next = nextPlayerAutoGear(auto_request_, source_fps_, src_h_, auto_gear_, measured);
-    rtx::logInfo(std::format("playback: auto gears measured {:.1f} fps of goal {:.0f}: {}", measured, goal_fps_,
+    rtx::logInfo(logger_, std::format("playback: auto gears measured {:.1f} fps of goal {:.0f}: {}", measured, goal_fps_,
                              next == auto_gear_ ? "holding" : "stepping down"));
     if (next == auto_gear_) return;
     auto_gear_ = next;
@@ -746,7 +755,7 @@ Result<void> PlaybackPipeline::presentFrame(const RtxFrameDesc& frame) {
     if (status != RTX_OK) {
         (*flags_)[slot].store(0, std::memory_order_release);
         if (failed_.fetch_add(1, std::memory_order_relaxed) == 0) {
-            rtx::logError("playback: frame enhancement failed: " + std::string(loader_->lastError(bridge.get())));
+            rtx::logError(logger_, "playback: frame enhancement failed: " + std::string(loader_->lastError(bridge.get())));
         }
         return {};
     }

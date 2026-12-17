@@ -42,6 +42,7 @@
 
 #include "rtx/io.h"
 #include "rtx/job_queue.h"
+#include "rtx/logger.h"
 #include "rtx/ngx_remaster.h"
 #include "rtx/nle_project.h"
 #include "rtx/param_schema.h"
@@ -79,18 +80,6 @@ inline constexpr COLORREF kClrOnAccent    = RGB(7, 13, 0);      // --on-accent  
 // Phase 12 (Wave 12.2-B2): tuple alias (target_width, target_height, scale, vsr_active).
 using DynamicVsrTarget = std::tuple<int, int, double, bool>;
 
-using ViewportVsrTarget = DynamicVsrTarget;
-
-[[nodiscard]] inline ViewportVsrTarget& active_vsr_target() noexcept {
-    static ViewportVsrTarget target{0, 0, 1.0, false};
-    return target;
-}
-inline void storeActiveVsrTarget(const ViewportVsrTarget& target) noexcept {
-    active_vsr_target() = target;
-}
-[[nodiscard]] inline const ViewportVsrTarget& activeVsrTarget() noexcept {
-    return active_vsr_target();
-}
 [[nodiscard]] inline DynamicVsrTarget computeViewportVsrTarget(int src_w, int src_h,
                                                                int viewport_w,
                                                                int viewport_h) noexcept {
@@ -119,12 +108,14 @@ inline constexpr rtx::Flicks kDefaultTimelineSpan =
 }
 
 [[nodiscard]] inline std::wstring formatI18nWide(
+    const rtx::LanguageState& language,
     rtx::StrId id,
     std::span<const std::pair<std::string_view, std::string_view>> args) {
-    return utf8ToWide(rtx::formatI18nNamed(id, args));
+    return utf8ToWide(rtx::formatI18nNamed(language, id, args));
 }
 
-[[nodiscard]] inline std::wstring formatFlicksTimecode(int64_t playhead_flicks,
+[[nodiscard]] inline std::wstring formatFlicksTimecode(const rtx::LanguageState& language,
+                                                       int64_t playhead_flicks,
                                                        int64_t duration_flicks) {
     const int64_t clamped = std::clamp(playhead_flicks, int64_t{0},
                                        duration_flicks > 0 ? duration_flicks : playhead_flicks);
@@ -134,7 +125,7 @@ inline constexpr rtx::Flicks kDefaultTimelineSpan =
         std::pair<std::string_view, std::string_view>{"timecode", tc},
         std::pair<std::string_view, std::string_view>{"flicks", flicks},
     };
-    return formatI18nWide(rtx::StrId::GuiNleTimecode, args);
+    return formatI18nWide(language, rtx::StrId::GuiNleTimecode, args);
 }
 
 // Phase 12 (Wave 12.2-B2): tuple alias (width, height, duration_flicks, ok).
@@ -185,17 +176,14 @@ enum class ChromeText : int {
     WsEncoder = 0,
     WsPlayer,
     WsNle,
-    PresetsTitle,
     PresetMaster,
     PresetRife,
     PresetEsports,
     PresetCompat,
     PresetNative,
-    QueueTitle,
     QueueAdd,
     QueueRemove,
     QueueClear,
-    BinTitle,
     MarkIn,
     MarkOut,
     Razor,
@@ -207,11 +195,10 @@ enum class ChromeText : int {
     Play,
     Pause,
     FullscreenHint,
-    TimelineTitle,
     Subtitle,
 };
 
-[[nodiscard]] const wchar_t* chromeText(ChromeText id) noexcept;
+[[nodiscard]] const wchar_t* chromeText(const rtx::LanguageState& language, ChromeText id) noexcept;
 [[nodiscard]] bool applyGoldenPreset(std::string_view preset_id, rtx::TranscodeProfile& profile);
 void applyGoldenPresetById(HWND hwnd, const std::string& preset_id);
 [[nodiscard]] const rtx::TranscodeProfile& guiProfile(const WorkstationApp& app) noexcept;
@@ -383,6 +370,13 @@ constexpr int kBaselineSrcHeight = 1080;
 // Why-Std-Fails: Win32 GUI 根聚合宿主，按值持有 NleProject/EditStacks，并跨转码队列、导出线程、播放会话与 DirectComposition 视口协调严格逆序析构。
 // Invariant: 成员声明序即析构逆序——previewViewport 最先排空析构，exportThread、pipelineReaper 与 playbackSession 显式 join 后再释放 playbackPipeline 与 GDI 资源。
 struct WorkstationApp {
+    // Owned logging dependency: the GUI entry point built this app, so every
+    // GUI component logs through this one logger. Declared first so it outlives
+    // (and is constructed before) the job queue that borrows it.
+    rtx::Logger logger = rtx::makeLogger();
+    // Owned language state: the GUI entry point built this app, so the UI
+    // thread toggles it here while worker threads (queue, NLE export) read it.
+    rtx::LanguageState language = rtx::makeLanguageState();
     std::atomic<bool> cancelRequested{false};
     std::atomic<bool> transcoding{false};
     std::atomic<bool> playing{false};
@@ -403,7 +397,11 @@ struct WorkstationApp {
     rtx::TranscodeProfile profile{};
     rtx::NleProject project{};
     rtx::EditStacks history{};
-    rtx::EncoderJobQueue jobQueue{};
+    // Active-preview rendezvous and GPU retirement pool: declared before the queue and the
+    // borrow callback that point into them, so they outlive every worker join.
+    rtx::ActivePreviewMonitor activePreviewMonitor{};
+    rtx::gui::DeferredRetirementPool deferredRetirement{};
+    rtx::EncoderJobQueue jobQueue;
     uint64_t selectedJobId = 0;
     std::optional<uint64_t> activeSyncId;  // single inspector edit target; no implicit broadcast
     std::jthread exportThread;
@@ -431,6 +429,8 @@ struct WorkstationApp {
     rtx::UniqueBrush hbrCtrl;
     rtx::UniqueFont hFont;
     std::optional<PreviewViewport> previewViewport;
+
+    WorkstationApp() : jobQueue(logger) {}
 };
 
 // Phase 12 (HYG-P12-05): Zero mutable global app singleton; WorkstationApp is owned by wWinMain
@@ -537,8 +537,9 @@ void presentTranscodePreview(HWND hwnd);
 [[nodiscard]] std::array<rtx::PipelineStage, rtx::kPipelineCardCount> pipelineTrackStages(
     const rtx::TranscodeProfile& profile);
 [[nodiscard]] std::array<rtx::ui::UiNode, rtx::kPipelineCardCount> pipelineCardNodes(
-    std::span<const rtx::PipelineStage> track) noexcept;
-[[nodiscard]] const wchar_t* pipelineStageTitle(rtx::PipelineStage stage) noexcept;
+    const rtx::LanguageState& language, std::span<const rtx::PipelineStage> track) noexcept;
+[[nodiscard]] const wchar_t* pipelineStageTitle(const rtx::LanguageState& language,
+                                               rtx::PipelineStage stage) noexcept;
 [[nodiscard]] rtx::StrId pipelineRejectStrId(std::string_view reason) noexcept;
 // Reject token for the profile's current order ("" = accepted).
 [[nodiscard]] std::string_view validateProfilePipeline(const rtx::TranscodeProfile& profile);
@@ -549,7 +550,8 @@ void presentTranscodePreview(HWND hwnd);
 [[nodiscard]] bool registerPipelineCanvasWindowClass(HINSTANCE instance);
 void paintPipelineCards(HWND hwnd, const RECT& client, const WorkstationApp& app, HFONT font);
 
-void paintWorkspaceChrome(HDC hdc, const RECT& client, WorkspaceMode mode, HFONT font);
+void paintWorkspaceChrome(HDC hdc, const RECT& client, WorkspaceMode mode, HFONT font,
+                          const rtx::LanguageState& language);
 
 enum class ButtonSkin : int {
     Tab,         // workspace tab (inactive): panel fill, dim text

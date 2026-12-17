@@ -227,6 +227,10 @@ struct RtxNgxBridge {
     /* (vsr_dll_present, truehdr_dll_present, host_stub_linked) */
     std::tuple<bool, bool, bool> sdk{false, false, false};
 
+    // CUDA Driver API table owned by this Bridge handle: every CUDA consumer in the bridge
+    // borrows it instead of reaching for process-wide module-load state.
+    rtx_ngx::nv_cuda::NvCudaDriver cuda;
+
     std::mutex remaster_mutex;
     uint64_t p010_ring[3] = {0, 0, 0};
     size_t p010_pitch = 0;
@@ -361,7 +365,7 @@ bool nvofInit(RtxNgxBridge& bridge, uint32_t width, uint32_t height, std::string
         if (error) *error = "Invalid NVOFA parameters or CUDA context";
         return false;
     }
-    if (!rtx_ngx::nv_cuda::loaded()) {
+    if (!bridge.cuda.loaded()) {
         if (error) *error = "Failed to bind CUDA driver functions for NVOFA";
         return false;
     }
@@ -506,11 +510,11 @@ bool nvofExecute(RtxNgxBridge& bridge, uint64_t prev_nv12, uint64_t curr_nv12, u
         copy.srcPitch = pitch;
         copy.dstDevice = dst;
         copy.dstPitch = dst_pitch;
-        if (rtx_ngx::nv_cuda::memcpy2DAsync(&copy, stream) != 0) return false;
+        if (bridge.cuda.memcpy2DAsync(&copy, stream) != 0) return false;
         copy.Height = height / 2;
         copy.srcDevice = src + static_cast<uint64_t>(pitch) * height;
         copy.dstDevice = dst + static_cast<uint64_t>(dst_pitch) * dst_y_rows;
-        return rtx_ngx::nv_cuda::memcpy2DAsync(&copy, stream) == 0;
+        return bridge.cuda.memcpy2DAsync(&copy, stream) == 0;
     };
     if (!copyNv12(prev_nv12, bridge.nvof_input_devptr) ||
         !copyNv12(curr_nv12, bridge.nvof_ref_devptr)) {
@@ -735,8 +739,8 @@ bool ensureInterpBuffer(RtxNgxBridge* impl, size_t needed) {
     // Neutral content before first use: a frame presented from an unwritten region must show
     // gray, never the green of zeroed chroma (YUV 0,0,0) - and 0x80 bytes are neutral in both
     // 8-bit NV12 (128/128) and P010 (0x8080 >> 6 = 514).
-    if (rtx_ngx::nv_cuda::memsetD32Async != nullptr && impl->interop->pack_stream() != nullptr) {
-        if (rtx_ngx::nv_cuda::memsetD32Async(pointer, 0x80808080u, needed / 4u, impl->interop->pack_stream()) != 0) {
+    if (impl->cuda.hasMemsetD32Async() && impl->interop->pack_stream() != nullptr) {
+        if (impl->cuda.memsetD32Async(pointer, 0x80808080u, needed / 4u, impl->interop->pack_stream()) != 0) {
             impl->error = "rtx_ngx_bridge_interp_buffer: cannot initialise the interpolation buffer";
             return false;
         }
@@ -760,8 +764,8 @@ bool ensureInterpSlot(RtxNgxBridge* impl, uint32_t slot, size_t needed) {
     impl->interp_slot[slot] = pointer;
     impl->interp_slot_bytes[slot] = needed;
     // Neutral content before first use (see ensureInterpBuffer): gray, never the green of zeroed chroma.
-    if (rtx_ngx::nv_cuda::memsetD32Async != nullptr && impl->interop->pack_stream() != nullptr) {
-        if (rtx_ngx::nv_cuda::memsetD32Async(pointer, 0x80808080u, needed / 4u, impl->interop->pack_stream()) != 0) {
+    if (impl->cuda.hasMemsetD32Async() && impl->interop->pack_stream() != nullptr) {
+        if (impl->cuda.memsetD32Async(pointer, 0x80808080u, needed / 4u, impl->interop->pack_stream()) != 0) {
             impl->error = "rtx_ngx_bridge_interp_slot: cannot initialise the interpolation slot";
             return false;
         }
@@ -802,6 +806,7 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_create(const RtxNgxBridgeCon
 
     auto impl = std::make_unique<RtxNgxBridge>();
     impl->config = *config;
+    impl->cuda.load();
     impl->sdk = probeSdk();
     impl->interop = std::make_unique<rtx_ngx::D3D12Interop>();
     std::string error;
@@ -906,6 +911,7 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
     else if (normalized_matrix == 5 || normalized_matrix == 6) normalized_matrix = 2;
 
     RtxResult launched = rtx_ngx::launchPreprocess(
+        bridge->cuda,
         std::make_tuple(input->y_plane, input->uv_plane, interop.input_surface(),
                         bridge->config.input_width, bridge->config.input_height,
                         static_cast<int32_t>(input->y_pitch), static_cast<int32_t>(input->uv_pitch),
@@ -966,6 +972,7 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
             : 0;
 
     launched = rtx_ngx::launchPackV2(
+        bridge->cuda,
         std::make_tuple(interop.output_surface(), p010_buffer,
                         p010_buffer + bridge->p010_pitch * static_cast<size_t>(bridge->config.output_height),
                         pitch_samples, pitch_samples,
@@ -1204,17 +1211,17 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
     bridge->last_block_sad_valid = false;
     // Phase 13 (Wave A-1): GPU 8x8 block-SAD detector.  The bridge publishes only the raw
     // motion grid; ShotGroupSegmenter (Core) owns the scene-cut decision (SPEC §3.2).
-    if (width >= 16u && height >= 16u && rtx_ngx::nv_cuda::loaded()) {
+    if (width >= 16u && height >= 16u && bridge->cuda.loaded()) {
         if (bridge->nvof_d_block_sad == 0) {
-            if (rtx_ngx::nv_cuda::memAlloc(&bridge->nvof_d_block_sad, 64u * sizeof(uint32_t)) != 0) {
+            if (bridge->cuda.memAlloc(&bridge->nvof_d_block_sad, 64u * sizeof(uint32_t)) != 0) {
                 bridge->error = "rtx_ngx_bridge_interpolate_nv12: cannot allocate the block-SAD buffer";
                 return RTX_ERR_OUT_OF_MEMORY;
             }
         }
         if (bridge->nvof_d_block_sad != 0) {
             void* stream = bridge->interop->pack_stream();
-            if (rtx_ngx::nv_cuda::memsetD32Async(bridge->nvof_d_block_sad, 0, 64u, stream) != 0 ||
-                rtx_ngx::launchEvalBlockSad8x8(prev_nv12, curr_nv12, pitch, width, height,
+            if (bridge->cuda.memsetD32Async(bridge->nvof_d_block_sad, 0, 64u, stream) != 0 ||
+                rtx_ngx::launchEvalBlockSad8x8(bridge->cuda, prev_nv12, curr_nv12, pitch, width, height,
                                               bridge->nvof_d_block_sad, stream) != RTX_OK) {
                 bridge->error = "rtx_ngx_bridge_interpolate_nv12: block-SAD detection failed";
                 return RTX_ERR_INTERNAL;
@@ -1225,14 +1232,14 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
                 return RTX_ERR_INTERNAL;
             }
             std::array<uint32_t, 64> block_sad{};
-            if (rtx_ngx::nv_cuda::memcpyDtoH(block_sad.data(), bridge->nvof_d_block_sad, sizeof(block_sad)) == 0) {
+            if (bridge->cuda.memcpyDtoH(block_sad.data(), bridge->nvof_d_block_sad, sizeof(block_sad)) == 0) {
                 std::memcpy(bridge->last_block_sad, block_sad.data(), sizeof(block_sad));
                 bridge->last_block_sad_valid = true;
             }
             if (block_warp) {
                 const uint64_t clean_src = (alpha < 0.5f) ? prev_nv12 : curr_nv12;
                 const size_t nv12_bytes = static_cast<size_t>(pitch) * height * 3u / 2u;
-                if (rtx_ngx::nv_cuda::memcpyDtoDAsync(out_nv12, clean_src, nv12_bytes, stream) != 0 ||
+                if (bridge->cuda.memcpyDtoDAsync(out_nv12, clean_src, nv12_bytes, stream) != 0 ||
                     !bridge->interop->stream_synchronize(stream, &sync_err)) {
                     bridge->error = "rtx_ngx_bridge_interpolate_nv12: endpoint copy failed";
                     return RTX_ERR_INTERNAL;
@@ -1248,7 +1255,7 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
         bridge->error = "rtx_ngx_bridge_interpolate_nv12: " + exec_err;
         return RTX_ERR_NGX;
     }
-    const RtxResult res = rtx_ngx::launchNvofWarpNv12(prev_nv12, curr_nv12, fwd_flow, bwd_flow, cost_buffer, pitch, width, height,
+    const RtxResult res = rtx_ngx::launchNvofWarpNv12(bridge->cuda, prev_nv12, curr_nv12, fwd_flow, bwd_flow, cost_buffer, pitch, width, height,
                                       bridge->nvof_grid_width, bridge->nvof_grid_height,
                                       alpha, out_nv12, bridge->interop->pack_stream(),
                                       bridge->nvof_flow_stride_bytes, bridge->nvof_cost_stride_bytes);
@@ -1323,10 +1330,10 @@ static int32_t interpolateP010Bridge(RtxNgxBridge* bridge, uint64_t prev_y, uint
     const uint64_t ref_y = bridge->nvof_ref_devptr;
     const uint64_t in_uv = in_y + static_cast<uint64_t>(dst_pitch) * bridge->nvof_input_rows;
     const uint64_t ref_uv = ref_y + static_cast<uint64_t>(dst_pitch) * bridge->nvof_input_rows;
-    RtxResult res = rtx_ngx::launchP010ToNv12(prev_y, prev_uv, in_y, in_uv, pitch, dst_pitch, width, height,
+    RtxResult res = rtx_ngx::launchP010ToNv12(bridge->cuda, prev_y, prev_uv, in_y, in_uv, pitch, dst_pitch, width, height,
                                               stream);
     if (res == RTX_OK) {
-        res = rtx_ngx::launchP010ToNv12(curr_y, curr_uv, ref_y, ref_uv, pitch, dst_pitch, width, height, stream);
+        res = rtx_ngx::launchP010ToNv12(bridge->cuda, curr_y, curr_uv, ref_y, ref_uv, pitch, dst_pitch, width, height, stream);
     }
     if (res != RTX_OK) {
         bridge->error = std::string("rtx_ngx_bridge_nvof_p010: ") + rtx_ngx::interpLastError();
@@ -1334,16 +1341,16 @@ static int32_t interpolateP010Bridge(RtxNgxBridge* bridge, uint64_t prev_y, uint
     }
     // Phase 13 (Wave A-1): GPU 8x8 block-SAD detector on the staged 8-bit views.  The bridge
     // publishes only the raw motion grid; ShotGroupSegmenter (Core) owns the decision (SPEC §3.2).
-    if (width >= 16u && height >= 16u && rtx_ngx::nv_cuda::loaded()) {
+    if (width >= 16u && height >= 16u && bridge->cuda.loaded()) {
         if (bridge->nvof_d_block_sad == 0) {
-            if (rtx_ngx::nv_cuda::memAlloc(&bridge->nvof_d_block_sad, 64u * sizeof(uint32_t)) != 0) {
+            if (bridge->cuda.memAlloc(&bridge->nvof_d_block_sad, 64u * sizeof(uint32_t)) != 0) {
                 bridge->error = "rtx_ngx_bridge_nvof_p010: cannot allocate the block-SAD buffer";
                 return RTX_ERR_OUT_OF_MEMORY;
             }
         }
         if (bridge->nvof_d_block_sad != 0) {
-            if (rtx_ngx::nv_cuda::memsetD32Async(bridge->nvof_d_block_sad, 0, 64u, stream) != 0 ||
-                rtx_ngx::launchEvalBlockSad8x8(in_y, ref_y, dst_pitch, width, height,
+            if (bridge->cuda.memsetD32Async(bridge->nvof_d_block_sad, 0, 64u, stream) != 0 ||
+                rtx_ngx::launchEvalBlockSad8x8(bridge->cuda, in_y, ref_y, dst_pitch, width, height,
                                               bridge->nvof_d_block_sad, stream) != RTX_OK) {
                 bridge->error = "rtx_ngx_bridge_nvof_p010: block-SAD detection failed";
                 return RTX_ERR_INTERNAL;
@@ -1354,7 +1361,7 @@ static int32_t interpolateP010Bridge(RtxNgxBridge* bridge, uint64_t prev_y, uint
                 return RTX_ERR_INTERNAL;
             }
             std::array<uint32_t, 64> block_sad{};
-            if (rtx_ngx::nv_cuda::memcpyDtoH(block_sad.data(), bridge->nvof_d_block_sad, sizeof(block_sad)) == 0) {
+            if (bridge->cuda.memcpyDtoH(block_sad.data(), bridge->nvof_d_block_sad, sizeof(block_sad)) == 0) {
                 std::memcpy(bridge->last_block_sad, block_sad.data(), sizeof(block_sad));
                 bridge->last_block_sad_valid = true;
             }
@@ -1367,7 +1374,7 @@ static int32_t interpolateP010Bridge(RtxNgxBridge* bridge, uint64_t prev_y, uint
         return RTX_ERR_NGX;
     }
     // Only the forward flow is estimated; it steers both warp directions, as the NV12 kernel does with one flow.
-    res = rtx_ngx::launchNvofWarpP010(prev_y, prev_uv, curr_y, curr_uv, fwd_flow, fwd_flow, pitch, width, height,
+    res = rtx_ngx::launchNvofWarpP010(bridge->cuda, prev_y, prev_uv, curr_y, curr_uv, fwd_flow, fwd_flow, pitch, width, height,
                                       bridge->nvof_grid_width, bridge->nvof_grid_height,
                                       bridge->nvof_flow_stride_bytes,
                                       bridge->nvof_cost_devptr, bridge->nvof_cost_stride_bytes,
@@ -1406,6 +1413,7 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_init_rife(
         return RTX_ERR_INTERNAL;
     }
     if (!bridge->rife_engine) bridge->rife_engine = std::make_unique<rtx_ngx::RifeEngine>();
+    bridge->rife_engine->bindCuda(bridge->cuda);
     if (!bridge->rife_engine->loadEngine(engine_path, width, height, &err)) {
         bridge->error = "rtx_ngx_bridge_init_rife: " + err;
         return RTX_ERR_DLL_MISSING;
@@ -1427,6 +1435,7 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_init_rife_ex(
         return RTX_ERR_INTERNAL;
     }
     if (!bridge->rife_engine) bridge->rife_engine = std::make_unique<rtx_ngx::RifeEngine>();
+    bridge->rife_engine->bindCuda(bridge->cuda);
     const float scale = (config->scale > 0.0f && config->scale <= 1.0f) ? config->scale : 1.0f;
     const uint32_t align_mod = (config->align_mod > 0u) ? config->align_mod : 128u;
     if (!bridge->rife_engine->loadEngineEx(engine_path, config->width, config->height, scale, align_mod,
@@ -1547,6 +1556,7 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_playback_pack(
         return RTX_ERR_UNSUPPORTED;
     }
     const RtxResult packed = rtx_ngx::launchPreprocessBuffer(
+        bridge->cuda,
         std::make_tuple(y_plane, uv_plane, out_ptr, static_cast<int32_t>(bridge->interop->previewRingRowBytes()),
                         static_cast<int32_t>(width), static_cast<int32_t>(height),
                         static_cast<int32_t>(y_pitch), static_cast<int32_t>(uv_pitch),

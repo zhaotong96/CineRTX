@@ -9,6 +9,7 @@
 #include <string>
 
 #include "rtx/i18n.h"
+#include "rtx/json.h"
 #include "rtx/logger.h"
 #include "rtx/param_schema.h"
 #include "rtx/status.h"
@@ -18,17 +19,18 @@ using namespace rtx;
 RTX_TEST(i18n_table_bounds) {
     RTX_CHECK_EQ(static_cast<size_t>(Language::Count), static_cast<size_t>(18));
 
-    const Language saved = currentLanguage();
+    LanguageState lang_state = makeLanguageState();
+    const Language saved = currentLanguage(lang_state);
     for (size_t index = 0; index < static_cast<size_t>(Language::Count); ++index) {
         const Language language = static_cast<Language>(index);
-        setLanguage(language);
-        RTX_CHECK(currentLanguage() == language);
+        setLanguage(lang_state, language);
+        RTX_CHECK(currentLanguage(lang_state) == language);
         for (size_t id_index = 0; id_index < static_cast<size_t>(StrId::Count); ++id_index) {
             const StrId id = static_cast<StrId>(id_index);
-            const wchar_t* wide = trW(id);
+            const wchar_t* wide = trW(lang_state, id);
             RTX_REQUIRE(wide != nullptr);
             RTX_CHECK(wide[0] != L'\0');
-            RTX_CHECK(!tr(id).empty());
+            RTX_CHECK(!tr(lang_state, id).empty());
             RTX_CHECK(strIdName(id) != std::string("Unknown"));
         }
         // Every language round-trips through its short UI token.
@@ -39,26 +41,26 @@ RTX_TEST(i18n_table_bounds) {
     // The WebUI persists these two tokens; they must stay stable.
     RTX_CHECK_EQ(std::string(languageTag(Language::En)), std::string("en"));
     RTX_CHECK_EQ(std::string(languageTag(Language::Zh)), std::string("zh"));
-    RTX_CHECK(trW(static_cast<StrId>(9999))[0] == L'\0');
+    RTX_CHECK(trW(lang_state, static_cast<StrId>(9999))[0] == L'\0');
     RTX_CHECK_EQ(std::string(strIdName(static_cast<StrId>(9999))), std::string("Unknown"));
 
-    setLanguage(Language::En);
-    const std::string english = tr(StrId::AppTitle);
-    setLanguage(Language::Zh);
-    const std::string chinese = tr(StrId::AppTitle);
+    setLanguage(lang_state, Language::En);
+    const std::string english = tr(lang_state, StrId::AppTitle);
+    setLanguage(lang_state, Language::Zh);
+    const std::string chinese = tr(lang_state, StrId::AppTitle);
     RTX_CHECK(english != chinese);
     RTX_CHECK(!english.empty());
     RTX_CHECK(!chinese.empty());
 
     // Out-of-range languages are rejected; Ctrl+L cycles through the full catalogue.
-    setLanguage(Language::En);
-    setLanguage(Language::Count);
-    RTX_CHECK(currentLanguage() == Language::En);
-    setLanguage(Language::Ar);
+    setLanguage(lang_state, Language::En);
+    setLanguage(lang_state, Language::Count);
+    RTX_CHECK(currentLanguage(lang_state) == Language::En);
+    setLanguage(lang_state, Language::Ar);
     for (size_t index = 0; index < static_cast<size_t>(Language::Count); ++index) {
-        (void)toggleLanguage();
+        (void)toggleLanguage(lang_state);
     }
-    RTX_CHECK(currentLanguage() == Language::Ar);
+    RTX_CHECK(currentLanguage(lang_state) == Language::Ar);
 
     const std::string json_dict = exportI18nJson();
     for (size_t index = 0; index < static_cast<size_t>(Language::Count); ++index) {
@@ -66,19 +68,20 @@ RTX_TEST(i18n_table_bounds) {
         RTX_CHECK(json_dict.find(key) != std::string::npos);
     }
     RTX_CHECK(json_dict.find("\"OptFps60Rife\":") != std::string::npos);
-    setLanguage(saved);
+    setLanguage(lang_state, saved);
 }
 RTX_TEST(i18n_switch_latency) {
-    const Language saved = currentLanguage();
+    LanguageState lang_state = makeLanguageState();
+    const Language saved = currentLanguage(lang_state);
     constexpr int kIterations = 2000;
     volatile size_t sink = 0;
 
     const auto start = std::chrono::steady_clock::now();
     for (int iteration = 0; iteration < kIterations; ++iteration) {
         const Language language = (iteration & 1) == 0 ? Language::En : Language::Zh;
-        setLanguage(language);
+        setLanguage(lang_state, language);
         for (size_t index = 0; index < static_cast<size_t>(StrId::Count); ++index) {
-            const wchar_t* text = trW(static_cast<StrId>(index));
+            const wchar_t* text = trW(lang_state, static_cast<StrId>(index));
             sink = sink + (text != nullptr ? 1u : 0u);
         }
     }
@@ -102,7 +105,7 @@ RTX_TEST(i18n_switch_latency) {
     RTX_CHECK(parseLanguage("JA").value() == Language::Ja);
     RTX_CHECK(parseLanguage("ar").value() == Language::Ar);
 
-    setLanguage(saved);
+    setLanguage(lang_state, saved);
 }
 RTX_TEST(param_schema_ssot_contract) {
     RTX_CHECK_EQ(kParamDescriptors.size(), static_cast<size_t>(20));
@@ -152,13 +155,17 @@ RTX_TEST(param_schema_ssot_contract) {
 
 // Deprecated 8-bit SDR H.264 output is rejected by the 10-bit HDR10 pipeline.
     const std::string schema_json = exportSchemaJson();
-    RTX_CHECK(schema_json.find("\"defaults\":") != std::string::npos);
-    RTX_CHECK(schema_json.find("\"qp\": 22") != std::string::npos);
+    const auto schema = rtx::json::parseJson(schema_json);
+    RTX_REQUIRE(schema.has_value());
+    RTX_CHECK((*schema).contains("defaults"));
+    RTX_CHECK_EQ((*schema)["defaults"]["qp"].get<int>(), 22);
 // JSON parsing and schema export round-trip.
-    RTX_CHECK(schema_json.find("\"pipelineOrder\": \"vsr-first\"") != std::string::npos);
+    RTX_CHECK_EQ((*schema)["defaults"]["pipelineOrder"].get<std::string>(), std::string("vsr-first"));
 
+    LanguageState lang_state = makeLanguageState();
     auto parsed = parseProfileFromJson(
-        "{\"profile\":{\"input\":\"a.mp4\",\"codec\":\"hevc\",\"preset\":6,\"peakNits\":1500,\"fpsMode\":\"60-rife\",\"pipelineOrder\":\"fg-first\"}}");
+        "{\"profile\":{\"input\":\"a.mp4\",\"codec\":\"hevc\",\"preset\":6,\"peakNits\":1500,\"fpsMode\":\"60-rife\",\"pipelineOrder\":\"fg-first\"}}",
+        lang_state);
     RTX_REQUIRE(parsed.has_value());
     RTX_REQUIRE(validateAndNormalizeProfile(parsed.value(), true).has_value());
     const HwTranscodeOptions hw = profileToHwOptions(parsed.value());

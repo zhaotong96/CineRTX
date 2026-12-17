@@ -2,7 +2,8 @@
 // Copyright (C) 2026 RTX Transcode Engine contributors
 //
 // In-memory AVIOContext wrapper (ACT-STATIC-03 / Wave 12.2-D).
-// Owns libavformat AVIOContext plus its 32 KB I/O page via std::shared_ptr custom deleter.
+// Owns libavformat AVIOContext plus its 32 KB I/O page; the deleter is the plain
+// function releaseAvioState.
 
 #pragma once
 
@@ -28,6 +29,8 @@ using MemoryAvioState = std::tuple<
     struct AVIOContext*>;
 
 // Phase 12 (Wave 12.2-D): std::shared_ptr<MemoryAvioState> with custom deleter replaces MemoryAvioContext class.
+// Retained as shared_ptr: the owner crosses the public include/rtx/io.h boundary, which cannot
+// name MemoryAvioState without exposing the FFmpeg layout (Wave 5 audit verdict).
 using MemoryAvioContext = std::shared_ptr<MemoryAvioState>;
 
 [[nodiscard]] MemoryAvioContext makeMemoryAvioRead(std::span<const uint8_t> read_only_buf);

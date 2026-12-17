@@ -106,8 +106,9 @@ const std::array<float, kWsolaWindow>& sharedHannTable() noexcept {
 // 惰性紧缩：仅在逻辑读头已过半或写空间不足时以 std::shift_left 搬移有效帧。
 void compactRingIfNeeded(WsolaStreamState& state, std::size_t ch_count,
                          std::size_t max_ring_frames, bool force_for_write) noexcept {
-    auto& [analysis_ring, overlap_tail, ring_head, ring_fill, tail_frames, src_phase, last_speed] = state;
-    (void)overlap_tail; (void)tail_frames; (void)src_phase; (void)last_speed;
+    auto& analysis_ring = std::get<0>(state);
+    auto& ring_head = std::get<2>(state);
+    auto& ring_fill = std::get<3>(state);
     if (ring_head == 0) {
         return;
     }

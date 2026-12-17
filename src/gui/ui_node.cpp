@@ -267,15 +267,16 @@ std::array<rtx::PipelineStage, rtx::kPipelineCardCount> pipelineTrackStages(
     const rtx::TranscodeProfile& profile) {
     return rtx::pipelineCardTrack(rtx::profileToHwOptions(profile));
 }
-const wchar_t* pipelineStageTitle(rtx::PipelineStage stage) noexcept {
-    return rtx::trW(pipelineCardStrId(stage));
+const wchar_t* pipelineStageTitle(const rtx::LanguageState& language,
+                                 rtx::PipelineStage stage) noexcept {
+    return rtx::trW(language, pipelineCardStrId(stage));
 }
 std::array<rtx::ui::UiNode, rtx::kPipelineCardCount> pipelineCardNodes(
-    std::span<const rtx::PipelineStage> track) noexcept {
+    const rtx::LanguageState& language, std::span<const rtx::PipelineStage> track) noexcept {
     std::array<rtx::ui::UiNode, rtx::kPipelineCardCount> cards{};
     for (std::size_t i = 0; i < cards.size() && i < track.size(); ++i) {
         cards[i].kind = rtx::ui::UiNodeKind::PipelineCard;
-        cards[i].text = rtx::trWView(pipelineCardStrId(track[i]));
+        cards[i].text = rtx::trWView(language, pipelineCardStrId(track[i]));
         cards[i].draggable =
             track[i] == rtx::PipelineStage::Vsr || track[i] == rtx::PipelineStage::Fruc;
         cards[i].min_height = 54.0f;

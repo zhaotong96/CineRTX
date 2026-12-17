@@ -40,7 +40,6 @@ public:
     void* mid_resource() const noexcept;
     uint64_t input_surface() const noexcept;
     uint64_t output_surface() const noexcept;
-    const std::string& diagnostics() const noexcept { return diagnostics_; }
 
     bool flush_queue(std::string* error);
     bool bind_context(std::string* error);
@@ -128,10 +127,8 @@ private:
     void* fence_shared_handle_ = nullptr;
     void* external_semaphore_ = nullptr;
     uint64_t fence_value_ = 0;
-    uint64_t queue_submitted_value_ = 0;
     std::vector<uint64_t> queue_pending_values_;
     void* pack_stream_ = nullptr;
-    int pack_stream_priority_ = 0;
     bool pack_stream_high_priority_ = false;
     bool device_lost_ = false;
     bool adapter_removal_declared_ = false;
@@ -146,7 +143,6 @@ private:
 };
 
 std::wstring plugin_directory();
-void* load_plugin_library(const wchar_t* name);
 bool interopPrerequisitesAvailable();
 
 }  // namespace rtx_ngx

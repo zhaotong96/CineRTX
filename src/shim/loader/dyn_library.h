@@ -39,11 +39,6 @@ inline const std::string& dynPath(const DynLibrary& lib) noexcept {
     (void)h; (void)e;
     return p;
 }
-inline const std::string& dynLastError(const DynLibrary& lib) noexcept {
-    const auto& [h, p, e] = lib;
-    (void)h; (void)p;
-    return e;
-}
 template <typename Fn>
 inline Fn dynSymbolAs(const DynLibrary& lib, const char* name) noexcept {
     return reinterpret_cast<Fn>(dynSymbol(lib, name));

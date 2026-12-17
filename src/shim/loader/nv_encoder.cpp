@@ -113,7 +113,6 @@ int bytesPerSample(int32_t format) { return format == RTX_PIXEL_P010 ? 2 : 1; }
 }  // namespace
 
 // Phase 11.4 (C-07): SDK 13.1 runtime constants & multi-buffer ring pool slot.
-inline constexpr uint32_t kNvEncBFrameRefModeHierarchical = 0x420u;
 inline constexpr uint32_t kNvEncTuningInfoUhq = 5u;
 
 #if defined(_WIN32)
@@ -153,7 +152,6 @@ struct RtxEncoder {
 
     CUdeviceptr staging = 0;
     size_t staging_pitch = 0;
-    size_t staging_bytes = 0;
     int staging_width = 0;
 // Host staging surface used only by rtx_shim_encoder_encode_host().
     int staging_height = 0;
@@ -173,8 +171,6 @@ struct RtxEncoder {
     std::vector<BitstreamSlotTuple> bitstream_pool;
     std::deque<size_t> pending_slots;
     size_t next_slot = 0;
-    uint32_t driver_max_api_version = 0;
-    bool sdk_13_1_active = false;
     bool async_enabled = false;
 
     bool asyncRequested() const noexcept {
@@ -237,7 +233,6 @@ struct RtxEncoder {
         const GUID& codec = av1 ? NV_ENC_CODEC_AV1_GUID
                                 : (hevc ? NV_ENC_CODEC_HEVC_GUID : NV_ENC_CODEC_H264_GUID);
         NV_ENC_TUNING_INFO tuning = tuningForPreset(config.preset);
-        (void)sdk_13_1_active;
 
         NV_ENC_PRESET_CONFIG preset_config{};
         preset_config.version = NV_ENC_PRESET_CONFIG_VER;
@@ -334,7 +329,7 @@ struct RtxEncoder {
         }
         rc.enableTemporalAQ = 0u;
         rc.enableLookahead = 0u;
-        rc.zeroReorderDelay = (out->frameIntervalP > 1) ? 0u : 1u;
+        rc.zeroReorderDelay = 1u;
         const bool hdr = config.hdr.enabled != 0;
         const auto colourValue = [](int32_t configured, uint32_t fallback) {
             return configured > 0 ? static_cast<uint32_t>(configured) : fallback;
@@ -363,9 +358,7 @@ struct RtxEncoder {
             av1_config.idrPeriod = out->gopLength;
             av1_config.repeatSeqHdr = 1;
             av1_config.outputAnnexBFormat = 0;  // OBU format
-            av1_config.maxNumRefFramesInDPB = (out->frameIntervalP > 1)
-                                                  ? std::clamp<uint32_t>(out->frameIntervalP, 4u, 8u)
-                                                  : 4u;
+            av1_config.maxNumRefFramesInDPB = 4u;
             av1_config.inputBitDepth = ten_bit ? NV_ENC_BIT_DEPTH_10 : NV_ENC_BIT_DEPTH_8;
             av1_config.outputBitDepth = av1_config.inputBitDepth;
             av1_config.outputMasteringDisplay = hdr ? 1u : 0u;
@@ -388,14 +381,7 @@ struct RtxEncoder {
             hevc_config.idrPeriod = out->gopLength;
             hevc_config.repeatSPSPPS = 1;
             hevc_config.outputAUD = 1;
-            hevc_config.maxNumRefFramesInDPB = (out->frameIntervalP > 1)
-                                                   ? std::clamp<uint32_t>(out->frameIntervalP, 4u, 8u)
-                                                   : 4u;
-            if (out->frameIntervalP > 1) {
-                hevc_config.useBFramesAsRef = sdk_13_1_active
-                    ? static_cast<NV_ENC_BFRAME_REF_MODE>(kNvEncBFrameRefModeHierarchical)
-                    : NV_ENC_BFRAME_REF_MODE_MIDDLE;
-            }
+            hevc_config.maxNumRefFramesInDPB = 4u;
             hevc_config.inputBitDepth = ten_bit ? NV_ENC_BIT_DEPTH_10 : NV_ENC_BIT_DEPTH_8;
             hevc_config.outputBitDepth = hevc_config.inputBitDepth;
             hevc_config.outputMasteringDisplay = hdr ? 1u : 0u;
@@ -642,7 +628,6 @@ struct RtxEncoder {
             last_error = "cuMemAllocPitch failed for the NVENC host staging surface";
             return false;
         }
-        staging_bytes = staging_pitch * static_cast<size_t>(height) * 3 / 2;
         staging_width = width;
         staging_height = height;
         staging_format = format;
@@ -694,18 +679,6 @@ rtx_shim_encoder_create(const RtxEncoderConfig* config, RtxEncoder** encoder) {
         self->last_error = error;
         delete self;
         return RTX_ERR_DLL_MISSING;
-    }
-    using GetMaxVerFn = NVENCSTATUS(NVENCAPI*)(uint32_t*);
-    const auto get_max_ver = reinterpret_cast<GetMaxVerFn>(
-        rtx_shim::dynSymbol(self->library, "NvEncodeAPIGetMaxSupportedVersion"));
-    if (get_max_ver != nullptr) {
-        uint32_t max_ver = 0;
-        if (get_max_ver(&max_ver) == NV_ENC_SUCCESS) {
-            self->driver_max_api_version = max_ver;
-            const uint32_t maj = max_ver >> 4;
-            const uint32_t min = max_ver & 0xFu;
-            self->sdk_13_1_active = (maj > 13u) || (maj == 13u && min >= 1u);
-        }
     }
     const auto create_instance = reinterpret_cast<NVENCSTATUS(NVENCAPI*)(NV_ENCODE_API_FUNCTION_LIST*)>(
         rtx_shim::dynSymbol(self->library, "NvEncodeAPICreateInstance"));

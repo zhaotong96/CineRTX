@@ -18,6 +18,8 @@
 
 #include "rife_engine.h"
 #include "rife_pack_runtime.h"
+// The loader has its own nv_func_tables.h; the bridge's CUDA table is the one the RIFE kernels use.
+#include "src/shim/ngx_bridge/nv_func_tables.h"
 #include "rtx/ngx_remaster.h"
 #include "shim/ngx_bridge_abi.h"
 
@@ -231,7 +233,9 @@ RTX_TEST(rife_model_variants_and_geometry) {
  * On hosts without a sm_70+ CUDA device (PTX JIT unavailable) the test skips
  * loudly instead of pretending to verify anything. */
 RTX_TEST(rife_four_phase_monotonic_progression) {
-    if (!rtx_ngx::isRifePackAvailable()) {
+    rtx_ngx::nv_cuda::NvCudaDriver driver{};
+    driver.load();
+    if (!rtx_ngx::isRifePackAvailable(driver)) {
         std::printf("[SKIP-GPU] rife_four_phase_monotonic_progression: no sm_70+ CUDA device (JIT unavailable)\n");
         return;
     }
@@ -503,7 +507,9 @@ RTX_TEST(rife_four_phase_monotonic_progression) {
  * loads it through the production C ABI, and drives alpha = 0.2/0.4/0.6/0.8.
  */
 RTX_TEST(rife_fp16_roundtrip_and_cache_progression) {
-    if (!rtx_ngx::isRifePackAvailable()) {
+    rtx_ngx::nv_cuda::NvCudaDriver driver{};
+    driver.load();
+    if (!rtx_ngx::isRifePackAvailable(driver)) {
         std::printf("[SKIP-GPU] rife_fp16_roundtrip_and_cache_progression: no sm_70+ CUDA device (JIT unavailable)\n");
         return;
     }
@@ -589,8 +595,8 @@ RTX_TEST(rife_fp16_roundtrip_and_cache_progression) {
             pass = false;
             break;
         }
-        if (rtx_ngx::launchFp32ToFp16(dev_f32, dev_f16, kCvtCount, nullptr) != RTX_OK ||
-            rtx_ngx::launchFp16ToFp32(dev_f16, dev_f32_back, kCvtCount, nullptr) != RTX_OK) {
+        if (rtx_ngx::launchFp32ToFp16(driver, dev_f32, dev_f16, kCvtCount, nullptr) != RTX_OK ||
+            rtx_ngx::launchFp16ToFp32(driver, dev_f16, dev_f32_back, kCvtCount, nullptr) != RTX_OK) {
             ::rtx::test::fail(rtx_test_context, __FILE__, __LINE__,
                               std::string("fp16 conversion kernel launch failed: ") + rtx_ngx::rifePackLastError());
             pass = false;
@@ -978,7 +984,9 @@ RTX_TEST(rife_no_preview_ring_stream_isolation_soak) {
     // Doc 59/61/63/66 Case 2: C ABI stream isolation soak + same-device-pointer overwrite anti-aliasing.
     constexpr uint32_t kW = 256u, kH = 256u, kPitch = 256u;
     TestCudaDriver cuda{};
-    if (!rtx_ngx::isRifePackAvailable() || !cuda.load() || cuda.init(0) != 0) {
+    rtx_ngx::nv_cuda::NvCudaDriver driver{};
+    driver.load();
+    if (!rtx_ngx::isRifePackAvailable(driver) || !cuda.load() || cuda.init(0) != 0) {
         std::printf("[SKIP-GPU] rife_no_preview_ring_stream_isolation_soak: CUDA/PTX unavailable\n");
         return;
     }

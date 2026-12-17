@@ -27,7 +27,7 @@ if "!REPO:~-1!"=="\" set "REPO=!REPO:~0,-1!"
 set "EXTDIR=!REPO!\.vs\build\external"
 set "DLDIR=!EXTDIR!\download"
 set "TOOLDIR=!EXTDIR!\tools"
-set "BDIR=!REPO!\.vs\build\cmake\windows-msvc-ninja"
+set "BDIR=!REPO!\.vs\build\cmake\default"
 set "SYS32=%SystemRoot%\System32"
 
 REM Guarantee System32 is reachable for child processes even with empty PATH.
@@ -70,11 +70,13 @@ if errorlevel 1 exit /b 1
 "!CMAKE_EXE!" -P "!REPO!\cmake\ContractGuard.cmake"
 if errorlevel 1 exit /b 1
 
-REM ---- 3. Configure & build (single MSVC + Ninja + /MT + /W4 /WX baseline) --
-"!CMAKE_EXE!" --preset windows-msvc-ninja %*
+REM ---- 3. Configure & build ----------------------------------------------
+REM No preset is pinned here: the compiler priority (MSVC > GCC > Zig kit)
+REM and the Ninja generator are decided by the CMake configure step itself.
+"!CMAKE_EXE!" -S "!REPO!" -B "!BDIR!" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo %*
 if errorlevel 1 exit /b 1
 
-"!CMAKE_EXE!" --build --preset windows-msvc-ninja
+"!CMAKE_EXE!" --build "!BDIR!"
 if errorlevel 1 exit /b 1
 
 REM ---- 4. Post-build binary & architecture audit gates ----------------------

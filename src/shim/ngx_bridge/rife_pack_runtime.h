@@ -16,16 +16,18 @@
 #include <tuple>
 
 #include "ngx_bridge_abi.h"
+#include "nv_func_tables.h"
 
 namespace rtx_ngx {
 
-bool isRifePackAvailable();
+bool isRifePackAvailable(const nv_cuda::NvCudaDriver& cuda);
 
 /* launchRifePreprocess tuple layout:
  *   (y_plane_0, uv_plane_0, y_plane_1, uv_plane_1, output_tensor,
  *    width, height, y_pitch, uv_pitch, padded_width, padded_height,
  *    alpha, full_range, d_sad_sum, reflect_padding, infer_width, infer_height) */
 RtxResult launchRifePreprocess(
+    const nv_cuda::NvCudaDriver& cuda,
     const std::tuple<uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
                      uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
                      float, int32_t, uint64_t, int32_t, uint32_t, uint32_t>& launch,
@@ -36,6 +38,7 @@ RtxResult launchRifePreprocess(
  *    timestep_tensor, width, height, y_pitch, uv_pitch, padded_width, padded_height,
  *    alpha, full_range, d_sad_sum, reflect_padding) */
 RtxResult launchRifePreprocessSeparate(
+    const nv_cuda::NvCudaDriver& cuda,
     const std::tuple<uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
                      uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
                      float, int32_t, uint64_t, int32_t>& launch,
@@ -45,13 +48,17 @@ RtxResult launchRifePreprocessSeparate(
  *   (rgb_tensor, y_plane, uv_plane, width, height, y_pitch, uv_pitch,
  *    padded_width, padded_height, full_range, infer_width, infer_height) */
 RtxResult launchRifePostprocess(
+    const nv_cuda::NvCudaDriver& cuda,
     const std::tuple<uint64_t, uint64_t, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t,
                      uint32_t, uint32_t, int32_t, uint32_t, uint32_t>& launch,
     void* stream);
 
-RtxResult launchFp32ToFp16(uint64_t src_fp32, uint64_t dst_fp16, uint32_t count, void* stream);
-RtxResult launchFp16ToFp32(uint64_t src_fp16, uint64_t dst_fp32, uint32_t count, void* stream);
-RtxResult launchEvalBlockSad8x8(uint64_t prev_y, uint64_t curr_y, uint32_t pitch,
+RtxResult launchFp32ToFp16(const nv_cuda::NvCudaDriver& cuda, uint64_t src_fp32, uint64_t dst_fp16,
+                           uint32_t count, void* stream);
+RtxResult launchFp16ToFp32(const nv_cuda::NvCudaDriver& cuda, uint64_t src_fp16, uint64_t dst_fp32,
+                           uint32_t count, void* stream);
+RtxResult launchEvalBlockSad8x8(const nv_cuda::NvCudaDriver& cuda,
+                                uint64_t prev_y, uint64_t curr_y, uint32_t pitch,
                                 uint32_t width, uint32_t height,
                                 uint64_t d_block_sad_64, void* stream);
 const char* rifePackLastError();

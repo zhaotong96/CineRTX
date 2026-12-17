@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <optional>
 #include <tuple>
@@ -19,6 +20,12 @@
 namespace rtx {
 
 struct MediaInfo;
+class NgxRemasterBridge;
+
+// Active preview rendezvous shared by the remaster pipeline (publisher) and the preview
+// viewport (borrower): (mutex, loader).  The composition root owns it and passes it explicitly
+// through HwTranscodeOptions; there is no process-wide instance.
+using ActivePreviewMonitor = std::tuple<std::mutex, std::atomic<NgxRemasterBridge*>>;
 
 using PreviewSlotFlags = std::shared_ptr<std::array<std::atomic<std::uint32_t>, 3>>;
 
@@ -26,7 +33,7 @@ using PreviewSlotFlags = std::shared_ptr<std::array<std::atomic<std::uint32_t>, 
 using PreviewSlotBorrow =
     std::tuple<void*, void*, std::uint32_t, PreviewSlotFlags, std::shared_ptr<void>>;
 
-using BorrowCallback = std::function<bool(std::uint32_t& slot, PreviewSlotBorrow& borrow)>;
+using BorrowCallback = std::move_only_function<bool(std::uint32_t& slot, PreviewSlotBorrow& borrow)>;
 
 // @rtx-type-justification
 // Category: NonTrivial-StateMachine
@@ -41,7 +48,7 @@ public:
 
     bool open(std::string* error = nullptr);
     void close();
-    bool loaded() const noexcept { return handle_ != nullptr || embedded_; }
+    bool loaded() const noexcept { return handle_ != nullptr; }
     const std::string& path() const noexcept { return path_; }
     const std::string& error() const noexcept { return error_; }
 
@@ -75,22 +82,27 @@ public:
     [[nodiscard]] bool borrowPreviewSlot(std::uint32_t slot, void** out_d3d12_device,
                                          void** out_d3d12_resource,
                                          std::uint32_t* out_pitch) noexcept;
-    static void publishActivePreviewBridge(NgxRemasterBridge& loader, RtxNgxBridge* bridge);
-    static void clearActivePreviewBridge(NgxRemasterBridge* loader) noexcept;
-    static bool borrowActivePreview(std::uint32_t slot, void** out_d3d12_device,
+    static void publishActivePreviewBridge(ActivePreviewMonitor& monitor,
+                                           NgxRemasterBridge& loader, RtxNgxBridge* bridge);
+    static void clearActivePreviewBridge(ActivePreviewMonitor& monitor,
+                                         NgxRemasterBridge* loader) noexcept;
+    static bool borrowActivePreview(ActivePreviewMonitor& monitor, std::uint32_t slot,
+                                    void** out_d3d12_device,
                                     void** out_d3d12_resource, std::uint32_t* out_pitch);
     // Pins the active bridge's preview ring for a transcode borrow (ISSUE-030 residual 1).
-    [[nodiscard]] static std::shared_ptr<void> retainActivePreview(void* d3d12_device,
+    [[nodiscard]] static std::shared_ptr<void> retainActivePreview(ActivePreviewMonitor& monitor,
+                                                                   void* d3d12_device,
                                                                    void* d3d12_resource);
     // One locked operation that resolves the active bridge, borrows the slot, reads its flags and
     // pins device/resource, closing the borrow/retain race (independent audit A-02).
-    static bool borrowAndRetainActivePreview(std::uint32_t slot, void** out_d3d12_device,
+    static bool borrowAndRetainActivePreview(ActivePreviewMonitor& monitor, std::uint32_t slot,
+                                             void** out_d3d12_device,
                                              void** out_d3d12_resource, std::uint32_t* out_pitch,
                                              PreviewSlotFlags* out_flags,
                                              std::shared_ptr<void>* out_keepalive);
-    [[nodiscard]] static std::uint32_t latestPreviewSlot();
-    [[nodiscard]] static std::uint64_t latestPreviewGeneration() noexcept;
-    [[nodiscard]] static PreviewSlotFlags previewSlotFlags();
+    [[nodiscard]] static std::uint32_t latestPreviewSlot(ActivePreviewMonitor& monitor);
+    [[nodiscard]] static std::uint64_t latestPreviewGeneration(ActivePreviewMonitor& monitor) noexcept;
+    [[nodiscard]] static PreviewSlotFlags previewSlotFlags(ActivePreviewMonitor& monitor);
     RtxResult uploadFrame(RtxNgxBridge* bridge, const void* y_plane, const void* uv_plane,
                           uint32_t y_pitch, uint32_t uv_pitch, int32_t width, int32_t height,
                           uint64_t* y_device, uint64_t* uv_device) const;
@@ -138,7 +150,6 @@ private:
     std::atomic<RtxNgxBridge*> preview_bridge_{nullptr};
 
     void* handle_ = nullptr;
-    bool embedded_ = false;
     std::string path_;
     std::string error_;
 

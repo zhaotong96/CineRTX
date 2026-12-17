@@ -4,7 +4,7 @@
  * TensorRT 10.13.3.9 Practical-RIFE v4.25 inference engine.
  * Phase 12 (Wave 12.2-B1): eliminated RifeEngine::Impl and duplicate
  * RifeTrtLogger, removed GPLv3 include/rtx/shot_segmenter.h dependency, and
- * migrated to nv_cuda::* / trt_loader::* / tuple-based PTX launch calls.
+ * migrated to the Bridge-owned CUDA driver table / trt_loader::* / tuple-based PTX launch calls.
  */
 
 #include "rife_engine.h"
@@ -87,19 +87,19 @@ void RifeEngine::resetFramePairCache() noexcept {
 }
 
 void RifeEngine::releaseBuffers() noexcept {
-    if (!nv_cuda::loaded()) return;
-    if (d_input_tensor_ && d_input_tensor_ != d_input_fp32_scratch_) { (void)nv_cuda::memFree(d_input_tensor_); }
-    if (d_output_tensor_ && d_output_tensor_ != d_output_fp32_scratch_) { (void)nv_cuda::memFree(d_output_tensor_); }
+    if (cuda_ == nullptr || !cuda_->loaded()) return;
+    if (d_input_tensor_ && d_input_tensor_ != d_input_fp32_scratch_) { (void)cuda_->memFree(d_input_tensor_); }
+    if (d_output_tensor_ && d_output_tensor_ != d_output_fp32_scratch_) { (void)cuda_->memFree(d_output_tensor_); }
     d_input_tensor_ = 0;
     d_output_tensor_ = 0;
     for (uint64_t* ptr : {&d_input_fp32_scratch_, &d_output_fp32_scratch_, &d_img0_tensor_,
                           &d_img1_tensor_, &d_timestep_tensor_, &d_sad_sum_, &d_block_sad_}) {
-        if (*ptr) { (void)nv_cuda::memFree(*ptr); *ptr = 0; }
+        if (*ptr) { (void)cuda_->memFree(*ptr); *ptr = 0; }
     }
     input_bytes_ = 0;
     output_bytes_ = 0;
     if (rife_stream_) {
-        (void)nv_cuda::streamDestroy(rife_stream_);
+        (void)cuda_->streamDestroy(rife_stream_);
         rife_stream_ = nullptr;
     }
     resetFramePairCache();
@@ -120,12 +120,12 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
         if (error) *error = "Invalid engine path or dimensions";
         return false;
     }
-    if (!nv_cuda::loaded()) {
+    if (cuda_ == nullptr || !cuda_->loaded()) {
         if (error) *error = "Failed to initialize CUDA driver APIs for RIFE";
         return false;
     }
     if (!trt_loader::loadRuntime(error)) return false;
-    if (!isRifePackAvailable()) {
+    if (!isRifePackAvailable(*cuda_)) {
         if (error) *error = "RIFE PTX pre/post-processing module failed to JIT compile: " + std::string(rifePackLastError());
         return false;
     }
@@ -392,13 +392,13 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
     if (variant_ == Variant::SingleTensor7Ch) {
         input_bytes_ = 7 * plane_pixels * sizeof(float);
         output_bytes_ = 3 * plane_pixels * sizeof(float);
-        if (nv_cuda::memAlloc(&d_input_fp32_scratch_, input_bytes_) != 0 ||
-            nv_cuda::memAlloc(&d_output_fp32_scratch_, output_bytes_) != 0) {
+        if (cuda_->memAlloc(&d_input_fp32_scratch_, input_bytes_) != 0 ||
+            cuda_->memAlloc(&d_output_fp32_scratch_, output_bytes_) != 0) {
             if (error) *error = "Failed to allocate RIFE fp32 scratch buffers on GPU";
             return false;
         }
         if (in_dt == nvinfer1::DataType::kHALF) {
-            if (nv_cuda::memAlloc(&d_input_tensor_, 7 * plane_pixels * 2u) != 0) {
+            if (cuda_->memAlloc(&d_input_tensor_, 7 * plane_pixels * 2u) != 0) {
                 if (error) *error = "Failed to allocate 7-channel kHALF input tensor buffer";
                 return false;
             }
@@ -406,7 +406,7 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
             d_input_tensor_ = d_input_fp32_scratch_;
         }
         if (out_dt == nvinfer1::DataType::kHALF) {
-            if (nv_cuda::memAlloc(&d_output_tensor_, 3 * plane_pixels * 2u) != 0) {
+            if (cuda_->memAlloc(&d_output_tensor_, 3 * plane_pixels * 2u) != 0) {
                 if (error) *error = "Failed to allocate 3-channel kHALF output tensor buffer";
                 return false;
             }
@@ -423,9 +423,9 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
     } else {
         input_bytes_ = 3 * plane_pixels * sizeof(float);
         output_bytes_ = 3 * plane_pixels * sizeof(float);
-        if (nv_cuda::memAlloc(&d_output_tensor_, output_bytes_) != 0 ||
-            nv_cuda::memAlloc(&d_img0_tensor_, input_bytes_) != 0 ||
-            nv_cuda::memAlloc(&d_img1_tensor_, input_bytes_) != 0) {
+        if (cuda_->memAlloc(&d_output_tensor_, output_bytes_) != 0 ||
+            cuda_->memAlloc(&d_img0_tensor_, input_bytes_) != 0 ||
+            cuda_->memAlloc(&d_img1_tensor_, input_bytes_) != 0) {
             if (error) *error = "Failed to allocate separate RIFE tensor buffers on GPU";
             return false;
         }
@@ -437,7 +437,7 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
         context->setTensorAddress(img0_name_.c_str(), reinterpret_cast<void*>(d_img0_tensor_));
         context->setTensorAddress(img1_name_.c_str(), reinterpret_cast<void*>(d_img1_tensor_));
         if (!timestep_name_.empty()) {
-            (void)nv_cuda::memAlloc(&d_timestep_tensor_, plane_pixels * sizeof(float));
+            (void)cuda_->memAlloc(&d_timestep_tensor_, plane_pixels * sizeof(float));
             const nvinfer1::Dims4 ts_dims{1, 1, static_cast<int32_t>(padded_height_), static_cast<int32_t>(padded_width_)};
             if (!context->setInputShape(timestep_name_.c_str(), ts_dims)) {
                 if (error) *error = "TensorRT setInputShape failed for timestep tensor";
@@ -448,8 +448,8 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
         context->setTensorAddress(out_name_.c_str(), reinterpret_cast<void*>(d_output_tensor_));
     }
 
-    if (nv_cuda::memAlloc(&d_sad_sum_, sizeof(uint64_t)) != 0 ||
-        nv_cuda::memAlloc(&d_block_sad_, 64 * sizeof(uint32_t)) != 0) {
+    if (cuda_->memAlloc(&d_sad_sum_, sizeof(uint64_t)) != 0 ||
+        cuda_->memAlloc(&d_block_sad_, 64 * sizeof(uint32_t)) != 0) {
         if (error) *error = "Failed to allocate SAD device buffers";
         return false;
     }
@@ -467,10 +467,10 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
         bool ok = false;
 
         do {
-            if (nv_cuda::memAllocHost(reinterpret_cast<void**>(&host_prev), probe_nv12_bytes) != 0 ||
-                nv_cuda::memAllocHost(reinterpret_cast<void**>(&host_curr), probe_nv12_bytes) != 0 ||
-                nv_cuda::memAllocHost(reinterpret_cast<void**>(&host_out_a), probe_out_bytes) != 0 ||
-                nv_cuda::memAllocHost(reinterpret_cast<void**>(&host_out_b), probe_out_bytes) != 0) {
+            if (cuda_->memAllocHost(reinterpret_cast<void**>(&host_prev), probe_nv12_bytes) != 0 ||
+                cuda_->memAllocHost(reinterpret_cast<void**>(&host_curr), probe_nv12_bytes) != 0 ||
+                cuda_->memAllocHost(reinterpret_cast<void**>(&host_out_a), probe_out_bytes) != 0 ||
+                cuda_->memAllocHost(reinterpret_cast<void**>(&host_out_b), probe_out_bytes) != 0) {
                 probe_error = "RIFE alpha-sensitivity probe: cuMemAllocHost failed";
                 break;
             }
@@ -479,15 +479,16 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
             std::memset(host_curr, 0xE0, static_cast<size_t>(kProbeSize) * kProbeSize);
             std::memset(host_curr + static_cast<size_t>(kProbeSize) * kProbeSize, 0x80, probe_nv12_bytes - static_cast<size_t>(kProbeSize) * kProbeSize);
 
-            if (nv_cuda::memAlloc(&dev_prev, probe_nv12_bytes) != 0 ||
-                nv_cuda::memAlloc(&dev_curr, probe_nv12_bytes) != 0 ||
-                nv_cuda::memcpyHtoD(dev_prev, host_prev, probe_nv12_bytes) != 0 ||
-                nv_cuda::memcpyHtoD(dev_curr, host_curr, probe_nv12_bytes) != 0 ||
-                nv_cuda::memsetD32Async(d_sad_sum_, 0, 2, nullptr) != 0) {
+            if (cuda_->memAlloc(&dev_prev, probe_nv12_bytes) != 0 ||
+                cuda_->memAlloc(&dev_curr, probe_nv12_bytes) != 0 ||
+                cuda_->memcpyHtoD(dev_prev, host_prev, probe_nv12_bytes) != 0 ||
+                cuda_->memcpyHtoD(dev_curr, host_curr, probe_nv12_bytes) != 0 ||
+                cuda_->memsetD32Async(d_sad_sum_, 0, 2, nullptr) != 0) {
                 probe_error = "RIFE alpha-sensitivity probe: GPU buffer setup failed";
                 break;
             }
             if (launchRifePreprocess(
+                    *cuda_,
                     std::make_tuple(static_cast<uint64_t>(dev_prev), uint64_t{0}, static_cast<uint64_t>(dev_curr), uint64_t{0},
                                     d_input_fp32_scratch_, kProbeSize, kProbeSize, kProbeSize, kProbeSize,
                                     padded_width_, padded_height_, 0.2f, int32_t{0}, d_sad_sum_, int32_t{1}, uint32_t{0}, uint32_t{0}),
@@ -496,11 +497,11 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
                 break;
             }
             if (in_dt == nvinfer1::DataType::kHALF &&
-                launchFp32ToFp16(d_input_fp32_scratch_, d_input_tensor_, static_cast<uint32_t>(7 * plane_pixels), nullptr) != RTX_OK) {
+                launchFp32ToFp16(*cuda_, d_input_fp32_scratch_, d_input_tensor_, static_cast<uint32_t>(7 * plane_pixels), nullptr) != RTX_OK) {
                 probe_error = "RIFE alpha-sensitivity probe: fp32->fp16 input conversion failed";
                 break;
             }
-            (void)nv_cuda::streamSync(nullptr);
+            (void)cuda_->streamSync(nullptr);
 
             float* out_targets[2] = {host_out_a, host_out_b};
             const float alphas[2] = {0.2f, 0.8f};
@@ -509,15 +510,15 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
                 const uint64_t ch6_addr = d_input_fp32_scratch_ + 6 * plane_pixels * sizeof(float);
                 uint32_t alpha_bits = 0;
                 std::memcpy(&alpha_bits, &alphas[i], sizeof(alpha_bits));
-                if (nv_cuda::memsetD32Async(ch6_addr, alpha_bits, plane_pixels, nullptr) != 0 ||
+                if (cuda_->memsetD32Async(ch6_addr, alpha_bits, plane_pixels, nullptr) != 0 ||
                     (in_dt == nvinfer1::DataType::kHALF &&
-                     launchFp32ToFp16(ch6_addr, d_input_tensor_ + 6 * plane_pixels * sizeof(uint16_t),
+                     launchFp32ToFp16(*cuda_, ch6_addr, d_input_tensor_ + 6 * plane_pixels * sizeof(uint16_t),
                                       static_cast<uint32_t>(plane_pixels), nullptr) != RTX_OK) ||
-                    !context->enqueueV3(nullptr) || nv_cuda::streamSync(nullptr) != 0 ||
+                    !context->enqueueV3(nullptr) || cuda_->streamSync(nullptr) != 0 ||
                     (out_dt == nvinfer1::DataType::kHALF &&
-                     launchFp16ToFp32(d_output_tensor_, d_output_fp32_scratch_,
+                     launchFp16ToFp32(*cuda_, d_output_tensor_, d_output_fp32_scratch_,
                                       static_cast<uint32_t>(3 * plane_pixels), nullptr) != RTX_OK) ||
-                    nv_cuda::memcpyDtoH(out_targets[i], d_output_fp32_scratch_, probe_out_bytes) != 0) {
+                    cuda_->memcpyDtoH(out_targets[i], d_output_fp32_scratch_, probe_out_bytes) != 0) {
                     probe_error = "RIFE alpha-sensitivity probe: inference/readback failed";
                     infer_ok = false;
                 }
@@ -535,12 +536,12 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
             ok = true;
         } while (false);
 
-        if (dev_prev) (void)nv_cuda::memFree(dev_prev);
-        if (dev_curr) (void)nv_cuda::memFree(dev_curr);
-        if (host_prev) (void)nv_cuda::memFreeHost(host_prev);
-        if (host_curr) (void)nv_cuda::memFreeHost(host_curr);
-        if (host_out_a) (void)nv_cuda::memFreeHost(host_out_a);
-        if (host_out_b) (void)nv_cuda::memFreeHost(host_out_b);
+        if (dev_prev) (void)cuda_->memFree(dev_prev);
+        if (dev_curr) (void)cuda_->memFree(dev_curr);
+        if (host_prev) (void)cuda_->memFreeHost(host_prev);
+        if (host_curr) (void)cuda_->memFreeHost(host_curr);
+        if (host_out_a) (void)cuda_->memFreeHost(host_out_a);
+        if (host_out_b) (void)cuda_->memFreeHost(host_out_b);
         resetFramePairCache();
 
         if (!ok) {
@@ -554,7 +555,7 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
     // Doc 57 (Task 3.3): Create dedicated CU_STREAM_NON_BLOCKING (flags=1) stream for RIFE isolation.
     if (!rife_stream_) {
         void* created_stream = nullptr;
-        if (nv_cuda::streamCreate(&created_stream, 1u) == 0 && created_stream != nullptr) {
+        if (cuda_->streamCreate(&created_stream, 1u) == 0 && created_stream != nullptr) {
             rife_stream_ = created_stream;
         }
     }
@@ -596,11 +597,11 @@ int32_t RifeEngine::interpolate(
         bool queued = false;
         if (in_dt == nvinfer1::DataType::kHALF && d_input_tensor_ != 0) {
             const uint64_t fp16_ch6 = d_input_tensor_ + 6ULL * plane_pixels * sizeof(uint16_t);
-            if (nv_cuda::memsetD32Async(fp32_ch6, alpha_bits, plane_pixels, effective_stream) == 0) {
-                queued = (launchFp32ToFp16(fp32_ch6, fp16_ch6, static_cast<uint32_t>(plane_pixels), effective_stream) == RTX_OK);
+            if (cuda_->memsetD32Async(fp32_ch6, alpha_bits, plane_pixels, effective_stream) == 0) {
+                queued = (launchFp32ToFp16(*cuda_, fp32_ch6, fp16_ch6, static_cast<uint32_t>(plane_pixels), effective_stream) == RTX_OK);
             }
         } else {
-            queued = (nv_cuda::memsetD32Async(fp32_ch6, alpha_bits, plane_pixels, effective_stream) == 0);
+            queued = (cuda_->memsetD32Async(fp32_ch6, alpha_bits, plane_pixels, effective_stream) == 0);
         }
         if (queued) {
             ++cache_reuse_;
@@ -611,19 +612,21 @@ int32_t RifeEngine::interpolate(
     if (!reuse) {
         ++preprocess_launches_;
         RtxResult prep_res = RTX_OK;
-        if (d_sad_sum_) (void)nv_cuda::memsetD32Async(d_sad_sum_, 0, 2, effective_stream);
+        if (d_sad_sum_) (void)cuda_->memsetD32Async(d_sad_sum_, 0, 2, effective_stream);
         if (variant_ == Variant::SingleTensor7Ch) {
             prep_res = launchRifePreprocess(
+                *cuda_,
                 std::make_tuple(prev_nv12, uint64_t{0}, curr_nv12, uint64_t{0}, d_input_fp32_scratch_,
                                 width_, height_, pitch, pitch, padded_width_, padded_height_,
                                 alpha, full_range, d_sad_sum_, reflect_padding_ ? 1 : 0, infer_width_, infer_height_),
                 effective_stream);
             if (prep_res == RTX_OK && in_dt == nvinfer1::DataType::kHALF) {
-                prep_res = launchFp32ToFp16(d_input_fp32_scratch_, d_input_tensor_,
+                prep_res = launchFp32ToFp16(*cuda_, d_input_fp32_scratch_, d_input_tensor_,
                                             static_cast<uint32_t>(7 * plane_pixels), effective_stream);
             }
         } else {
             prep_res = launchRifePreprocessSeparate(
+                *cuda_,
                 std::make_tuple(prev_nv12, prev_nv12 + static_cast<uint64_t>(pitch) * height_,
                                 curr_nv12, curr_nv12 + static_cast<uint64_t>(pitch) * height_,
                                 d_img0_tensor_, d_img1_tensor_, d_timestep_tensor_,
@@ -634,17 +637,17 @@ int32_t RifeEngine::interpolate(
         if (prep_res != RTX_OK) return prep_res;
 
         if (d_block_sad_) {
-            (void)nv_cuda::memsetD32Async(d_block_sad_, 0, 64, effective_stream);
-            (void)launchEvalBlockSad8x8(prev_nv12, curr_nv12, pitch, width_, height_, d_block_sad_, effective_stream);
-            (void)nv_cuda::streamSync(effective_stream);
+            (void)cuda_->memsetD32Async(d_block_sad_, 0, 64, effective_stream);
+            (void)launchEvalBlockSad8x8(*cuda_, prev_nv12, curr_nv12, pitch, width_, height_, d_block_sad_, effective_stream);
+            (void)cuda_->streamSync(effective_stream);
             std::array<uint32_t, 64> block_sad{};
-            (void)nv_cuda::memcpyDtoH(block_sad.data(), d_block_sad_, sizeof(block_sad));
+            (void)cuda_->memcpyDtoH(block_sad.data(), d_block_sad_, sizeof(block_sad));
             const bool is_cut = evalBlockSadSceneCut(block_sad, width_, height_, ema_motion_, 255u);
             effective_scene_cut = (is_cut || (scene_cut && *scene_cut != 0)) ? 1 : 0;
         } else if (d_sad_sum_) {
-            (void)nv_cuda::streamSync(effective_stream);
+            (void)cuda_->streamSync(effective_stream);
             uint64_t host_sad = 0;
-            (void)nv_cuda::memcpyDtoH(&host_sad, d_sad_sum_, sizeof(uint64_t));
+            (void)cuda_->memcpyDtoH(&host_sad, d_sad_sum_, sizeof(uint64_t));
             const double total_pixels = static_cast<double>(width_) * static_cast<double>(height_);
             const float diff_norm = (total_pixels > 0.0)
                                         ? static_cast<float>(static_cast<double>(host_sad) / (total_pixels * 255.0))
@@ -666,31 +669,32 @@ int32_t RifeEngine::interpolate(
     if (scene_cut) *scene_cut = effective_scene_cut;
     if (effective_scene_cut != 0) {
         const uint64_t src = (alpha < 0.5f) ? prev_nv12 : curr_nv12;
-        (void)nv_cuda::memcpyDtoDAsync(out_nv12, src, total_nv12_bytes, effective_stream);
-        if (using_internal_stream) (void)nv_cuda::streamSync(effective_stream);
+        (void)cuda_->memcpyDtoDAsync(out_nv12, src, total_nv12_bytes, effective_stream);
+        if (using_internal_stream) (void)cuda_->streamSync(effective_stream);
         return RTX_OK;
     }
     if (!static_cast<nvinfer1::IExecutionContext*>(context_)->enqueueV3(reinterpret_cast<cudaStream_t>(effective_stream))) {
         const uint64_t src = (alpha < 0.5f) ? prev_nv12 : curr_nv12;
-        (void)nv_cuda::memcpyDtoDAsync(out_nv12, src, total_nv12_bytes, effective_stream);
-        if (using_internal_stream) (void)nv_cuda::streamSync(effective_stream);
+        (void)cuda_->memcpyDtoDAsync(out_nv12, src, total_nv12_bytes, effective_stream);
+        if (using_internal_stream) (void)cuda_->streamSync(effective_stream);
         return RTX_ERR_INTERNAL;
     }
     if (out_dt == nvinfer1::DataType::kHALF) {
         const size_t out_elems = 3ULL * static_cast<size_t>(padded_width_) * static_cast<size_t>(padded_height_);
-        if (const int32_t cvt_res = launchFp16ToFp32(d_output_tensor_, d_output_fp32_scratch_,
+        if (const int32_t cvt_res = launchFp16ToFp32(*cuda_, d_output_tensor_, d_output_fp32_scratch_,
                                                      static_cast<uint32_t>(out_elems), effective_stream);
             cvt_res != RTX_OK) {
             return cvt_res;
         }
     }
     const RtxResult post_res = launchRifePostprocess(
+        *cuda_,
         std::make_tuple(d_output_fp32_scratch_, out_nv12, uint64_t{0},
                         width_, height_, pitch, pitch, padded_width_, padded_height_,
                         full_range, infer_width_, infer_height_),
         effective_stream);
     if (post_res == RTX_OK && using_internal_stream) {
-        (void)nv_cuda::streamSync(effective_stream);
+        (void)cuda_->streamSync(effective_stream);
     }
     return post_res;
 }

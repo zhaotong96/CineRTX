@@ -48,8 +48,6 @@ public:
 // values are consumed by the next process() call.
     void set_frame_stats(const RtxNgxFrameStats& stats);
 
-    const std::string& diagnostics() const noexcept { return diagnostics_; }
-
 private:
     void release();
     bool create_features(std::string* error);

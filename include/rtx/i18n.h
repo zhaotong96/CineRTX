@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <string>
@@ -14,6 +16,7 @@
 #include <string_view>
 #include <utility>
 
+#include "rtx/enum_reflection.h"
 #include "rtx/status.h"
 
 namespace rtx {
@@ -41,6 +44,11 @@ enum class Language : uint8_t {
     Zh,      // zh-CN
     Count
 };
+
+// Count is the catalogue sentinel, not a locale: magic_enum reflects it as an
+// enumerator, so the reflected count is the locale rows plus one.
+static_assert(magic_enum::enum_count<Language>() == static_cast<std::size_t>(Language::Count) + 1,
+              "Language must have one enumerator per locale plus the Count sentinel");
 
 enum class StrId : uint32_t {
     AppTitle = 0,
@@ -310,21 +318,42 @@ enum class StrId : uint32_t {
 
 inline constexpr size_t kStrIdCount = static_cast<size_t>(StrId::Count);
 
-Language currentLanguage() noexcept;
-void setLanguage(Language language) noexcept;
+// The owned language state. The composition root (CLI/GUI/WebUI entry point)
+// creates exactly one and hands it to every component that renders localised
+// text or reads the active language; there is no process-wide mutable state,
+// no singleton and no service locator.
+//
+// std::atomic because the UI thread toggles the language while worker threads
+// (job queue, NLE export, WebUI request handlers) read it. Relaxed ordering is
+// sufficient: the value is independent state, and no other data is published
+// through it.
+//
+// This is a std-first alias rather than a named struct because the project's
+// named-type budget is at its hard cap (35/35, cmake/AuditTypes.cmake); the
+// same alias idiom is used by Logger, WebUiServer, PlaybackOptions and
+// PlaybackClockState.
+using LanguageState = std::atomic<Language>;
+
+// The startup default: maps the Windows UI locale onto the catalogue; unknown
+// locales fall back to English. Chosen once by each entry point.
+[[nodiscard]] Language detectSystemLanguage() noexcept;
+[[nodiscard]] LanguageState makeLanguageState() noexcept;
+
+Language currentLanguage(const LanguageState& state) noexcept;
+void setLanguage(LanguageState& state, Language language) noexcept;
 // Advances to the next language in the catalogue order and returns it (Ctrl+L).
-Language toggleLanguage() noexcept;
+Language toggleLanguage(LanguageState& state) noexcept;
 // Short UI token ("en", "zh", "ja", ...) used by the schema i18n object and WebUI state.
 const char* languageTag(Language language) noexcept;
 Result<Language> parseLanguage(std::string_view tag);
 
 // Zero-allocation accessor for the Win32 paint path. Never returns nullptr;
 // an out-of-range id yields L"".
-const wchar_t* trW(StrId id) noexcept;
-std::wstring_view trWView(StrId id) noexcept;
+const wchar_t* trW(const LanguageState& state, StrId id) noexcept;
+std::wstring_view trWView(const LanguageState& state, StrId id) noexcept;
 
 // UTF-8 accessor for the CLI, WebUI schema export, and logs.
-std::string tr(StrId id);
+std::string tr(const LanguageState& state, StrId id);
 std::string trForLanguage(Language language, StrId id);
 
 // Convenience for diagnostics & WebUI binding: stable identifier of an enumerator.
@@ -348,20 +377,21 @@ std::string exportI18nJson();
 
 // Allocating convenience wrapper for CLI/UI messages with named placeholders.
 [[nodiscard]] std::string formatI18nNamed(
+    const LanguageState& state,
     StrId id,
     std::span<const std::pair<std::string_view, std::string_view>> args);
 
 
 // Wave D-2 (80_ Task D-2): Single-source std::vformat interpolation (stateless, zero global flags).
-[[nodiscard]] inline std::string formatI18nVFormat(StrId id, std::format_args args) {
-    const std::string pattern = tr(id);
+[[nodiscard]] inline std::string formatI18nVFormat(const LanguageState& state, StrId id,
+                                                  std::format_args args) {
+    const std::string pattern = tr(state, id);
     return std::vformat(pattern, args);
 }
 
 template <typename... Args>
-[[nodiscard]] inline std::string formatI18n(StrId id, Args&&... args) {
-    const std::string pattern = tr(id);
-    return std::vformat(pattern, std::make_format_args(args...));
+[[nodiscard]] inline std::string formatI18n(const LanguageState& state, StrId id, Args&&... args) {
+    return formatI18nVFormat(state, id, std::make_format_args(args...));
 }
 
 }  // namespace rtx

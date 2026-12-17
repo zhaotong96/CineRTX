@@ -2,8 +2,8 @@
 // Copyright (C) 2026 RTX Transcode Engine contributors
 
 #include "hw_transcode_internal.h"
+#include "rtx/json.h"
 #include "rtx/param_schema.h"
-#include "rtx/string_utils.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -93,36 +93,71 @@ Rational chooseFrameRate(const HwTranscodeOptions& options, const MediaInfo& inf
     }
     return src_fps;
 }
-std::string jsonEscape(const std::string& value) { return rtx::str::escapeJson(value); }
 std::string HwTranscodeReport::toJson() const {
-    return std::format(
-        "{{\n  \"backend\": \"{}\", \"device\": \"{}\", \"path\": \"{}\", \"input_container\": \"{}\", \"output_container\": \"{}\", \"input_codec\": \"{}\", \"output_codec\": \"{}\",\n"
-        "  \"input_width\": {}, \"input_height\": {}, \"output_width\": {}, \"output_height\": {}, \"output_bit_depth\": {}, \"packets_read\": {}, \"packets_written\": {}, \"frames_decoded\": {}, \"frames_encoded\": {}, \"bitstream_bytes\": {},\n"
-        "  \"decoder_device_to_device_bytes\": {}, \"decoder_device_to_host_bytes\": {}, \"decoder_host_pixel_copies\": {}, \"encoder_host_to_device_bytes\": {}, \"encoder_host_pixel_copies\": {}, \"preview_readback_bytes\": {}, \"preview_readback_count\": {}, \"zero_copy_main_loop\": {},\n"
-        "  \"elapsed_ms\": {}, \"main_loop_ms\": {}, \"remaster_preprocess_ms\": {}, \"remaster_ngx_ms\": {}, \"remaster_pack_kernel_ms\": {}, \"remaster_frame_ms\": {}, \"remaster_pack_kernel_max_ms\": {},\n"
-        "  \"remaster_pack_launches\": {}, \"vsr_quality\": {}, \"measured_max_cll_nits\": {}, \"measured_max_fall_nits\": {}, \"frames_interpolated\": {}, \"fruc_scene_cuts\": {}, \"fruc_failures\": {}, \"fruc_backend\": \"{}\"\n}}\n",
-        jsonEscape(backend), jsonEscape(device), jsonEscape(path), jsonEscape(input_container), jsonEscape(output_container),
-        jsonEscape(input_codec), jsonEscape(output_codec), input_width, input_height, output_width, output_height, output_bit_depth,
-        packets_read, packets_written, frames_decoded, frames_encoded, bitstream_bytes,
-        decoder_device_to_device_bytes, decoder_device_to_host_bytes, decoder_host_pixel_copies,
-        encoder_host_to_device_bytes, encoder_host_pixel_copies, preview_readback_bytes,
-        preview_readback_count, zero_copy_main_loop ? "true" : "false",
-        elapsed_ms, main_loop_ms, remaster_preprocess_ms, remaster_ngx_ms, remaster_pack_kernel_ms,
-        remaster_frame_ms, remaster_pack_kernel_max_ms, remaster_pack_launches, vsr_quality,
-        measured_max_cll_nits, measured_max_fall_nits, frames_interpolated, fruc_scene_cuts, fruc_failures, jsonEscape(fruc_backend));
+    rtx::json::Json doc = rtx::json::Json::object();
+    doc["backend"] = backend;
+    doc["device"] = device;
+    doc["path"] = path;
+    doc["input_container"] = input_container;
+    doc["output_container"] = output_container;
+    doc["input_codec"] = input_codec;
+    doc["output_codec"] = output_codec;
+    doc["input_width"] = input_width;
+    doc["input_height"] = input_height;
+    doc["output_width"] = output_width;
+    doc["output_height"] = output_height;
+    doc["output_bit_depth"] = output_bit_depth;
+    doc["packets_read"] = packets_read;
+    doc["packets_written"] = packets_written;
+    doc["frames_decoded"] = frames_decoded;
+    doc["frames_encoded"] = frames_encoded;
+    doc["bitstream_bytes"] = bitstream_bytes;
+    doc["decoder_device_to_device_bytes"] = decoder_device_to_device_bytes;
+    doc["decoder_device_to_host_bytes"] = decoder_device_to_host_bytes;
+    doc["decoder_host_pixel_copies"] = decoder_host_pixel_copies;
+    doc["encoder_host_to_device_bytes"] = encoder_host_to_device_bytes;
+    doc["encoder_host_pixel_copies"] = encoder_host_pixel_copies;
+    doc["preview_readback_bytes"] = preview_readback_bytes;
+    doc["preview_readback_count"] = preview_readback_count;
+    doc["zero_copy_main_loop"] = zero_copy_main_loop;
+    doc["elapsed_ms"] = elapsed_ms;
+    doc["main_loop_ms"] = main_loop_ms;
+    doc["remaster_preprocess_ms"] = remaster_preprocess_ms;
+    doc["remaster_ngx_ms"] = remaster_ngx_ms;
+    doc["remaster_pack_kernel_ms"] = remaster_pack_kernel_ms;
+    doc["remaster_frame_ms"] = remaster_frame_ms;
+    doc["remaster_pack_kernel_max_ms"] = remaster_pack_kernel_max_ms;
+    doc["remaster_pack_launches"] = remaster_pack_launches;
+    doc["vsr_quality"] = vsr_quality;
+    doc["measured_max_cll_nits"] = measured_max_cll_nits;
+    doc["measured_max_fall_nits"] = measured_max_fall_nits;
+    doc["frames_interpolated"] = frames_interpolated;
+    doc["fruc_scene_cuts"] = fruc_scene_cuts;
+    doc["fruc_failures"] = fruc_failures;
+    doc["fruc_backend"] = fruc_backend;
+    const auto dumped = rtx::json::dumpJson(doc);
+    // The boundary rejects invalid UTF-8 instead of emitting a broken
+    // document; this API has no error channel, so a rejected report degrades
+    // to an explicit error object rather than invalid JSON.
+    if (!dumped.has_value()) {
+        rtx::json::Json failure = rtx::json::Json::object();
+        failure["error"] = "report contains invalid UTF-8";
+        return rtx::json::dumpJson(failure).value_or("{}");
+    }
+    return *dumped + "\n";
 }
 Result<std::unique_ptr<NvidiaTranscodeSession>> NvidiaTranscodeSession::create(
-    const HwTranscodeOptions& options, bool is_remaster,
+    Logger& logger, const HwTranscodeOptions& options, bool is_remaster,
     HwTranscodeReport& report, int target_w, int target_h) {
     auto session = std::unique_ptr<NvidiaTranscodeSession>(new NvidiaTranscodeSession());
-    auto res = session->configure(options, is_remaster, report, target_w, target_h);
+    auto res = session->configure(logger, options, is_remaster, report, target_w, target_h);
     if (!res.has_value()) {
         return std::unexpected(res.error());
     }
     return session;
 }
 Result<void> NvidiaTranscodeSession::configure(
-    const HwTranscodeOptions& options, bool is_remaster,
+    Logger& logger, const HwTranscodeOptions& options, bool is_remaster,
     HwTranscodeReport& report, int target_w, int target_h) {
     options_ = options;
     is_remaster_ = is_remaster;
@@ -175,7 +210,7 @@ Result<void> NvidiaTranscodeSession::configure(
          (diagnostics_.device.compute_major == 8 && diagnostics_.device.compute_minor < 9))) {
         options_.codec = VideoCodec::HEVC;
         report.output_codec = "hevc";
-        logWarn(std::format("GPU (SM {}.{}) lacks hardware AV1 NVENC; automatically falling back to HEVC Main10.",
+        logWarn(logger, std::format("GPU (SM {}.{}) lacks hardware AV1 NVENC; automatically falling back to HEVC Main10.",
                             diagnostics_.device.compute_major, diagnostics_.device.compute_minor));
     }
     const int source_depth = info_.bit_depth > 8 ? 10 : 8;
@@ -183,9 +218,10 @@ Result<void> NvidiaTranscodeSession::configure(
     report.output_bit_depth = output_depth;
 
     const bool is_portrait_input = (info_.width > 0 && info_.height > 0 && info_.width < info_.height);
-    const GeometryTargetMode geom_mode = (options.geometry_mode == 1)
-        ? GeometryTargetMode::Pillarbox
-        : GeometryTargetMode::AutoDirect;
+    const GeometryTargetMode geom_mode =
+        (options.geometry_mode == static_cast<int>(GeometryTargetMode::Pillarbox))
+            ? GeometryTargetMode::Pillarbox
+            : GeometryTargetMode::AutoDirect;
     bridge_config_.output_offset_x = 0;
     bridge_config_.output_offset_y = 0;
     bridge_config_.scaled_width = 0;
@@ -236,7 +272,7 @@ Result<void> NvidiaTranscodeSession::configure(
         output_info_.primary_audio_index = -1;
         output_info_.audio_tracks.clear();
         std::erase_if(output_info_.passthrough_streams,
-                      [](const PassthroughStreamInfo& s) { const auto& [idx, ct, cid, cn, tb, op] = s; (void)idx; (void)cid; (void)cn; (void)tb; (void)op; return ct == 1; });
+                      [](const PassthroughStreamInfo& s) { return std::get<1>(s) == 1; });
     }
     output_info_.time_base = Rational{1, 90000};
     output_info_.codec = options.codec;
@@ -332,6 +368,28 @@ Result<void> NvidiaTranscodeSession::configureDecoder(int source_depth) {
         if (!sought.has_value()) return sought;
     }
     return {};
+}
+bool NvidiaTranscodeSession::initCudaDriver() {
+    if (cuda_driver_loaded_) return true;
+#if defined(_WIN32)
+    HMODULE module = LoadLibraryExW(L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (!module) return false;
+    auto& [mem_alloc, mem_free, mem_alloc_host, mem_free_host, memcpy_dtoh] = cuda_driver_;
+    mem_alloc = reinterpret_cast<decltype(mem_alloc)>(GetProcAddress(module, "cuMemAlloc_v2"));
+    if (!mem_alloc) mem_alloc = reinterpret_cast<decltype(mem_alloc)>(GetProcAddress(module, "cuMemAlloc"));
+    mem_free = reinterpret_cast<decltype(mem_free)>(GetProcAddress(module, "cuMemFree_v2"));
+    if (!mem_free) mem_free = reinterpret_cast<decltype(mem_free)>(GetProcAddress(module, "cuMemFree"));
+    mem_alloc_host = reinterpret_cast<decltype(mem_alloc_host)>(GetProcAddress(module, "cuMemAllocHost_v2"));
+    if (!mem_alloc_host) mem_alloc_host = reinterpret_cast<decltype(mem_alloc_host)>(GetProcAddress(module, "cuMemAllocHost"));
+    mem_free_host = reinterpret_cast<decltype(mem_free_host)>(GetProcAddress(module, "cuMemFreeHost_v2"));
+    if (!mem_free_host) mem_free_host = reinterpret_cast<decltype(mem_free_host)>(GetProcAddress(module, "cuMemFreeHost"));
+    memcpy_dtoh = reinterpret_cast<decltype(memcpy_dtoh)>(GetProcAddress(module, "cuMemcpyDtoH_v2"));
+    if (!memcpy_dtoh) memcpy_dtoh = reinterpret_cast<decltype(memcpy_dtoh)>(GetProcAddress(module, "cuMemcpyDtoH"));
+    cuda_driver_loaded_ = (mem_alloc && mem_free && memcpy_dtoh);
+    return cuda_driver_loaded_;
+#else
+    return false;
+#endif
 }
 Result<void> NvidiaTranscodeSession::createEncoder(const RtxFrameDesc& frame, HwTranscodeReport& report) {
     if (options_.use_cpu_encoder) {
@@ -479,8 +537,8 @@ Result<void> NvidiaTranscodeSession::finalize(HwTranscodeReport& report, Clock::
     report.elapsed_ms = std::chrono::duration<double, std::milli>(Clock::now() - started).count();
     return {};
 }
-Result<HwTranscodeReport> runNvidiaRemasterTranscode(const HwTranscodeOptions& options) {
-    RemasterPipeline pipeline(options);
+Result<HwTranscodeReport> runNvidiaRemasterTranscode(Logger& logger, const HwTranscodeOptions& options) {
+    RemasterPipeline pipeline(logger, options);
     return pipeline.run();
 }
 } // namespace rtx

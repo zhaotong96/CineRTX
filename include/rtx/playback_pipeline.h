@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "rtx/io.h"
+#include "rtx/logger.h"
 #include "rtx/ngx_remaster.h"
 #include "rtx/playback_enhance.h"
 #include "rtx/shot_segmenter.h"
@@ -31,7 +32,7 @@ namespace rtx {
 using PlaybackFrameInfo = std::tuple<uint32_t, uint32_t, bool, float>;
 
 using PlaybackFrameBorrow =
-    std::function<bool(std::uint32_t& slot, PreviewSlotBorrow& borrow, PlaybackFrameInfo& frame)>;
+    std::move_only_function<bool(std::uint32_t& slot, PreviewSlotBorrow& borrow, PlaybackFrameInfo& frame)>;
 
 // Background bridge build: the new bridge, the config it was created with, RIFE readiness and user-visible notes.
 using BridgeBuild = std::tuple<RtxNgxBridge*, RtxNgxBridgeConfig, bool, std::string>;
@@ -45,8 +46,9 @@ public:
     // on_frame runs on the video worker after every published frame. headless: no viewport returns slots, so the
     // pipeline releases the previous slot itself when a new frame is published. monitor: the display the player
     // window is on, for the display-derived peak luminance of auto gears (null: the adapter's first output).
-    [[nodiscard]] static Result<std::shared_ptr<PlaybackPipeline>> create(const MediaInfo& info,
-                                                                          std::function<void()> on_frame,
+    [[nodiscard]] static Result<std::shared_ptr<PlaybackPipeline>> create(Logger& logger,
+                                                                          const MediaInfo& info,
+                                                                          std::move_only_function<void()> on_frame,
                                                                           PlayerEnhancement initial,
                                                                           bool headless = false,
                                                                           const void* monitor = nullptr);
@@ -55,8 +57,12 @@ public:
     PlaybackPipeline(const PlaybackPipeline&) = delete;
     PlaybackPipeline& operator=(const PlaybackPipeline&) = delete;
 
-    // The returned closures reference this pipeline; destroy the session before the pipeline.
+    // The returned proxy references this pipeline; destroy the session before the pipeline.
     [[nodiscard]] VideoFrameSink sink();
+    // PlaybackSinkFacade implementation used through the proxy: forwards to the private single-argument
+    // presentFrame; the pipeline never owns GPU work past a completed present, so the fence retires immediately.
+    Result<void> presentFrame(const RtxFrameDesc& frame, int64_t deadline_flicks, uint64_t retire_fence);
+    [[nodiscard]] uint64_t completedFence() const noexcept { return UINT64_MAX; }
     [[nodiscard]] FrameInterpolator interpolator();
     [[nodiscard]] PlaybackFrameBorrow borrow();
 
@@ -93,7 +99,8 @@ public:
     // Display peak luminance in nits, or nullopt when the output reports no usable value (then auto gears keep the
     // default). luid: the 8-byte adapter LUID the bridge renders on (null: the first adapter with an output);
     // monitor: an HMONITOR selecting the output (null: the adapter's first attached output).
-    [[nodiscard]] static std::optional<double> detectDisplayPeakNits(const std::uint8_t* luid,
+    [[nodiscard]] static std::optional<double> detectDisplayPeakNits(Logger& logger,
+                                                                    const std::uint8_t* luid,
                                                                     const void* monitor) noexcept;
 
     // Interpolation factor the session must use for this request. Auto gears depend on the source rate.
@@ -104,12 +111,12 @@ public:
     }
 
 private:
-    PlaybackPipeline() = default;
+    explicit PlaybackPipeline(Logger& logger) : logger_(logger) {}
 
     void applyRequest(const RtxFrameDesc& frame);
     Result<void> writeOutput(const RtxFrameDesc& frame);
     Result<void> openOutputEncoder(const RtxFrameDesc& frame);
-    void underHold(const std::function<void()>& work);
+    void underHold(std::move_only_function<void()> work);
     void adoptBuild(const BridgeBuild& built, const PlayerEnhancement& want);
     void releaseActiveBridge();
     void publishApplied(const PlayerEnhancement& want, const std::string& notes);
@@ -120,7 +127,8 @@ private:
                                std::span<RtxFrameDesc> out);
     void publish(uint32_t slot, const PlaybackFrameInfo& info);
 
-    std::shared_ptr<NgxRemasterBridge> loader_;
+    Logger& logger_;
+    std::unique_ptr<NgxRemasterBridge> loader_;
     std::array<uint8_t, 8> luid_{};
     uint32_t luid_node_mask_ = 0;
     int32_t src_w_ = 0;
@@ -133,7 +141,7 @@ private:
     int64_t frame_step_90k_ = 3750;
     double source_fps_ = 0.0;
     bool source_10bit_ = false;  // RIFE takes 8-bit NV12 input: 10-bit sources run NVOFA only
-    std::function<void()> on_frame_;
+    std::move_only_function<void()> on_frame_;
     std::function<void(bool)> hold_;
     std::optional<double> display_peak_nits_;
 
@@ -199,7 +207,7 @@ private:
     // first presented frame (the CUDA context is current there); the muxer opens once its sequence header exists.
     std::filesystem::path output_path_;
     std::unique_ptr<NvidiaShim> output_shim_;
-    std::unique_ptr<RtxEncoder, std::function<void(RtxEncoder*)>> output_encoder_;
+    std::unique_ptr<RtxEncoder, std::move_only_function<void(RtxEncoder*)>> output_encoder_;
     std::unique_ptr<FfmpegMuxer> output_muxer_;
     VideoCodec source_codec_ = VideoCodec::Unknown;
     Rational source_frame_rate_{0, 1};

@@ -2,7 +2,7 @@
  * Copyright (c) 2026 RTX Transcode Engine contributors
  *
  * Runtime loader and launcher for the RGBA16F -> P010 pack kernel.
- * Phase 12 (Wave 12.2-B1): zero named wrapper structs; reuses nv_cuda::*
+ * Phase 12 (Wave 12.2-B1): zero named wrapper structs; reuses cuda.*
  * free-function driver dispatch and structured bindings.
  */
 
@@ -44,48 +44,48 @@ bool g_attempted = false;
 bool g_ready = false;
 std::string g_error;
 
-bool bindPrimaryContext() {
+bool bindPrimaryContext(const nv_cuda::NvCudaDriver& cuda) {
     if (g_primary_context == nullptr) {
         g_error = "the CUDA driver lacks the context API needed to bind the pack kernel";
         return false;
     }
-    const NvCuResult bound = nv_cuda::ctxSetCurrent(g_primary_context);
+    const NvCuResult bound = cuda.ctxSetCurrent(g_primary_context);
     if (bound != kSuccess) {
-        g_error = nv_cuda::formatError("cuCtxSetCurrent failed before the pack launch:", bound);
+        g_error = cuda.formatError("cuCtxSetCurrent failed before the pack launch:", bound);
         return false;
     }
     return true;
 }
 
 // Resolves a kernel of a loaded module; a missing kernel leaves the handle null.
-void getKernel(NvCuFunction& out, NvCuModule module, const char* name) {
+void getKernel(const nv_cuda::NvCudaDriver& cuda, NvCuFunction& out, NvCuModule module, const char* name) {
     NvCuFunction fn = nullptr;
-    out = (nv_cuda::moduleGetFunction(&fn, module, name) == kSuccess) ? fn : nullptr;
+    out = (cuda.moduleGetFunction(&fn, module, name) == kSuccess) ? fn : nullptr;
 }
 
-bool ensureLoaded() {
+bool ensureLoaded(const nv_cuda::NvCudaDriver& cuda) {
     if (g_attempted) return g_ready;
     g_attempted = true;
-    if (!nv_cuda::driverAvailable()) {
+    if (!cuda.driverAvailable()) {
         g_error = "nvcuda.dll is not available";
         return false;
     }
-    if (!nv_cuda::moduleApiLoaded()) {
+    if (!cuda.moduleApiLoaded()) {
         g_error = "CUDA driver is missing the module API (cuModuleLoadData)";
         return false;
     }
-    if (const NvCuResult initialised = nv_cuda::init(0); initialised != kSuccess) {
+    if (const NvCuResult initialised = cuda.init(0); initialised != kSuccess) {
         g_error = "cuInit failed with CUDA error " + std::to_string(initialised);
         return false;
     }
     NvCuContext current = nullptr;
-    (void)nv_cuda::ctxGetCurrent(&current);
+    (void)cuda.ctxGetCurrent(&current);
     if (current == nullptr) {
         int device = 0;
         NvCuContext primary = nullptr;
-        if (nv_cuda::deviceGet(&device, 0) == kSuccess &&
-            nv_cuda::primaryCtxRetain(&primary, device) == kSuccess) {
-            (void)nv_cuda::ctxSetCurrent(primary);
+        if (cuda.deviceGet(&device, 0) == kSuccess &&
+            cuda.primaryCtxRetain(&primary, device) == kSuccess) {
+            (void)cuda.ctxSetCurrent(primary);
             g_primary_context = primary;
         }
     } else {
@@ -94,43 +94,43 @@ bool ensureLoaded() {
         // whose context happened to be current releases its primary-context reference long before (ISSUE-031).
         NvCuContext primary = nullptr;
         int device = 0;
-        if (nv_cuda::ctxGetDevice(&device) == kSuccess &&
-            nv_cuda::primaryCtxRetain(&primary, device) == kSuccess) {
+        if (cuda.ctxGetDevice(&device) == kSuccess &&
+            cuda.primaryCtxRetain(&primary, device) == kSuccess) {
             if (primary == current) {
                 g_primary_context = primary;
             } else {
                 // The current context is not the device primary context; the retained reference would leak.
-                (void)nv_cuda::primaryCtxRelease(primary);
+                (void)cuda.primaryCtxRelease(primary);
             }
         }
     }
-    const NvCuResult loaded = nv_cuda::moduleLoadData(&g_module, static_cast<const void*>(kP010PackPtx));
+    const NvCuResult loaded = cuda.moduleLoadData(&g_module, static_cast<const void*>(kP010PackPtx));
     if (loaded != kSuccess) {
         g_error = "cuModuleLoadData failed with CUDA error " + std::to_string(loaded) +
                   " (PTX JIT rejected the embedded kernel)";
         return false;
     }
-    if (nv_cuda::moduleGetFunction(&g_kernel, g_module, "rtx_rgba16f_to_p010_bt2020nc") != kSuccess ||
+    if (cuda.moduleGetFunction(&g_kernel, g_module, "rtx_rgba16f_to_p010_bt2020nc") != kSuccess ||
         g_kernel == nullptr) {
         g_error = "kernel rtx_rgba16f_to_p010_bt2020nc is missing from the PTX module";
-        (void)nv_cuda::moduleUnload(g_module);
+        (void)cuda.moduleUnload(g_module);
         g_module = nullptr;
         return false;
     }
-    getKernel(g_preprocess_kernel, g_module, "rtx_yuv_to_rgb10");
-    getKernel(g_pack_v2_kernel, g_module, "rtx_rgba16f_to_p010_bt2020nc_v2");
-    getKernel(g_preprocess_buffer_kernel, g_module, "rtx_yuv_to_rgb10_buf");
-    getKernel(g_fused_remaster_kernel, g_module, "rtx_cuda_remaster_fused_p010");
+    getKernel(cuda, g_preprocess_kernel, g_module, "rtx_yuv_to_rgb10");
+    getKernel(cuda, g_pack_v2_kernel, g_module, "rtx_rgba16f_to_p010_bt2020nc_v2");
+    getKernel(cuda, g_preprocess_buffer_kernel, g_module, "rtx_yuv_to_rgb10_buf");
+    getKernel(cuda, g_fused_remaster_kernel, g_module, "rtx_cuda_remaster_fused_p010");
     g_ready = true;
     return true;
 }
 
-RtxResult launchChecked(NvCuFunction fn, const char* name,
+RtxResult launchChecked(const nv_cuda::NvCudaDriver& cuda, NvCuFunction fn, const char* name,
                         unsigned gx, unsigned gy, unsigned bx, unsigned by,
                         void* stream, void** args) {
-    const NvCuResult res = nv_cuda::launchKernel(fn, gx, gy, 1, bx, by, 1, 0, stream, args, nullptr);
+    const NvCuResult res = cuda.launchKernel(fn, gx, gy, 1, bx, by, 1, 0, stream, args, nullptr);
     if (res != kSuccess) {
-        g_error = nv_cuda::formatError((std::string("cuLaunchKernel failed for ") + name + ":").c_str(), res);
+        g_error = cuda.formatError((std::string("cuLaunchKernel failed for ") + name + ":").c_str(), res);
         return RTX_ERR_INTERNAL;
     }
     return RTX_OK;
@@ -700,15 +700,15 @@ constexpr const char kNvofWarpPtx[] =
     "}\n";
 
 // Loads the NVOFA warp module once. The caller holds g_mutex with the primary context current.
-bool ensureInterpModule() {
+bool ensureInterpModule(const nv_cuda::NvCudaDriver& cuda) {
     if (g_interp_module != nullptr) return g_interp_kernel != nullptr;
-    if (const NvCuResult res = nv_cuda::moduleLoadData(&g_interp_module, kNvofWarpPtx); res != kSuccess) {
+    if (const NvCuResult res = cuda.moduleLoadData(&g_interp_module, kNvofWarpPtx); res != kSuccess) {
         g_error = "cuModuleLoadData failed for NVOFA warp PTX: " + std::to_string(res);
         return false;
     }
-    getKernel(g_interp_kernel, g_interp_module, "rtx_nvof_warp_nv12");
-    getKernel(g_p010_warp_kernel, g_interp_module, "rtx_nvof_warp_p010");
-    getKernel(g_p010_to_nv12_kernel, g_interp_module, "rtx_p010_to_nv12");
+    getKernel(cuda, g_interp_kernel, g_interp_module, "rtx_nvof_warp_nv12");
+    getKernel(cuda, g_p010_warp_kernel, g_interp_module, "rtx_nvof_warp_p010");
+    getKernel(cuda, g_p010_to_nv12_kernel, g_interp_module, "rtx_p010_to_nv12");
     if (g_interp_kernel == nullptr) {
         g_error = "cuModuleGetFunction failed for rtx_nvof_warp_nv12";
         return false;
@@ -735,6 +735,7 @@ const char* interpLastError() {
 }
 
 RtxResult launchPreprocess(
+    const nv_cuda::NvCudaDriver& cuda,
     const std::tuple<uint64_t, uint64_t, uint64_t, int32_t, int32_t,
                      int32_t, int32_t, int32_t, int32_t, int32_t>& launch,
     void* stream) {
@@ -744,12 +745,12 @@ RtxResult launchPreprocess(
         return RTX_ERR_INVALID_ARGUMENT;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!ensureLoaded()) return RTX_ERR_NGX;
+    if (!ensureLoaded(cuda)) return RTX_ERR_NGX;
     if (g_preprocess_kernel == nullptr) {
         g_error = "kernel rtx_yuv_to_rgb10 is missing from the PTX module";
         return RTX_ERR_UNSUPPORTED;
     }
-    if (!bindPrimaryContext()) return RTX_ERR_INTERNAL;
+    if (!bindPrimaryContext(cuda)) return RTX_ERR_INTERNAL;
     unsigned long long y_plane = in_y, uv_plane = in_uv, surface = in_surf;
     int width = in_w, height = in_h, y_pitch = in_yp, uv_pitch = in_uvp;
     int format = (in_fmt == RTX_PIXEL_P010) ? 2 : 1;
@@ -759,10 +760,11 @@ RtxResult launchPreprocess(
                     &y_pitch, &uv_pitch, &format, &full_range, &matrix};
     const unsigned gx = (static_cast<unsigned>(width) + 15u) / 16u;
     const unsigned gy = (static_cast<unsigned>(height) + 15u) / 16u;
-    return launchChecked(g_preprocess_kernel, "rtx_yuv_to_rgb10", gx, gy, 16, 16, stream, args);
+    return launchChecked(cuda, g_preprocess_kernel, "rtx_yuv_to_rgb10", gx, gy, 16, 16, stream, args);
 }
 
 RtxResult launchPreprocessBuffer(
+    const nv_cuda::NvCudaDriver& cuda,
     const std::tuple<uint64_t, uint64_t, uint64_t, int32_t, int32_t, int32_t,
                      int32_t, int32_t, int32_t, int32_t, int32_t>& launch,
     void* stream) {
@@ -772,12 +774,12 @@ RtxResult launchPreprocessBuffer(
         return RTX_ERR_INVALID_ARGUMENT;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!ensureLoaded()) return RTX_ERR_NGX;
+    if (!ensureLoaded(cuda)) return RTX_ERR_NGX;
     if (g_preprocess_buffer_kernel == nullptr) {
         g_error = "kernel rtx_yuv_to_rgb10_buf is missing from the PTX module";
         return RTX_ERR_UNSUPPORTED;
     }
-    if (!bindPrimaryContext()) return RTX_ERR_INTERNAL;
+    if (!bindPrimaryContext(cuda)) return RTX_ERR_INTERNAL;
     unsigned long long y_plane = in_y, uv_plane = in_uv, out_ptr = in_out;
     int out_pitch = in_op, width = in_w, height = in_h, y_pitch = in_yp, uv_pitch = in_uvp;
     int format = (in_fmt == RTX_PIXEL_P010) ? 2 : 1;
@@ -789,10 +791,11 @@ RtxResult launchPreprocessBuffer(
                     &y_pitch, &uv_pitch, &format, &full_range, &matrix, &out_pitch};
     const unsigned gx = (static_cast<unsigned>(width) + 15u) / 16u;
     const unsigned gy = (static_cast<unsigned>(height) + 15u) / 16u;
-    return launchChecked(g_preprocess_buffer_kernel, "rtx_yuv_to_rgb10_buf", gx, gy, 16, 16, stream, args);
+    return launchChecked(cuda, g_preprocess_buffer_kernel, "rtx_yuv_to_rgb10_buf", gx, gy, 16, 16, stream, args);
 }
 
 RtxResult launchPackV2(
+    const nv_cuda::NvCudaDriver& cuda,
     const std::tuple<uint64_t, uint64_t, uint64_t, uint32_t, uint32_t,
                      int32_t, int32_t, int32_t, int32_t, float,
                      uint64_t, int32_t, uint64_t, uint64_t, int32_t,
@@ -805,12 +808,12 @@ RtxResult launchPackV2(
         return RTX_ERR_INVALID_ARGUMENT;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!ensureLoaded()) return RTX_ERR_NGX;
+    if (!ensureLoaded(cuda)) return RTX_ERR_NGX;
     if (g_pack_v2_kernel == nullptr) {
         g_error = "kernel rtx_rgba16f_to_p010_bt2020nc_v2 is missing from the PTX module";
         return RTX_ERR_UNSUPPORTED;
     }
-    if (!bindPrimaryContext()) return RTX_ERR_INTERNAL;
+    if (!bindPrimaryContext(cuda)) return RTX_ERR_INTERNAL;
     unsigned long long surface = in_surf, y_plane = in_y, uv_plane = in_uv;
     int width = in_w, height = in_h;
     int y_pitch = static_cast<int>(in_yp), uv_pitch = static_cast<int>(in_uvp);
@@ -825,10 +828,11 @@ RtxResult launchPackV2(
                     &split_x_norm, &src_surface};
     const unsigned gx = (static_cast<unsigned>(width) / 2u + 15u) / 16u;
     const unsigned gy = (static_cast<unsigned>(height) / 2u + 15u) / 16u;
-    return launchChecked(g_pack_v2_kernel, "rtx_rgba16f_to_p010_bt2020nc_v2", gx, gy, 16, 16, stream, args);
+    return launchChecked(cuda, g_pack_v2_kernel, "rtx_rgba16f_to_p010_bt2020nc_v2", gx, gy, 16, 16, stream, args);
 }
 
 RtxResult launchNvofWarpNv12(
+    const nv_cuda::NvCudaDriver& cuda,
     uint64_t prev_nv12, uint64_t curr_nv12,
     uint64_t fwd_flow, uint64_t bwd_flow, uint64_t cost_buffer,
     uint32_t pitch, uint32_t width, uint32_t height,
@@ -839,9 +843,9 @@ RtxResult launchNvofWarpNv12(
         return RTX_ERR_INVALID_ARGUMENT;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!ensureLoaded()) return RTX_ERR_NGX;
-    if (!bindPrimaryContext()) return RTX_ERR_INTERNAL;
-    if (!ensureInterpModule()) return RTX_ERR_NGX;
+    if (!ensureLoaded(cuda)) return RTX_ERR_NGX;
+    if (!bindPrimaryContext(cuda)) return RTX_ERR_INTERNAL;
+    if (!ensureInterpModule(cuda)) return RTX_ERR_NGX;
     unsigned long long p_prev = prev_nv12, p_curr = curr_nv12, p_fwd = fwd_flow, p_bwd = bwd_flow;
     unsigned long long p_cost = cost_buffer, p_out = out_nv12;
     unsigned int p_pitch = pitch, p_width = width, p_height = height;
@@ -854,12 +858,13 @@ RtxResult launchNvofWarpNv12(
                     &p_gw, &p_gh, &p_flow_stride, &p_cost_stride, &p_alpha, &p_out};
     const unsigned gx = (width + 15u) / 16u;
     const unsigned gy = (height + height / 2u + 15u) / 16u;
-    return launchChecked(g_interp_kernel, "rtx_nvof_warp_nv12", gx, gy, 16, 16, stream, args);
+    return launchChecked(cuda, g_interp_kernel, "rtx_nvof_warp_nv12", gx, gy, 16, 16, stream, args);
 }
 
 // Top 8 bits of a P010 frame into an NV12 buffer: the optical-flow estimator takes NV12 input only. The
 // destination planes take the luma and the chroma rows separately, so a pitched NVOFA buffer can be the target.
-RtxResult launchP010ToNv12(uint64_t src_y, uint64_t src_uv, uint64_t dst_y, uint64_t dst_uv,
+RtxResult launchP010ToNv12(const nv_cuda::NvCudaDriver& cuda,
+                           uint64_t src_y, uint64_t src_uv, uint64_t dst_y, uint64_t dst_uv,
                            uint32_t src_pitch, uint32_t dst_pitch, uint32_t width, uint32_t height,
                            void* stream) {
     if (src_y == 0 || src_uv == 0 || dst_y == 0 || dst_uv == 0 || src_pitch < width * 2u ||
@@ -867,9 +872,9 @@ RtxResult launchP010ToNv12(uint64_t src_y, uint64_t src_uv, uint64_t dst_y, uint
         return RTX_ERR_INVALID_ARGUMENT;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!ensureLoaded()) return RTX_ERR_NGX;
-    if (!bindPrimaryContext()) return RTX_ERR_INTERNAL;
-    if (!ensureInterpModule()) return RTX_ERR_NGX;
+    if (!ensureLoaded(cuda)) return RTX_ERR_NGX;
+    if (!bindPrimaryContext(cuda)) return RTX_ERR_INTERNAL;
+    if (!ensureInterpModule(cuda)) return RTX_ERR_NGX;
     if (g_p010_to_nv12_kernel == nullptr) {
         g_error = "kernel rtx_p010_to_nv12 is missing from the NVOFA warp PTX";
         return RTX_ERR_NGX;
@@ -879,11 +884,12 @@ RtxResult launchP010ToNv12(uint64_t src_y, uint64_t src_uv, uint64_t dst_y, uint
     void* args[] = {&p_sy, &p_suv, &p_dy, &p_duv, &p_sp, &p_dp, &p_w, &p_h};
     const unsigned gx = (width + 15u) / 16u;
     const unsigned gy = (height + height / 2u + 15u) / 16u;
-    return launchChecked(g_p010_to_nv12_kernel, "rtx_p010_to_nv12", gx, gy, 16, 16, stream, args);
+    return launchChecked(cuda, g_p010_to_nv12_kernel, "rtx_p010_to_nv12", gx, gy, 16, 16, stream, args);
 }
 
 // 10-bit counterpart of launchNvofWarpNv12: blends two P010 frames along the optical flow. The pitch is in bytes.
 RtxResult launchNvofWarpP010(
+    const nv_cuda::NvCudaDriver& cuda,
     uint64_t prev_y, uint64_t prev_uv, uint64_t curr_y, uint64_t curr_uv,
     uint64_t fwd_flow, uint64_t bwd_flow, uint32_t pitch, uint32_t width, uint32_t height,
     uint32_t grid_width, uint32_t grid_height, uint32_t flow_stride_bytes,
@@ -894,9 +900,9 @@ RtxResult launchNvofWarpP010(
         return RTX_ERR_INVALID_ARGUMENT;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!ensureLoaded()) return RTX_ERR_NGX;
-    if (!bindPrimaryContext()) return RTX_ERR_INTERNAL;
-    if (!ensureInterpModule()) return RTX_ERR_NGX;
+    if (!ensureLoaded(cuda)) return RTX_ERR_NGX;
+    if (!bindPrimaryContext(cuda)) return RTX_ERR_INTERNAL;
+    if (!ensureInterpModule(cuda)) return RTX_ERR_NGX;
     if (g_p010_warp_kernel == nullptr) {
         g_error = "kernel rtx_nvof_warp_p010 is missing from the NVOFA warp PTX";
         return RTX_ERR_NGX;
@@ -917,14 +923,18 @@ RtxResult launchNvofWarpP010(
                     &p_gw, &p_gh, &p_fse, &p_alpha, &p_oy, &p_ouv, &p_cost, &p_cstride};
     const unsigned gx = (width + 15u) / 16u;
     const unsigned gy = (height + 15u) / 16u;
-    return launchChecked(g_p010_warp_kernel, "rtx_nvof_warp_p010", gx, gy, 16, 16, stream, args);
+    return launchChecked(cuda, g_p010_warp_kernel, "rtx_nvof_warp_p010", gx, gy, 16, 16, stream, args);
 }
 
 }  // namespace rtx_ngx
 
 RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_pack_available(void) {
+    // Parameterless C ABI entry: it has no Bridge handle, so it resolves a local driver table
+    // for the call and leaves nvcuda.dll loaded for the process (unchanged boundary behaviour).
+    nv_cuda::NvCudaDriver cuda;
+    cuda.load();
     std::lock_guard<std::mutex> lock(g_mutex);
-    return ensureLoaded() ? RTX_OK : RTX_ERR_NGX;
+    return ensureLoaded(cuda) ? RTX_OK : RTX_ERR_NGX;
 }
 
 RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_pack_launch(
@@ -936,8 +946,12 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_pack_launch(
         return RTX_ERR_INVALID_ARGUMENT;
     }
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!ensureLoaded()) return RTX_ERR_NGX;
-    if (!bindPrimaryContext()) return RTX_ERR_INTERNAL;
+    // Parameterless C ABI entry: it has no Bridge handle, so it resolves a local driver table
+    // for the call and leaves nvcuda.dll loaded for the process (unchanged boundary behaviour).
+    nv_cuda::NvCudaDriver cuda;
+    cuda.load();
+    if (!ensureLoaded(cuda)) return RTX_ERR_NGX;
+    if (!bindPrimaryContext(cuda)) return RTX_ERR_INTERNAL;
     unsigned long long surface = surfaces->input_surface, y_plane = surfaces->y_plane, uv_plane = surfaces->uv_plane;
     int width = config->width, height = config->height;
     int y_pitch = static_cast<int>(surfaces->y_pitch_samples);
@@ -946,7 +960,7 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_pack_launch(
     void* args[] = {&surface, &y_plane, &uv_plane, &width, &height, &y_pitch, &uv_pitch, &input_is_pq};
     const unsigned gx = (static_cast<unsigned>(width) / 2u + 15u) / 16u;
     const unsigned gy = (static_cast<unsigned>(height) / 2u + 15u) / 16u;
-    return launchChecked(g_kernel, "rtx_rgba16f_to_p010_bt2020nc", gx, gy, 16, 16,
+    return launchChecked(cuda, g_kernel, "rtx_rgba16f_to_p010_bt2020nc", gx, gy, 16, 16,
                          reinterpret_cast<void*>(static_cast<uintptr_t>(cuda_stream)), args);
 }
 

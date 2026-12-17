@@ -4,6 +4,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 include(cmake/RtxBootstrap.cmake)
+include(cmake/RtxToolchain.cmake)
 
 project(CineRTX
     VERSION 0.5.0
@@ -51,14 +52,38 @@ endif()
 
 if(WIN32 AND NOT MSVC)
     # MSVC static archives (e.g. nvsdk_ngx_s.lib / cached FFmpeg) embed /DEFAULTLIB:{LIBCMT,libcpmt,OLDNAMES,uuid};
-    # provide empty ar stubs for lld-link while MinGW/Zig CRT & ngx_msvc_crt_compat.cpp supply runtime symbols.
+    # the stubs below satisfy that search while MinGW/Zig CRT & ngx_msvc_crt_compat.cpp supply runtime symbols.
     set(_rtx_zig_lib_dir "${CMAKE_BINARY_DIR}/zig-compat-libs")
     file(MAKE_DIRECTORY "${_rtx_zig_lib_dir}")
-    foreach(_stub_lib LIBCMT libcpmt OLDNAMES uuid)
-        if(NOT EXISTS "${_rtx_zig_lib_dir}/lib${_stub_lib}.a")
-            file(WRITE "${_rtx_zig_lib_dir}/lib${_stub_lib}.a" "!<arch>\n")
+    if(RTX_ZIG_EXECUTABLE)
+        # The Zig/lld path accepts bare-magic archives; keep its historical shape.
+        foreach(_stub_lib LIBCMT libcpmt OLDNAMES uuid)
+            if(NOT EXISTS "${_rtx_zig_lib_dir}/lib${_stub_lib}.a")
+                file(WRITE "${_rtx_zig_lib_dir}/lib${_stub_lib}.a" "!<arch>\n")
+            endif()
+        endforeach()
+    else()
+        # GCC + lld rejects empty archives, and the real MinGW uuid library
+        # must not be shadowed.  Each MSVC CRT name gets a real archive with
+        # one harmless member so the /DEFAULTLIB search is satisfied.
+        if(NOT EXISTS "${_rtx_zig_lib_dir}/stub.o")
+            file(WRITE "${_rtx_zig_lib_dir}/stub.cpp" "extern \"C\" int rtx_crt_stub = 0;\n")
+            execute_process(
+                COMMAND "${CMAKE_CXX_COMPILER}" -c "${_rtx_zig_lib_dir}/stub.cpp"
+                        -o "${_rtx_zig_lib_dir}/stub.o"
+                RESULT_VARIABLE _rtx_stub_result)
+            if(NOT _rtx_stub_result EQUAL 0)
+                message(FATAL_ERROR "[CineRTX] failed to build the CRT stub object")
+            endif()
         endif()
-    endforeach()
+        foreach(_stub_lib LIBCMT libcpmt OLDNAMES)
+            if(NOT EXISTS "${_rtx_zig_lib_dir}/lib${_stub_lib}.a")
+                execute_process(
+                    COMMAND "${CMAKE_AR}" crs "${_rtx_zig_lib_dir}/lib${_stub_lib}.a"
+                            "${_rtx_zig_lib_dir}/stub.o")
+            endif()
+        endforeach()
+    endif()
     link_directories("${_rtx_zig_lib_dir}")
 endif()
 
@@ -112,6 +137,10 @@ endif()
 # under include/ and src/ must carry a valid @rtx-type-justification block or
 include(cmake/ContractGuard.cmake)
 include(cmake/AuditTypes.cmake)
+# Wave 4 No-Singleton gate: every mutable global under include/ and src/ must
+# be on the documented boundary allowlist, so new service-level global state
+# cannot land.
+include(cmake/AuditGlobals.cmake)
 
 # The editable locale JSON files are validated and compiled into the static
 # catalogue.  The sorted file order is the Language enum order in
@@ -163,7 +192,7 @@ set(RTX_CORE_SOURCES
     src/core/hw_transcode_stages.cpp
     src/core/i18n.cpp
     "${_RTX_I18N_GENERATED_SOURCE}"
-    src/core/json_scanner.cpp
+    src/core/json.cpp
     src/core/logger.cpp
     src/core/lut3d.cpp
     src/core/param_schema.cpp
@@ -195,9 +224,36 @@ if(WIN32)
     list(APPEND RTX_CORE_SOURCES src/core/wasapi_audio_output.cpp)
 endif()
 
+# Proxy 4: header-only runtime polymorphism behind PlaybackSinkFacade.
+# The vendored test suite must stay off even though the top-level CTest already
+# enabled BUILD_TESTING, or the subproject would fetch fmt from the network.
+set(_rtx_build_testing_saved ${BUILD_TESTING})
+set(BUILD_TESTING OFF)
+add_subdirectory(third_party/proxy EXCLUDE_FROM_ALL)
+set(BUILD_TESTING ${_rtx_build_testing_saved})
+unset(_rtx_build_testing_saved)
+
+add_subdirectory(third_party/magic_enum EXCLUDE_FROM_ALL)
+# rtx/enum_reflection.h is a public header, so every target that includes the
+# public headers needs the magic_enum include path.
+target_link_libraries(rtx_project_options INTERFACE magic_enum::magic_enum)
+
+add_subdirectory(third_party/json EXCLUDE_FROM_ALL)
+
+if(WIN32 AND NOT MSVC)
+    # Every shipped binary links its C++ runtime statically: a foreign
+    # libstdc++/libwinpthread on PATH must never be picked up at run time.
+    add_link_options(-static -static-libgcc -static-libstdc++)
+endif()
+
 add_library(rtx_core STATIC ${RTX_CORE_SOURCES})
 add_library(rtx::core ALIAS rtx_core)
-target_link_libraries(rtx_core PUBLIC rtx_project_options rtx::ffmpeg_static)
+# playback_session.h is a public header exposing pro::proxy, so Proxy is a
+# PUBLIC usage requirement of rtx_core (and reaches CineRTX/rtx_tests through it).
+target_link_libraries(rtx_core PUBLIC rtx_project_options rtx::ffmpeg_static msft_proxy4::proxy)
+# nlohmann/json is needed only where rtx/json.h is included; keep it off
+# rtx_project_options so it never leaks into unrelated public headers.
+target_link_libraries(rtx_core PRIVATE nlohmann_json::nlohmann_json)
 target_include_directories(rtx_core PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src/io"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/core")
@@ -562,6 +618,14 @@ if(WIN32)
     target_include_directories(CineRTX PRIVATE "${RTX_GENERATED_DIR}")
 endif()
 target_link_libraries(CineRTX PRIVATE rtx_core)
+if(WIN32 AND NOT MSVC)
+    # MSVC-built static dependencies (FFmpeg static archives) reference the
+    # MSVC CRT security/stack helpers; the shim below provides them for MinGW.
+    target_sources(CineRTX PRIVATE src/shim/ngx_bridge/ngx_msvc_crt_compat.cpp)
+    target_link_libraries(CineRTX PRIVATE ksguid)
+endif()
+# src/cli/shim_probe.cpp serializes its probe documents through rtx/json.h.
+target_link_libraries(CineRTX PRIVATE nlohmann_json::nlohmann_json)
 # Wave D-1/D-3 (80_ Task D-1/D-3): gdi32.dll & user32.dll dynamically loaded via rtx::sys on GUI entry -> Static IAT == 1 (kernel32.dll only).
 if(CMAKE_DL_LIBS)
     target_link_libraries(CineRTX PRIVATE ${CMAKE_DL_LIBS})
@@ -686,6 +750,7 @@ set(RTX_TEST_SOURCES
     tests/test_hdr.cpp
     tests/test_i18n.cpp
     tests/test_io.cpp
+    tests/test_json.cpp
     tests/test_lut3d.cpp
     tests/test_main.cpp
     tests/test_rife.cpp
@@ -703,7 +768,11 @@ set(RTX_TEST_SOURCES
 
 add_executable(rtx_tests ${RTX_TEST_SOURCES}
     src/cli/shim_probe.cpp)
-target_link_libraries(rtx_tests PRIVATE rtx_core rtx_project_options)
+target_link_libraries(rtx_tests PRIVATE rtx_core rtx_project_options nlohmann_json::nlohmann_json msft_proxy4::proxy)
+if(WIN32 AND NOT MSVC)
+    target_sources(rtx_tests PRIVATE src/shim/ngx_bridge/ngx_msvc_crt_compat.cpp)
+    target_link_libraries(rtx_tests PRIVATE ksguid)
+endif()
 if(WIN32)
     target_sources(rtx_tests PRIVATE "${RTX_SHADER_HEADER}")
     target_include_directories(rtx_tests PRIVATE "${RTX_GENERATED_DIR}")

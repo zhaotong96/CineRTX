@@ -156,4 +156,5 @@ Generates `.vs/build/dist/CineRTX-v0.5.0-windows-x64.zip` accompanied by SHA-256
 ## Licensing & Open-Source Compliance
 
 - Core engine code is licensed under **GPL-3.0-or-later WITH Plugin-Exception** (see [LICENSE](LICENSE) and [COPYING.EXCEPTION](COPYING.EXCEPTION)).
+- Header-first third-party libraries vendored as pinned submodules (magic_enum, nlohmann/json, Proxy 4) are MIT-licensed; see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md).
 - NVIDIA proprietary SDK components (`rtx_ngx_bridge.dll`, `nvngx_vsr.dll`, `nvngx_truehdr.dll`) run behind strict dynamic boundaries governed by the Plugin-Exception.

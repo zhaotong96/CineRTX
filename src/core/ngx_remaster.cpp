@@ -27,7 +27,7 @@ namespace rtx {
 namespace {
 
 std::wstring widen(const std::string& value) { return rtx::str::utf8ToWideStrict(value); }
-std::string executableDirectory() { return rtx::str::pathToUtf8(rtx::str::moduleDirectory()); }
+std::string executableDirectory() { return rtx::str::moduleDirectoryUtf8(); }
 void* openSharedLibrary(const std::string& path, bool absolute_path) {
     const std::wstring wide = widen(path);
     if (wide.empty()) return nullptr;
@@ -52,54 +52,53 @@ bool bindSym(void* handle, Fn& target, const char* name) noexcept {
 std::string bridgeFileName() {
     return "rtx_ngx_bridge.dll";
 }
-std::atomic<NgxRemasterBridge*>& activePreviewMonitor() noexcept {
-    static std::atomic<NgxRemasterBridge*> monitor{nullptr};
-    return monitor;
-}
-// Serialises monitor publication, clearing and every borrow/retain so the loader pointer and the
-// borrowed ring cannot be invalidated halfway through a consumer operation (audit A-02).
-std::mutex& activePreviewMutex() noexcept {
-    static std::mutex mutex;
-    return mutex;
+// The monitor is owned by the caller (GUI app / composition root): these are pure accessors
+// over its tuple, never a process-wide registry.
+std::mutex& monitorMutex(ActivePreviewMonitor& monitor) noexcept { return std::get<0>(monitor); }
+std::atomic<NgxRemasterBridge*>& monitorLoader(ActivePreviewMonitor& monitor) noexcept {
+    return std::get<1>(monitor);
 }
 }  // namespace
 
-void NgxRemasterBridge::publishActivePreviewBridge(NgxRemasterBridge& loader,
+void NgxRemasterBridge::publishActivePreviewBridge(ActivePreviewMonitor& monitor,
+                                                   NgxRemasterBridge& loader,
                                                    RtxNgxBridge* bridge) {
-    std::lock_guard<std::mutex> lock(activePreviewMutex());
+    std::lock_guard<std::mutex> lock(monitorMutex(monitor));
     loader.preview_bridge_.store(bridge, std::memory_order_release);
     for (auto& flag : *loader.preview_slot_flags_) {
         flag.store(0, std::memory_order_release);
     }
     loader.preview_latest_slot_.store(0, std::memory_order_release);
     loader.preview_generation_.store(0, std::memory_order_release);
-    activePreviewMonitor().store(&loader, std::memory_order_release);
+    monitorLoader(monitor).store(&loader, std::memory_order_release);
 }
-void NgxRemasterBridge::clearActivePreviewBridge(NgxRemasterBridge* loader) noexcept {
-    std::lock_guard<std::mutex> lock(activePreviewMutex());
+void NgxRemasterBridge::clearActivePreviewBridge(ActivePreviewMonitor& monitor,
+                                                 NgxRemasterBridge* loader) noexcept {
+    std::lock_guard<std::mutex> lock(monitorMutex(monitor));
     NgxRemasterBridge* expected = loader;
-    activePreviewMonitor().compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
+    monitorLoader(monitor).compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
 }
-bool NgxRemasterBridge::borrowActivePreview(std::uint32_t slot, void** out_d3d12_device,
-                                            void** out_d3d12_resource, std::uint32_t* out_pitch) {
-    std::lock_guard<std::mutex> lock(activePreviewMutex());
-    NgxRemasterBridge* loader = activePreviewMonitor().load(std::memory_order_acquire);
+bool NgxRemasterBridge::borrowActivePreview(ActivePreviewMonitor& monitor, std::uint32_t slot,
+                                            void** out_d3d12_device, void** out_d3d12_resource,
+                                            std::uint32_t* out_pitch) {
+    std::lock_guard<std::mutex> lock(monitorMutex(monitor));
+    NgxRemasterBridge* loader = monitorLoader(monitor).load(std::memory_order_acquire);
     return loader != nullptr &&
            loader->borrowPreviewSlot(slot, out_d3d12_device, out_d3d12_resource, out_pitch);
 }
-std::uint32_t NgxRemasterBridge::latestPreviewSlot() {
-    std::lock_guard<std::mutex> lock(activePreviewMutex());
-    NgxRemasterBridge* loader = activePreviewMonitor().load(std::memory_order_acquire);
+std::uint32_t NgxRemasterBridge::latestPreviewSlot(ActivePreviewMonitor& monitor) {
+    std::lock_guard<std::mutex> lock(monitorMutex(monitor));
+    NgxRemasterBridge* loader = monitorLoader(monitor).load(std::memory_order_acquire);
     return loader != nullptr ? loader->latestPublishedSlot() : 0;
 }
-std::uint64_t NgxRemasterBridge::latestPreviewGeneration() noexcept {
-    std::lock_guard<std::mutex> lock(activePreviewMutex());
-    NgxRemasterBridge* loader = activePreviewMonitor().load(std::memory_order_acquire);
+std::uint64_t NgxRemasterBridge::latestPreviewGeneration(ActivePreviewMonitor& monitor) noexcept {
+    std::lock_guard<std::mutex> lock(monitorMutex(monitor));
+    NgxRemasterBridge* loader = monitorLoader(monitor).load(std::memory_order_acquire);
     return loader != nullptr ? loader->previewGeneration() : 0u;
 }
-PreviewSlotFlags NgxRemasterBridge::previewSlotFlags() {
-    std::lock_guard<std::mutex> lock(activePreviewMutex());
-    NgxRemasterBridge* loader = activePreviewMonitor().load(std::memory_order_acquire);
+PreviewSlotFlags NgxRemasterBridge::previewSlotFlags(ActivePreviewMonitor& monitor) {
+    std::lock_guard<std::mutex> lock(monitorMutex(monitor));
+    NgxRemasterBridge* loader = monitorLoader(monitor).load(std::memory_order_acquire);
     return loader != nullptr ? loader->previewSlotFlagsArray() : PreviewSlotFlags{};
 }
 bool NgxRemasterBridge::acquirePreviewSlot(std::uint32_t* out_slot) noexcept {
@@ -139,21 +138,23 @@ bool NgxRemasterBridge::borrowPreviewSlot(std::uint32_t slot, void** out_d3d12_d
     }
     return borrow_preview_(bridge, slot, out_d3d12_device, out_d3d12_resource, out_pitch) == RTX_OK;
 }
-std::shared_ptr<void> NgxRemasterBridge::retainActivePreview(void* d3d12_device,
+std::shared_ptr<void> NgxRemasterBridge::retainActivePreview(ActivePreviewMonitor& monitor,
+                                                             void* d3d12_device,
                                                              void* d3d12_resource) {
-    std::lock_guard<std::mutex> lock(activePreviewMutex());
-    NgxRemasterBridge* loader = activePreviewMonitor().load(std::memory_order_acquire);
+    std::lock_guard<std::mutex> lock(monitorMutex(monitor));
+    NgxRemasterBridge* loader = monitorLoader(monitor).load(std::memory_order_acquire);
     return loader != nullptr ? loader->retainPreview(d3d12_device, d3d12_resource)
                              : std::shared_ptr<void>{};
 }
-bool NgxRemasterBridge::borrowAndRetainActivePreview(std::uint32_t slot,
+bool NgxRemasterBridge::borrowAndRetainActivePreview(ActivePreviewMonitor& monitor,
+                                                     std::uint32_t slot,
                                                      void** out_d3d12_device,
                                                      void** out_d3d12_resource,
                                                      std::uint32_t* out_pitch,
                                                      PreviewSlotFlags* out_flags,
                                                      std::shared_ptr<void>* out_keepalive) {
-    std::lock_guard<std::mutex> lock(activePreviewMutex());
-    NgxRemasterBridge* loader = activePreviewMonitor().load(std::memory_order_acquire);
+    std::lock_guard<std::mutex> lock(monitorMutex(monitor));
+    NgxRemasterBridge* loader = monitorLoader(monitor).load(std::memory_order_acquire);
     if (loader == nullptr ||
         !loader->borrowPreviewSlot(slot, out_d3d12_device, out_d3d12_resource, out_pitch)) {
         return false;
@@ -243,7 +244,6 @@ bool NgxRemasterBridge::open(std::string* error) {
     (void)bindSym(handle_, build_rife_engine_, "rtx_ngx_bridge_build_rife_engine");
     (void)bindSym(handle_, destroy_rife_, "rtx_ngx_bridge_destroy_rife");
 
-    embedded_ = false;
     path_ = std::move(chosen_path);
     error_.clear();
     if (error != nullptr) {
@@ -256,7 +256,6 @@ void NgxRemasterBridge::close() {
         FreeLibrary(reinterpret_cast<HMODULE>(handle_));
         handle_ = nullptr;
     }
-    embedded_ = false;
     path_.clear();
     query_caps_ = nullptr;
     create_ = nullptr;

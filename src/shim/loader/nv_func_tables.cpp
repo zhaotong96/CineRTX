@@ -94,11 +94,15 @@ bool DriverTable::resolve(const DynLibrary& library, std::string* error) {
     resolveOne(library, "cuSurfObjectDestroy", cuSurfObjectDestroy, optional);
 
     if (!missing.empty()) {
+        driver_available_ = true;
+        refreshAvailability();
         if (error != nullptr) {
             *error = missingMessage("nvcuda", missing);
         }
         return false;
     }
+    driver_available_ = true;
+    refreshAvailability();
     if (error != nullptr) {
         error->clear();
     }

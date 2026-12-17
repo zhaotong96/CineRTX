@@ -6,12 +6,46 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <format>
 #include <string>
+#include <utility>
 
+#include "rtx/enum_reflection.h"
 #include "rtx/i18n.h"
 
 namespace rtx {
+namespace {
+
+// Wire names of the player gears: one table drives both directions, and
+// magic_enum checks at compile time that no enumerator is missing from it.
+constexpr std::pair<PlayerVsrScale, const char*> kPlayerVsrScaleWireNames[] = {
+    {PlayerVsrScale::Off, "off"}, {PlayerVsrScale::X1_5, "1.5x"}, {PlayerVsrScale::X2, "2x"},
+    {PlayerVsrScale::X3, "3x"},   {PlayerVsrScale::X4, "4x"},
+};
+static_assert(magic_enum::enum_count<PlayerVsrScale>() == std::size(kPlayerVsrScaleWireNames),
+              "PlayerVsrScale wire-name table must cover every enumerator");
+
+constexpr std::pair<PlayerInterp, const char*> kPlayerInterpWireNames[] = {
+    {PlayerInterp::Off, "off"},
+    {PlayerInterp::Nvofa, "nvofa"},
+    {PlayerInterp::Rife, "rife"},
+};
+static_assert(magic_enum::enum_count<PlayerInterp>() == std::size(kPlayerInterpWireNames),
+              "PlayerInterp wire-name table must cover every enumerator");
+
+template <typename Enum, std::size_t N>
+std::string joinedWireNames(const std::pair<Enum, const char*> (&table)[N]) {
+    std::string joined;
+    for (const auto& [value, wire] : table) {
+        (void)value;
+        if (!joined.empty()) joined += '|';
+        joined += wire;
+    }
+    return joined;
+}
+
+}  // namespace
 
 double playerVsrRatio(PlayerVsrScale scale) noexcept {
     switch (scale) {
@@ -34,18 +68,16 @@ std::pair<int32_t, int32_t> playerOutputSize(int32_t width, int32_t height, Play
 }
 
 std::optional<PlayerVsrScale> parsePlayerVsrScale(std::string_view token) noexcept {
-    if (token == "off") return PlayerVsrScale::Off;
-    if (token == "1.5x") return PlayerVsrScale::X1_5;
-    if (token == "2x") return PlayerVsrScale::X2;
-    if (token == "3x") return PlayerVsrScale::X3;
-    if (token == "4x") return PlayerVsrScale::X4;
+    for (const auto& [scale, wire] : kPlayerVsrScaleWireNames) {
+        if (token == wire) return scale;
+    }
     return std::nullopt;
 }
 
 std::optional<PlayerInterp> parsePlayerInterp(std::string_view token) noexcept {
-    if (token == "off") return PlayerInterp::Off;
-    if (token == "nvofa") return PlayerInterp::Nvofa;
-    if (token == "rife") return PlayerInterp::Rife;
+    for (const auto& [interp, wire] : kPlayerInterpWireNames) {
+        if (token == wire) return interp;
+    }
     return std::nullopt;
 }
 
@@ -54,21 +86,15 @@ bool validPlayerInterpFactor(int32_t factor) noexcept {
 }
 
 std::string_view playerVsrScaleToken(PlayerVsrScale scale) noexcept {
-    switch (scale) {
-        case PlayerVsrScale::X1_5: return "1.5x";
-        case PlayerVsrScale::X2: return "2x";
-        case PlayerVsrScale::X3: return "3x";
-        case PlayerVsrScale::X4: return "4x";
-        case PlayerVsrScale::Off: break;
+    for (const auto& [value, wire] : kPlayerVsrScaleWireNames) {
+        if (value == scale) return wire;
     }
     return "off";
 }
 
 std::string_view playerInterpToken(PlayerInterp interp) noexcept {
-    switch (interp) {
-        case PlayerInterp::Nvofa: return "nvofa";
-        case PlayerInterp::Rife: return "rife";
-        case PlayerInterp::Off: break;
+    for (const auto& [value, wire] : kPlayerInterpWireNames) {
+        if (value == interp) return wire;
     }
     return "off";
 }
@@ -173,14 +199,15 @@ std::string exportPlayerSchemaJson() {
         strIdName(StrId::WuiParamRifeEngine));
 }
 
-std::string formatPlayerCliHelp() {
-    const auto line = [](std::string_view flag, StrId label) {
-        return std::format("  {:<38}{}\n", flag, tr(label));
+std::string formatPlayerCliHelp(const LanguageState& language) {
+    const auto line = [&language](std::string_view flag, StrId label) {
+        return std::format("  {:<38}{}\n", flag, tr(language, label));
     };
-    return line("--player-vsr-scale <off|1.5x|2x|3x|4x>", StrId::PlayerVsrScale) +
+    return line("--player-vsr-scale <" + joinedWireNames(kPlayerVsrScaleWireNames) + ">",
+                StrId::PlayerVsrScale) +
            line("--player-vsr-quality <1-4>", StrId::ParamVsrQuality) +
            line("--player-truehdr <on|off>", StrId::ParamTrueHdr) +
-           line("--player-interp <off|nvofa|rife>", StrId::PlayerInterp) +
+           line("--player-interp <" + joinedWireNames(kPlayerInterpWireNames) + ">", StrId::PlayerInterp) +
            line("--player-interp-factor <2|3|4>", StrId::PlayerInterpFactor) +
            line("--player-peak-nits <400-4000>", StrId::ParamPeakNits) +
            line("--player-target-fps <0-240>", StrId::WuiParamFps) +

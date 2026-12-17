@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdio>
 #include <format>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -23,10 +24,24 @@
 namespace rtx {
 namespace {
 
-std::atomic<LogLevel> g_min_level{LogLevel::Info};
-std::atomic<bool> g_console_enabled{true};
-std::mutex g_sink_mutex;
-LogSinkCallback g_callback;
+// Logger tuple layout; keep in sync with the alias in logger.h.
+constexpr std::size_t kMinLevel = 0;
+constexpr std::size_t kConsoleEnabled = 1;
+constexpr std::size_t kSinkMutex = 2;
+constexpr std::size_t kCallback = 3;
+
+std::atomic<LogLevel>& minLevel(Logger& logger) noexcept { return std::get<kMinLevel>(logger); }
+const std::atomic<LogLevel>& minLevel(const Logger& logger) noexcept {
+    return std::get<kMinLevel>(logger);
+}
+std::atomic<bool>& consoleEnabled(Logger& logger) noexcept {
+    return std::get<kConsoleEnabled>(logger);
+}
+const std::atomic<bool>& consoleEnabled(const Logger& logger) noexcept {
+    return std::get<kConsoleEnabled>(logger);
+}
+std::mutex& sinkMutex(Logger& logger) noexcept { return *std::get<kSinkMutex>(logger); }
+LogSinkCallback& callback(Logger& logger) noexcept { return std::get<kCallback>(logger); }
 
 constexpr std::string_view shortFileName(std::string_view path) noexcept {
     const size_t slash = path.find_last_of("/\\");
@@ -65,21 +80,26 @@ void emitDebugViewUtf8(std::string_view line) noexcept {
 
 }  // namespace
 
-void setLogLevel(LogLevel min_level) noexcept {
-    g_min_level.store(min_level, std::memory_order_relaxed);
+Logger makeLogger() {
+    return Logger{LogLevel::Info, true, std::make_unique<std::mutex>(), LogSinkCallback{}};
 }
-void setConsoleLogEnabled(bool enabled) noexcept {
-    g_console_enabled.store(enabled, std::memory_order_relaxed);
+
+void setLogLevel(Logger& logger, LogLevel min_level) noexcept {
+    minLevel(logger).store(min_level, std::memory_order_relaxed);
 }
-bool isConsoleLogEnabled() noexcept {
-    return g_console_enabled.load(std::memory_order_relaxed);
+void setConsoleLogEnabled(Logger& logger, bool enabled) noexcept {
+    consoleEnabled(logger).store(enabled, std::memory_order_relaxed);
 }
-void setLogCallback(LogSinkCallback callback) {
-    std::lock_guard<std::mutex> lock(g_sink_mutex);
-    g_callback = std::move(callback);
+bool isConsoleLogEnabled(const Logger& logger) noexcept {
+    return consoleEnabled(logger).load(std::memory_order_relaxed);
 }
-void logWrite(LogLevel level, std::string_view message, std::source_location loc) noexcept {
-    const LogLevel threshold = g_min_level.load(std::memory_order_relaxed);
+void setLogCallback(Logger& logger, LogSinkCallback cb) {
+    std::lock_guard<std::mutex> lock(sinkMutex(logger));
+    callback(logger) = std::move(cb);
+}
+void logWrite(Logger& logger, LogLevel level, std::string_view message,
+              std::source_location loc) noexcept {
+    const LogLevel threshold = minLevel(logger).load(std::memory_order_relaxed);
     if (level == LogLevel::Silent) {
         return;
     }
@@ -99,14 +119,14 @@ void logWrite(LogLevel level, std::string_view message, std::source_location loc
 
         LogSinkCallback cb_copy;
         {
-            std::lock_guard<std::mutex> lock(g_sink_mutex);
-            cb_copy = g_callback;
+            std::lock_guard<std::mutex> lock(sinkMutex(logger));
+            cb_copy = callback(logger);
         }
         if (cb_copy) {
             cb_copy(level, message);
         }
         if (static_cast<uint8_t>(level) >= static_cast<uint8_t>(threshold) &&
-            g_console_enabled.load(std::memory_order_relaxed)) {
+            consoleEnabled(logger).load(std::memory_order_relaxed)) {
             const std::string console_line = std::format(
                 "[CineRTX][{}][{}:{}] {}\n",
                 logLevelName(level), file, loc.line(), message);

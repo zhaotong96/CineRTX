@@ -50,51 +50,6 @@ std::string describe(const char* op, RtxResult res, const char* detail);
 RtxHdrMetadata toShimHdr(const Hdr10Metadata& hdr);
 void applyHdrDefaults(Hdr10Metadata& hdr);
 Rational chooseFrameRate(const HwTranscodeOptions& options, const MediaInfo& info);
-std::string jsonEscape(const std::string& value);
-
-namespace cuda_drv {
-inline int (*mem_alloc)(unsigned long long*, size_t) = nullptr;
-inline int (*mem_free)(unsigned long long) = nullptr;
-inline int (*mem_alloc_host)(void**, size_t) = nullptr;
-inline int (*mem_free_host)(void*) = nullptr;
-inline int (*memcpy_htod)(unsigned long long, const void*, size_t) = nullptr;
-inline int (*memcpy_dtoh)(void*, unsigned long long, size_t) = nullptr;
-inline int (*memcpy_dtoh_async)(void*, unsigned long long, size_t, void*) = nullptr;
-inline int (*memcpy_dtod_async)(unsigned long long, unsigned long long, size_t, void*) = nullptr;
-inline int (*memset_d32_async)(unsigned long long, unsigned int, size_t, void*) = nullptr;
-inline int (*stream_sync)(void*) = nullptr;
-inline bool loaded = false;
-
-inline bool init() {
-    if (loaded) return true;
-#if defined(_WIN32)
-    HMODULE h = LoadLibraryExW(L"nvcuda.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    if (!h) return false;
-    mem_alloc = reinterpret_cast<decltype(mem_alloc)>(GetProcAddress(h, "cuMemAlloc_v2"));
-    if (!mem_alloc) mem_alloc = reinterpret_cast<decltype(mem_alloc)>(GetProcAddress(h, "cuMemAlloc"));
-    mem_free = reinterpret_cast<decltype(mem_free)>(GetProcAddress(h, "cuMemFree_v2"));
-    if (!mem_free) mem_free = reinterpret_cast<decltype(mem_free)>(GetProcAddress(h, "cuMemFree"));
-    mem_alloc_host = reinterpret_cast<decltype(mem_alloc_host)>(GetProcAddress(h, "cuMemAllocHost_v2"));
-    if (!mem_alloc_host) mem_alloc_host = reinterpret_cast<decltype(mem_alloc_host)>(GetProcAddress(h, "cuMemAllocHost"));
-    mem_free_host = reinterpret_cast<decltype(mem_free_host)>(GetProcAddress(h, "cuMemFreeHost_v2"));
-    if (!mem_free_host) mem_free_host = reinterpret_cast<decltype(mem_free_host)>(GetProcAddress(h, "cuMemFreeHost"));
-    memcpy_htod = reinterpret_cast<decltype(memcpy_htod)>(GetProcAddress(h, "cuMemcpyHtoD_v2"));
-    if (!memcpy_htod) memcpy_htod = reinterpret_cast<decltype(memcpy_htod)>(GetProcAddress(h, "cuMemcpyHtoD"));
-    memcpy_dtoh = reinterpret_cast<decltype(memcpy_dtoh)>(GetProcAddress(h, "cuMemcpyDtoH_v2"));
-    if (!memcpy_dtoh) memcpy_dtoh = reinterpret_cast<decltype(memcpy_dtoh)>(GetProcAddress(h, "cuMemcpyDtoH"));
-    memcpy_dtoh_async = reinterpret_cast<decltype(memcpy_dtoh_async)>(GetProcAddress(h, "cuMemcpyDtoHAsync_v2"));
-    if (!memcpy_dtoh_async) memcpy_dtoh_async = reinterpret_cast<decltype(memcpy_dtoh_async)>(GetProcAddress(h, "cuMemcpyDtoHAsync"));
-    memcpy_dtod_async = reinterpret_cast<decltype(memcpy_dtod_async)>(GetProcAddress(h, "cuMemcpyDtoDAsync_v2"));
-    if (!memcpy_dtod_async) memcpy_dtod_async = reinterpret_cast<decltype(memcpy_dtod_async)>(GetProcAddress(h, "cuMemcpyDtoDAsync"));
-    memset_d32_async = reinterpret_cast<decltype(memset_d32_async)>(GetProcAddress(h, "cuMemsetD32Async"));
-    stream_sync = reinterpret_cast<decltype(stream_sync)>(GetProcAddress(h, "cuStreamSynchronize"));
-    loaded = (mem_alloc && mem_free && memcpy_dtoh && memcpy_dtod_async && stream_sync);
-    return loaded;
-#else
-    return false;
-#endif
-}
-}  // namespace cuda_drv
 
 // @rtx-type-justification
 // Category: NonTrivial-StateMachine
@@ -103,7 +58,7 @@ inline bool init() {
 class NvidiaTranscodeSession {
 public:
     static Result<std::unique_ptr<NvidiaTranscodeSession>> create(
-        const HwTranscodeOptions& options, bool is_remaster,
+        Logger& logger, const HwTranscodeOptions& options, bool is_remaster,
         HwTranscodeReport& report, int target_w = 0, int target_h = 0);
 
     ~NvidiaTranscodeSession() = default;
@@ -123,6 +78,24 @@ public:
     NvidiaShim& shim() { return shim_; }
     NgxRemasterBridge& bridgeLoader() { return bridge_loader_; }
     RtxNgxBridge* bridge() const { return bridge_.get(); }
+
+    // CUDA driver entry points owned by this session: resolved once from nvcuda.dll for the
+    // device work the session schedules, and released with it.  The tuple order is
+    // (mem_alloc, mem_free, mem_alloc_host, mem_free_host, memcpy_dtoh).
+    using CudaDriverApi = std::tuple<
+        int (*)(unsigned long long*, size_t),
+        int (*)(unsigned long long),
+        int (*)(void**, size_t),
+        int (*)(void*),
+        int (*)(void*, unsigned long long, size_t)>;
+    bool initCudaDriver();
+    [[nodiscard]] bool cudaDriverLoaded() const noexcept { return cuda_driver_loaded_; }
+    [[nodiscard]] auto cudaMemAlloc() const noexcept { return std::get<0>(cuda_driver_); }
+    [[nodiscard]] auto cudaMemFree() const noexcept { return std::get<1>(cuda_driver_); }
+    [[nodiscard]] auto cudaMemAllocHost() const noexcept { return std::get<2>(cuda_driver_); }
+    [[nodiscard]] auto cudaMemFreeHost() const noexcept { return std::get<3>(cuda_driver_); }
+    [[nodiscard]] auto cudaMemcpyDtoH() const noexcept { return std::get<4>(cuda_driver_); }
+
     RtxDecoder* decoder() const { return decoder_.get(); }
     RtxEncoder* encoder() const { return encoder_.get(); }
     FfmpegDemuxer* demuxer() const { return demuxer_.get(); }
@@ -136,7 +109,7 @@ public:
     bool copyAudioEnabled() const noexcept { return options_.copy_audio; }
     bool isPassthroughPacket(const Packet& p) const noexcept {
         return isAudioPacket(p) || std::any_of(info_.passthrough_streams.begin(), info_.passthrough_streams.end(),
-                                               [&p](const PassthroughStreamInfo& s) { const auto& [idx, ct, cid, cn, tb, op] = s; (void)ct; (void)cid; (void)cn; (void)tb; (void)op; return idx == p.stream_index; });
+                                               [&p](const PassthroughStreamInfo& s) { return std::get<0>(s) == p.stream_index; });
     }
     void setMeasuredCll(uint32_t max_cll_nits, uint32_t max_fall_nits) {
         if (max_cll_nits > 0) hdr_.cll.first = static_cast<uint16_t>(std::min<uint32_t>(max_cll_nits, 65535));
@@ -155,28 +128,24 @@ public:
     }
     uint64_t previewDevicePointer(uint32_t slot) const noexcept { return slot < 3 ? preview_ring_[slot] : 0; }
     uint32_t previewPitch() const noexcept { return preview_pitch_; }
-    int audioStreamIndex() const noexcept { return info_.primary_audio_index; }
     bool isMuxerOpen() const noexcept { return muxer_ != nullptr; }
     Result<void> writeAudioPacket(const Packet& packet) {
         if (!muxer_) return err(ErrorCode::State, "muxer is not open");
         return muxer_->writePacket(packet);
     }
-    const MediaInfo& outputInfo() const { return output_info_; }
     const Rational& frameRate() const { return frame_rate_; }
-    const Hdr10Metadata& hdr() const { return hdr_; }
     CpuVideoEncoder* cpuEncoder() const noexcept { return cpu_encoder_.get(); }
-    bool useCpuEncoder() const noexcept { return options_.use_cpu_encoder; }
 
 private:
     NvidiaTranscodeSession() = default;
-    Result<void> configure(const HwTranscodeOptions& options, bool is_remaster,
+    Result<void> configure(Logger& logger, const HwTranscodeOptions& options, bool is_remaster,
                            HwTranscodeReport& report, int target_w = 0, int target_h = 0);
     Result<void> configureHdrAndBridge(HwTranscodeReport& report, int clamped_nits);
     Result<void> configureDecoder(int source_depth);
 
-    using DecoderHandle = std::unique_ptr<RtxDecoder, std::function<void(RtxDecoder*)>>;
-    using EncoderHandle = std::unique_ptr<RtxEncoder, std::function<void(RtxEncoder*)>>;
-    using BridgeHandle = std::unique_ptr<RtxNgxBridge, std::function<void(RtxNgxBridge*)>>;
+    using DecoderHandle = std::unique_ptr<RtxDecoder, std::move_only_function<void(RtxDecoder*)>>;
+    using EncoderHandle = std::unique_ptr<RtxEncoder, std::move_only_function<void(RtxEncoder*)>>;
+    using BridgeHandle = std::unique_ptr<RtxNgxBridge, std::move_only_function<void(RtxNgxBridge*)>>;
 
     HwTranscodeOptions options_{};
     bool is_remaster_ = false;
@@ -197,6 +166,8 @@ private:
     std::unique_ptr<FfmpegMuxer> muxer_;
     std::mutex muxer_mutex_;
     RtxNgxBridgeConfig bridge_config_{};
+    CudaDriverApi cuda_driver_{};
+    bool cuda_driver_loaded_ = false;
     uint64_t preview_ring_[3] = {0, 0, 0};
     uint32_t preview_pitch_ = 0;
     int measured_max_cll_nits_ = 0;
@@ -212,7 +183,7 @@ using PendingEncodeItem = std::tuple<RtxNgxRemasterOutput, int64_t, std::vector<
 // Invariant: bridge_ 释放前必须先排空重制槽位并归还全部预览借用资源。
 class RemasterPipeline {
 public:
-    explicit RemasterPipeline(const HwTranscodeOptions& options);
+    explicit RemasterPipeline(Logger& logger, const HwTranscodeOptions& options);
     ~RemasterPipeline();
 
     Result<HwTranscodeReport> run();
@@ -236,6 +207,7 @@ public:
     Result<void> flushAndFinalizePipeline();
 
 private:
+    Logger& logger_;
     HwTranscodeOptions options_;
     HwTranscodeReport report_;
     Clock::time_point started_;
@@ -272,18 +244,14 @@ private:
     std::condition_variable slot_free_;
     bool producer_done_ = false;
     bool consumer_failed_ = false;
-// RIFE 销毁哨兵（Phase 11.2-R Std-First）：unique_ptr<void, std::function>
+// RIFE 销毁哨兵（Phase 11.2-R Std-First）：unique_ptr<void, std::move_only_function>
 // 作用域守卫取代手写 RifeSession 类；void* 携带桥指针，析构时由宿主触发
 // destroyRife。声明位置晚于 session_，保证守卫释放时桥接会话仍然存活。
     Result<void> consumer_error_;
     uint64_t remasters_issued_ = 0;
     uint64_t encodes_completed_ = 0;
 
-#if defined(__cpp_lib_move_only_function) && __cpp_lib_move_only_function >= 202110L
     std::unique_ptr<void, std::move_only_function<void(void*)>> rife_destroy_guard_;
-#else
-    std::unique_ptr<void, std::function<void(void*)>> rife_destroy_guard_;
-#endif
     std::jthread encode_worker_;
     uint64_t fruc_out_buffer_ = 0;
     RtxNgxRemasterStats previous_stats_{};

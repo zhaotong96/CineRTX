@@ -109,7 +109,6 @@ struct RtxDecoder {
 // so the decoder must be created with exactly the same count.  A smaller
 // decoder makes cuvidDecodePicture fail with CUDA_ERROR_INVALID_VALUE as
 // soon as the stream needs more reference surfaces than we allocated.
-    bool flushed = false;
     bool failed = false;
 
     static int CUDAAPI sequenceCallback(void* user, CUVIDEOFORMAT* format);
@@ -603,7 +602,6 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_shim_decoder_reset(RtxDecoder* decoder)
         decoder->free_slots.push_back(index);
     }
     decoder->end_of_stream = false;
-    decoder->flushed = false;
     CUVIDSOURCEDATAPACKET packet{};
     packet.flags = CUVID_PKT_DISCONTINUITY;
 // 与终态 flush 同一裁决：回调失败后的解析器状态未定义，复位同样拒绝。
@@ -624,7 +622,7 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL
 rtx_shim_decoder_release_frame(RtxDecoder* decoder, uint64_t slot_index) {
     if (decoder == nullptr) {
         return RTX_ERR_INVALID_ARGUMENT;
-// 3. 非终态：清零 end_of_stream 与 flushed，submit/receive 立即可用。
+// 3. 非终态：清零 end_of_stream，submit/receive 立即可用。
     }
     if (slot_index >= decoder->slots.size()) {
 // 4. 提交 CUVID_PKT_DISCONTINUITY（0x04）空包：解析器据此复位参考帧状态，

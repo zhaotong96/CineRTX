@@ -17,6 +17,7 @@
 
 #include "workstation_canvas.h"
 #include "rtx/geometry.h"
+#include "rtx/json.h"
 #include "rtx/ui_node.h"
 
 using rtx::gui::computeViewportVsrTarget;
@@ -209,30 +210,23 @@ RTX_TEST(gui_probe_media_file) {
     RTX_CHECK(!eok);
     RTX_CHECK_EQ(ew, 1920);
 }
-RTX_TEST(gui_active_vsr_target_state) {
-    rtx::gui::storeActiveVsrTarget({1216, 2160, 1.6875, true});
-    const auto& [tw, th, sc, act] = rtx::gui::activeVsrTarget();
-    RTX_CHECK_EQ(sc, 1.6875);
-    RTX_CHECK_EQ(tw, 1216);
-    RTX_CHECK_EQ(th, 2160);
-    RTX_CHECK(act);
-}
 RTX_TEST(gui_flicks_timecode_format) {
     using namespace std::chrono;
     const int64_t dur_flicks = duration_cast<rtx::Flicks>(seconds(30)).count();
+    rtx::LanguageState lang_state = rtx::makeLanguageState();
 
-    const std::wstring zero = formatFlicksTimecode(0, dur_flicks);
+    const std::wstring zero = formatFlicksTimecode(lang_state, 0, dur_flicks);
     RTX_CHECK(zero.find(L"SMPTE 00:00:00:00") != std::wstring::npos);
     RTX_CHECK(zero.find(L"0 Flicks") != std::wstring::npos);
     RTX_CHECK(zero.find(L"706,305,600,000 Hz") != std::wstring::npos);
 
     const int64_t mid_flicks = duration_cast<rtx::Flicks>(milliseconds(1500)).count();
-    const std::wstring mid = formatFlicksTimecode(mid_flicks, dur_flicks);
+    const std::wstring mid = formatFlicksTimecode(lang_state, mid_flicks, dur_flicks);
     RTX_CHECK(mid.find(L"SMPTE 00:00:01:12") != std::wstring::npos);
     RTX_CHECK(mid.find(L"1059458400000 Flicks") != std::wstring::npos);
 
     const int64_t past_flicks = duration_cast<rtx::Flicks>(milliseconds(99999)).count();
-    const std::wstring past = formatFlicksTimecode(past_flicks, dur_flicks);
+    const std::wstring past = formatFlicksTimecode(lang_state, past_flicks, dur_flicks);
     RTX_CHECK(past.find(L"SMPTE 00:00:30:00") != std::wstring::npos);
 }
 #include "rtx/job_queue.h"
@@ -256,7 +250,8 @@ RTX_TEST(test_encoder_job_queue_heterogeneous_dynamic_mutation) {
     std::vector<ExecutedJob> executed;
     std::mutex exec_mtx;
 
-    rtx::EncoderJobQueue queue([&](const rtx::HwTranscodeOptions& opts) -> rtx::Result<rtx::HwTranscodeReport> {
+    rtx::Logger logger = rtx::makeLogger();
+    rtx::EncoderJobQueue queue(logger, [&](const rtx::HwTranscodeOptions& opts) -> rtx::Result<rtx::HwTranscodeReport> {
         {
             std::lock_guard<std::mutex> lk(exec_mtx);
             rtx::TranscodeProfile p{};
@@ -408,7 +403,9 @@ RTX_TEST(gui_preview_viewport_composition_swapchain_live) {
                                 nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     RTX_REQUIRE(host != nullptr);
     {
-        auto vp_res = rtx::gui::PreviewViewport::create(host, 320, 180);
+        rtx::gui::DeferredRetirementPool deferred_pool{};
+        rtx::Logger logger = rtx::makeLogger();
+        auto vp_res = rtx::gui::PreviewViewport::create(logger, host, 320, 180, deferred_pool);
         RTX_REQUIRE(vp_res.has_value());
         D3D12_HEAP_PROPERTIES heap_props{};
         heap_props.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -462,7 +459,8 @@ RTX_TEST(gui_job_queue_enqueue_and_worker_real_transcode) {
         std::filesystem::temp_directory_path() / "cinertx_p13r2_e2e_out.mp4";
     std::error_code ec;
     std::filesystem::remove(out_file, ec);
-    rtx::EncoderJobQueue queue;
+    rtx::Logger logger = rtx::makeLogger();
+    rtx::EncoderJobQueue queue(logger);
     rtx::TranscodeProfile profile{};
     profile.input = rtx::str::pathToUtf8(fixture);
     profile.output = rtx::str::pathToUtf8(out_file);
@@ -675,7 +673,8 @@ RTX_TEST(gui_job_queue_concurrent_pool_and_vram_retry_gate) {
         return rtx::HwTranscodeReport{};
     };
 
-    rtx::EncoderJobQueue queue(runner);
+    rtx::Logger logger = rtx::makeLogger();
+    rtx::EncoderJobQueue queue(logger, runner);
     queue.setMaxConcurrentJobs(2u);
     rtx::TranscodeProfile profile_a{};
     profile_a.input = "clipA.mp4";
@@ -722,7 +721,7 @@ RTX_TEST(gui_job_queue_concurrent_pool_and_vram_retry_gate) {
     // A single-slot pool serialises: two jobs never overlap.
     peak.store(0);
     active.store(0);
-    rtx::EncoderJobQueue serial(runner);
+    rtx::EncoderJobQueue serial(logger, runner);
     serial.setMaxConcurrentJobs(1u);
     RTX_REQUIRE(serial.enqueueJob({std::filesystem::path("clipC.mp4")}, profile_a).has_value());
     RTX_REQUIRE(serial.enqueueJob({std::filesystem::path("clipD.mp4")}, profile_b).has_value());
@@ -744,7 +743,8 @@ RTX_TEST(gui_drop_then_switch_120rife_queue_isolation) {
     RTX_CHECK_EQ(rtx::gui::fpsModeIndexFromString("120-rife"), 4);
     RTX_CHECK_EQ(rtx::gui::fpsModeIndexFromString("unknown"), 1);
 
-    rtx::EncoderJobQueue queue;
+    rtx::Logger logger = rtx::makeLogger();
+    rtx::EncoderJobQueue queue(logger);
     rtx::TranscodeProfile default_prof{};
     default_prof.fps_mode = "60-nvofa";
     auto idA = queue.enqueueJob({std::filesystem::path("clipA.mp4")}, default_prof);
@@ -808,14 +808,15 @@ RTX_TEST(dag_contract_validation_and_auto_tonemap) {
 }
 
 RTX_TEST(i18n_vformat_and_relayout_flag) {
-    const rtx::Language orig = rtx::currentLanguage();
+    rtx::LanguageState lang_state = rtx::makeLanguageState();
+    const rtx::Language orig = rtx::currentLanguage(lang_state);
     const rtx::Language toggled = (orig == rtx::Language::Zh) ? rtx::Language::En : rtx::Language::Zh;
-    rtx::setLanguage(toggled);
-    RTX_CHECK(rtx::currentLanguage() == toggled);
-    const std::string title = rtx::formatI18n(rtx::StrId::AppTitle);
+    rtx::setLanguage(lang_state, toggled);
+    RTX_CHECK(rtx::currentLanguage(lang_state) == toggled);
+    const std::string title = rtx::formatI18n(lang_state, rtx::StrId::AppTitle);
     RTX_CHECK(!title.empty());
-    rtx::setLanguage(orig);
-    RTX_CHECK(rtx::currentLanguage() == orig);
+    rtx::setLanguage(lang_state, orig);
+    RTX_CHECK(rtx::currentLanguage(lang_state) == orig);
 }
 
 RTX_TEST(pipeline_card_track_matches_engine_plan_topology) {
@@ -898,7 +899,7 @@ RTX_TEST(pipeline_card_drag_never_rebuilds_gpu_resources) {
     const std::uint64_t rebuilds = app.pipelineRebuilds;
     auto candidate = rtx::gui::pipelineTrackStages(app.profile);
     std::swap(candidate[1], candidate[2]);  // WM_LBUTTONDOWN + WM_MOUSEMOVE on the VSR/FG pair
-    const auto cards = rtx::gui::pipelineCardNodes(candidate);
+    const auto cards = rtx::gui::pipelineCardNodes(app.language, candidate);
     RTX_CHECK(cards[0].kind == rtx::ui::UiNodeKind::PipelineCard);
     RTX_CHECK(!cards[0].draggable);
     RTX_CHECK(cards[1].draggable);
@@ -922,12 +923,22 @@ RTX_TEST(pipeline_card_drag_never_rebuilds_gpu_resources) {
 
 RTX_TEST(pipeline_card_schema_exports_shared_model) {
     const std::string schema = rtx::exportSchemaJson();
-    RTX_CHECK(schema.find("\"pipeline\"") != std::string::npos);
-    RTX_CHECK(schema.find("\"stage\": \"decode\"") != std::string::npos);
-    RTX_CHECK(schema.find("\"stage\": \"vsr\"") != std::string::npos);
-    RTX_CHECK(schema.find("\"draggable\": true") != std::string::npos);
-    RTX_CHECK(schema.find("\"vsr-first\": [\"decode\", \"vsr\", \"fruc\", \"truehdr\", \"lut3d\", \"encode\"]") !=
-             std::string::npos);
-    RTX_CHECK(schema.find("\"fg-first\": [\"decode\", \"fruc\", \"vsr\", \"truehdr\", \"lut3d\", \"encode\"]") !=
-             std::string::npos);
+    const auto doc = rtx::json::parseJson(schema);
+    RTX_REQUIRE(doc.has_value());
+    RTX_REQUIRE((*doc).contains("pipeline"));
+    const rtx::json::Json& pipeline = (*doc)["pipeline"];
+    RTX_REQUIRE(pipeline.contains("cards"));
+    RTX_REQUIRE(pipeline.contains("orders"));
+    const std::vector<std::string> expected_stages{
+        "decode", "vsr", "fruc", "truehdr", "lut3d", "encode"};
+    std::vector<std::string> stages;
+    for (const auto& card : pipeline["cards"]) {
+        stages.push_back(card["stage"].get<std::string>());
+    }
+    RTX_CHECK_EQ(stages, expected_stages);
+    RTX_CHECK_EQ(pipeline["cards"][1]["draggable"].get<bool>(), true);
+    RTX_CHECK_EQ(pipeline["cards"][0]["draggable"].get<bool>(), false);
+    RTX_CHECK_EQ(pipeline["orders"]["vsr-first"].get<std::vector<std::string>>(), expected_stages);
+    RTX_CHECK_EQ(pipeline["orders"]["fg-first"].get<std::vector<std::string>>(),
+                 (std::vector<std::string>{"decode", "fruc", "vsr", "truehdr", "lut3d", "encode"}));
 }

@@ -25,6 +25,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 
+#include "rtx/json.h"
 #include "rtx/sys_dynload.h"
 
 namespace {
@@ -198,9 +199,13 @@ RTX_TEST(webui_server_serves_http_contract) {
         "Origin: http://127.0.0.1:" + std::to_string(port) + "\r\nSec-Fetch-Site: same-origin\r\n";
     RTX_CHECK(hasStatus(put(port, "/api/state", "{\"ui\":{}}", local_origin), 200));
 
-    // A "running" job persisted before a crash is reset at startup.
+    // A "running" job persisted before a crash is reset at startup. The state
+    // document is a JSON DOM now, so assert the value, not the byte layout.
     const std::string api_state = get(port, "/api/state");
-    RTX_CHECK(api_state.find("\"job\":{\"status\":\"idle\"") != std::string::npos);
+    const std::string api_body = api_state.substr(api_state.find("\r\n\r\n") + 4);
+    const auto api_doc = rtx::json::parseJson(api_body);
+    RTX_REQUIRE(api_doc);
+    RTX_CHECK((*api_doc)["state"]["runtime"]["job"]["status"] == "idle");
 
     // Pending queue entries survive a restart (status and input are JSON strings).
     if (have_fixture) {

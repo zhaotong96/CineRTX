@@ -5,6 +5,7 @@
 
 #include <filesystem>
 
+#include "rtx/logger.h"
 #include "rtx/playback_enhance.h"
 
 namespace rtx {
@@ -15,6 +16,6 @@ namespace rtx {
 // A non-empty output path records the presented stream as a fragmented MP4 that a browser can play while it grows.
 [[nodiscard]] int runPlaybackOnce(const std::filesystem::path& media, const PlayerEnhancement& gears, int seconds,
                                   const std::filesystem::path& snapshot, const std::filesystem::path& preview,
-                                  const std::filesystem::path& output, bool json);
+                                  const std::filesystem::path& output, bool json, Logger& logger);
 
 }  // namespace rtx

@@ -88,9 +88,6 @@ private:
     Result<MediaInfo> finishOpen(const std::filesystem::path& path);
     void configureBitstreamFilter(const char* name);
     void drainBitstreamFilter();
-    int64_t projectWithTimebase(const AVPacket& source, Rational time_base,
-                                FlicksDriftCompensator& drift,
-                                FlicksMonotonicGuard& guard, bool* valid) noexcept;
     int64_t projectVideoPtsToFlicks(int64_t pts, Rational time_base,
                                     FlicksDriftCompensator& drift, bool* valid) noexcept;
     Packet convertPacket(const AVPacket& source);
@@ -107,11 +104,7 @@ private:
     std::vector<std::string> warnings_;
     MediaInfo info_;
     FlicksDriftCompensator video_drift_;
-    FlicksDriftCompensator audio_drift_;
     FlicksMonotonicGuard video_guard_;
-    FlicksMonotonicGuard audio_guard_;
-    int64_t last_audio_flicks_ = 0;
-    bool last_audio_flicks_valid_ = false;
     int video_stream_ = -1;
     int audio_stream_ = -1;
     std::vector<int> passthrough_indices_;
@@ -145,18 +138,12 @@ private:
     void close() noexcept;
 
     std::mutex muxer_mutex_;
-    AVStream* audio_stream_ = nullptr;
-    int audio_stream_index_ = -1;
-    int src_audio_stream_index_ = -1;
-    Rational in_audio_time_base_{1, 48000};
-    Rational out_audio_time_base_{1, 48000};
     // (source_stream_index, output_av_stream, monotonic_timestamp_guard)
     std::vector<std::tuple<int, AVStream*, StreamTimestampGuard>> passthrough_streams_;
     // Phase 13 (Wave B-A / 79_): (source_stream_index, output_av_stream, opaque_state, monotonic_timestamp_guard)
-    std::vector<std::tuple<int, AVStream*, std::shared_ptr<void>, StreamTimestampGuard>> audio_transcoders_;
-    std::vector<std::tuple<int, AVStream*, std::shared_ptr<void>, StreamTimestampGuard>> subtitle_transcoders_;
+    std::vector<std::tuple<int, AVStream*, std::unique_ptr<void, void (*)(void*)>, StreamTimestampGuard>> audio_transcoders_;
+    std::vector<std::tuple<int, AVStream*, std::unique_ptr<void, void (*)(void*)>, StreamTimestampGuard>> subtitle_transcoders_;
     StreamTimestampGuard video_guard_ = makeTimestampGuard();
-    std::vector<std::string> warnings_;
     std::vector<uint8_t>* memory_target_ = nullptr;
     std::string memory_format_;
     std::shared_ptr<void> memory_avio_;
@@ -164,7 +151,6 @@ private:
     AVStream* stream_ = nullptr;
     AVPacket* packet_ = nullptr;
     std::string container_;
-    Hdr10Metadata hdr_{};
     bool annex_b_ = false;
     bool opened_ = false;
 };

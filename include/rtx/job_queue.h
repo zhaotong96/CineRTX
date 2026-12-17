@@ -17,7 +17,9 @@
 #include <unordered_map>
 #include <vector>
 
+#include "rtx/enum_reflection.h"
 #include "rtx/hw_transcode.h"
+#include "rtx/logger.h"
 #include "rtx/param_schema.h"
 #include "rtx/status.h"
 
@@ -27,6 +29,13 @@ enum class JobOutputMode : uint8_t {
     BatchSeparate = 0,  // Independent .mp4 per input
     MergeConcat   = 1,  // Seamless single-.mp4 concat/merge
 };
+// magic_enum reflects the complete enumerator set; the mode is a two-state
+// switch and its integer values are stored in the per-job mode map.
+static_assert(magic_enum::enum_count<JobOutputMode>() == 2,
+              "JobOutputMode is a two-state switch");
+static_assert(static_cast<uint8_t>(JobOutputMode::BatchSeparate) == 0 &&
+                  static_cast<uint8_t>(JobOutputMode::MergeConcat) == 1,
+              "JobOutputMode integer values are part of the queue contract");
 
 enum class JobStatus : uint8_t {
     Pending   = 0,  // Queued; profile and file list are freely editable
@@ -57,17 +66,11 @@ using EncoderJob = std::tuple<
     std::string, std::vector<HwTranscodeReport>>;
 
 [[nodiscard]] inline uint64_t encoderJobId(const EncoderJob& j) noexcept {
-    const auto& [id, nm, in, eo, od, pr, st, fi, fp, tp, fps, el, em, fr] = j;
-    (void)nm;(void)in;(void)eo;(void)od;(void)pr;(void)st;(void)fi;(void)fp;(void)tp;(void)fps;(void)el;(void)em;(void)fr;
-    return id;
+    return std::get<0>(j);
 }
 [[nodiscard]] inline JobStatus encoderJobStatus(const EncoderJob& j) noexcept {
-    const auto& [id, nm, in, eo, od, pr, st, fi, fp, tp, fps, el, em, fr] = j;
-    (void)id;(void)nm;(void)in;(void)eo;(void)od;(void)pr;(void)fi;(void)fp;(void)tp;(void)fps;(void)el;(void)em;(void)fr;
-    return st;
+    return std::get<6>(j);
 }
-[[nodiscard]] std::string formatEncoderJobSummary(const EncoderJob& job);
-[[nodiscard]] std::string encoderJobToJson(const EncoderJob& job);
 [[nodiscard]] bool areConcatInputsHomogeneous(std::span<const std::filesystem::path> inputs);
 
 enum class JobQueueEventKind : uint8_t {
@@ -80,6 +83,11 @@ enum class JobQueueEventKind : uint8_t {
     JobFinished,
     QueueIdle,
 };
+// Consumers switch on the kind (WebUI) or forward it as a window message
+// token (Win32); magic_enum reflects the complete enumerator set so additions
+// are visible here.
+static_assert(magic_enum::enum_count<JobQueueEventKind>() == 8,
+              "JobQueueEventKind must stay in sync with its consumers");
 
 // Phase 12 (Wave 12.2-C): standard tuple alias replaces passive JobQueueEvent wrapper.
 using JobQueueEvent = std::tuple<JobQueueEventKind, uint64_t, EncoderJob>;
@@ -91,9 +99,9 @@ using JobQueueEvent = std::tuple<JobQueueEventKind, uint64_t, EncoderJob>;
 class EncoderJobQueue {
 public:
     using EventCallback = std::function<void(const JobQueueEvent&)>;
-    using RunnerFunc = std::function<Result<HwTranscodeReport>(const HwTranscodeOptions&)>;
+    using RunnerFunc = std::move_only_function<Result<HwTranscodeReport>(const HwTranscodeOptions&)>;
 
-    explicit EncoderJobQueue(RunnerFunc custom_runner = nullptr);
+    explicit EncoderJobQueue(Logger& logger, RunnerFunc custom_runner = nullptr);
     ~EncoderJobQueue() noexcept;
 
     EncoderJobQueue(const EncoderJobQueue&) = delete;
@@ -126,6 +134,12 @@ public:
     // Phase 13 (Wave 4-B): Transcode preview compute gate (bypass preview readback when disabled)
     void setPreviewEnabled(bool enabled) noexcept { preview_enabled_.store(enabled, std::memory_order_relaxed); }
     [[nodiscard]] bool isPreviewEnabled() const noexcept { return preview_enabled_.load(std::memory_order_relaxed); }
+
+    // Hands the active-preview rendezvous to every transcode run; the caller owns the monitor
+    // and must keep it alive while the queue runs.
+    void setPreviewMonitor(ActivePreviewMonitor* monitor) noexcept {
+        preview_monitor_.store(monitor, std::memory_order_relaxed);
+    }
 
     void startWorker();
     void skipCurrentJob();
@@ -166,6 +180,7 @@ private:
     std::deque<EncoderJob> jobs_;
     std::unordered_map<uint64_t, JobOutputMode> job_modes_;
     std::atomic<bool> preview_enabled_{true};
+    std::atomic<ActivePreviewMonitor*> preview_monitor_{nullptr};
     uint64_t next_job_id_ = 1;
 
     std::atomic<bool> worker_active_{false};
@@ -177,6 +192,7 @@ private:
     std::vector<std::thread> worker_threads_;
     std::vector<std::atomic<bool>*> running_cancel_;  // mutex_-guarded; flags owned by worker stacks
 
+    Logger& logger_;
     RunnerFunc runner_;
     EventCallback on_event_;
 };

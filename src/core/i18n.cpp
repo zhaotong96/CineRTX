@@ -3,6 +3,7 @@
 //
 // Runtime access to the configure-time generated static localisation tables.
 
+#include "rtx/json.h"
 #include "rtx/logger.h"
 #include "rtx/string_utils.h"
 #include "rtx/detail/i18n_catalog.h"
@@ -37,6 +38,11 @@ static_assert(std::size(detail::kLanguageTokens) == static_cast<size_t>(Language
               "i18n language token table must match Language");
 static_assert(std::size(detail::kStrIdNames) == kStrIdCount,
               "i18n identifier table size mismatch");
+// Language::Count is a sentinel, so magic_enum reflects one more enumerator
+// than there are locale rows.
+static_assert(magic_enum::enum_count<Language>() == std::size(detail::kLocaleTags) + 1 &&
+                  magic_enum::enum_count<Language>() == std::size(detail::kLanguageTokens) + 1,
+              "i18n locale tables must cover every Language enumerator (Count excluded)");
 
 void appendCodePoint(std::string& out, uint32_t code_point) {
     if (code_point <= 0x7F) {
@@ -79,6 +85,8 @@ std::string toUtf8(const wchar_t* text) {
     return out;
 }
 
+}  // namespace
+
 // Maps the Windows UI locale onto the catalogue; unknown locales fall back to English.
 Language detectSystemLanguage() noexcept {
 #if defined(_WIN32)
@@ -95,24 +103,24 @@ Language detectSystemLanguage() noexcept {
 #endif
 }
 
-std::atomic<Language> g_language{detectSystemLanguage()};
-std::string escapeJsonUtf8(std::string_view input) { return rtx::str::escapeJson(input); }
-}  // namespace
-
-Language currentLanguage() noexcept {
-    return g_language.load(std::memory_order_relaxed);
+LanguageState makeLanguageState() noexcept {
+    return LanguageState{detectSystemLanguage()};
 }
 
-void setLanguage(Language language) noexcept {
+Language currentLanguage(const LanguageState& state) noexcept {
+    return state.load(std::memory_order_relaxed);
+}
+
+void setLanguage(LanguageState& state, Language language) noexcept {
     if (static_cast<size_t>(language) < static_cast<size_t>(Language::Count)) {
-        g_language.store(language, std::memory_order_relaxed);
+        state.store(language, std::memory_order_relaxed);
     }
 }
-Language toggleLanguage() noexcept {
+Language toggleLanguage(LanguageState& state) noexcept {
     const size_t count = static_cast<size_t>(Language::Count);
-    const size_t next = (static_cast<size_t>(currentLanguage()) + 1) % count;
+    const size_t next = (static_cast<size_t>(currentLanguage(state)) + 1) % count;
     const Language language = static_cast<Language>(next);
-    setLanguage(language);
+    setLanguage(state, language);
     return language;
 }
 const char* languageTag(Language language) noexcept {
@@ -155,8 +163,8 @@ Result<Language> parseLanguage(std::string_view tag) {
     return err(ErrorCode::InvalidArgument, "unknown language tag",
                std::string(tag));
 }
-std::wstring_view trWView(StrId id) noexcept {
-    return trW(id);
+std::wstring_view trWView(const LanguageState& state, StrId id) noexcept {
+    return trW(state, id);
 }
 std::string_view strIdNameView(StrId id) noexcept {
     const size_t index = static_cast<size_t>(id);
@@ -165,16 +173,16 @@ std::string_view strIdNameView(StrId id) noexcept {
     }
     return detail::kStrIdNames[index];
 }
-const wchar_t* trW(StrId id) noexcept {
+const wchar_t* trW(const LanguageState& state, StrId id) noexcept {
     const size_t index = static_cast<size_t>(id);
     if (index >= kStrIdCount) {
         return L"";
     }
-    const size_t language = static_cast<size_t>(currentLanguage());
+    const size_t language = static_cast<size_t>(currentLanguage(state));
     const wchar_t* text = detail::kTableW[language][index];
     return text != nullptr ? text : L"";
 }
-std::string tr(StrId id) { return toUtf8(trW(id)); }
+std::string tr(const LanguageState& state, StrId id) { return toUtf8(trW(state, id)); }
 
 std::string trForLanguage(Language language, StrId id) {
     const size_t index = static_cast<size_t>(id);
@@ -209,25 +217,18 @@ StrId strIdForError(ErrorCode code) noexcept {
     }
 }
 std::string exportI18nJson() {
-    std::string out = "{\n";
+    rtx::json::Json out = rtx::json::Json::object();
     const size_t language_count = static_cast<size_t>(Language::Count);
     for (size_t language_index = 0; language_index < language_count; ++language_index) {
         const Language language = static_cast<Language>(language_index);
-        out += "    \"";
-        out += languageTag(language);
-        out += "\": {\n";
+        rtx::json::Json entries = rtx::json::Json::object();
         for (size_t i = 0; i < kStrIdCount; ++i) {
             const StrId id = static_cast<StrId>(i);
-            out += "      \"";
-            out += strIdName(id);
-            out += "\": \"";
-            out += escapeJsonUtf8(trForLanguage(language, id));
-            out += (i + 1 < kStrIdCount) ? "\",\n" : "\"\n";
+            entries[std::string(strIdName(id))] = trForLanguage(language, id);
         }
-        out += (language_index + 1 < language_count) ? "    },\n" : "    }\n";
+        out[std::string(languageTag(language))] = std::move(entries);
     }
-    out += "  }";
-    return out;
+    return rtx::json::dumpJson(out).value_or("{}");
 }
 
 std::string_view formatI18nTemplate(
@@ -340,9 +341,10 @@ std::string_view formatI18nTemplate(
 }
 
 std::string formatI18nNamed(
+    const LanguageState& state,
     StrId id,
     std::span<const std::pair<std::string_view, std::string_view>> args) {
-    const std::string text = tr(id);
+    const std::string text = tr(state, id);
     size_t capacity = text.size() + 1;
     for (const auto& [name, value] : args) {
         std::string token;

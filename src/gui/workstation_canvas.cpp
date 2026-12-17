@@ -312,7 +312,7 @@ LRESULT CALLBACK pipelineCanvasProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
                 const auto [applied, reason] = applyPipelineCardDrop(app.profile, app.pipelineDragOrder);
                 rtx::sys::setDlgItemTextW(
                     rtx::sys::getParent(hwnd), IDC_LBL_STATUS,
-                    applied ? L"" : rtx::trW(pipelineRejectStrId(reason)));
+                    applied ? L"" : rtx::trW(app.language, pipelineRejectStrId(reason)));
                 app.pipelineDragIndex = -1;
                 rtx::sys::releaseCapture();
                 rtx::sys::invalidateRect(hwnd, nullptr, FALSE);
@@ -330,35 +330,31 @@ LRESULT CALLBACK pipelineCanvasProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
 }
 }  // namespace
 
-const wchar_t* chromeText(ChromeText id) noexcept {
+const wchar_t* chromeText(const rtx::LanguageState& language, ChromeText id) noexcept {
     switch (id) {
-        case ChromeText::WsEncoder: return rtx::trW(rtx::StrId::GuiWorkspaceEncoder);
-        case ChromeText::WsPlayer: return rtx::trW(rtx::StrId::GuiWorkspacePlayer);
-        case ChromeText::WsNle: return rtx::trW(rtx::StrId::GuiWorkspaceNle);
-        case ChromeText::PresetsTitle: return rtx::trW(rtx::StrId::GuiPresetsTitle);
-        case ChromeText::PresetMaster: return rtx::trW(rtx::StrId::GuiPresetMaster);
-        case ChromeText::PresetRife: return rtx::trW(rtx::StrId::GuiPresetRife);
-        case ChromeText::PresetEsports: return rtx::trW(rtx::StrId::GuiPresetEsports);
-        case ChromeText::PresetCompat: return rtx::trW(rtx::StrId::GuiPresetCompat);
-        case ChromeText::PresetNative: return rtx::trW(rtx::StrId::GuiPresetNative);
-        case ChromeText::QueueTitle: return rtx::trW(rtx::StrId::GuiQueueTitle);
-        case ChromeText::QueueAdd: return rtx::trW(rtx::StrId::GuiQueueAdd);
-        case ChromeText::QueueRemove: return rtx::trW(rtx::StrId::GuiQueueRemove);
-        case ChromeText::QueueClear: return rtx::trW(rtx::StrId::GuiQueueClear);
-        case ChromeText::BinTitle: return rtx::trW(rtx::StrId::GuiBinTitle);
-        case ChromeText::MarkIn: return rtx::trW(rtx::StrId::GuiMarkIn);
-        case ChromeText::MarkOut: return rtx::trW(rtx::StrId::GuiMarkOut);
-        case ChromeText::Razor: return rtx::trW(rtx::StrId::GuiRazor);
-        case ChromeText::StepBack: return rtx::trW(rtx::StrId::GuiStepBack);
-        case ChromeText::StepFwd: return rtx::trW(rtx::StrId::GuiStepForward);
-        case ChromeText::SendEncoder: return rtx::trW(rtx::StrId::GuiSendEncoder);
-        case ChromeText::Probe: return rtx::trW(rtx::StrId::GuiProbe);
-        case ChromeText::LangButton: return rtx::trW(rtx::StrId::GuiLanguageToggle);
-        case ChromeText::Play: return rtx::trW(rtx::StrId::GuiPlay);
-        case ChromeText::Pause: return rtx::trW(rtx::StrId::GuiPause);
-        case ChromeText::FullscreenHint: return rtx::trW(rtx::StrId::GuiFullscreenHint);
-        case ChromeText::TimelineTitle: return rtx::trW(rtx::StrId::GuiTimelineTitle);
-        case ChromeText::Subtitle: return rtx::trW(rtx::StrId::GuiSubtitle);
+        case ChromeText::WsEncoder: return rtx::trW(language, rtx::StrId::GuiWorkspaceEncoder);
+        case ChromeText::WsPlayer: return rtx::trW(language, rtx::StrId::GuiWorkspacePlayer);
+        case ChromeText::WsNle: return rtx::trW(language, rtx::StrId::GuiWorkspaceNle);
+        case ChromeText::PresetMaster: return rtx::trW(language, rtx::StrId::GuiPresetMaster);
+        case ChromeText::PresetRife: return rtx::trW(language, rtx::StrId::GuiPresetRife);
+        case ChromeText::PresetEsports: return rtx::trW(language, rtx::StrId::GuiPresetEsports);
+        case ChromeText::PresetCompat: return rtx::trW(language, rtx::StrId::GuiPresetCompat);
+        case ChromeText::PresetNative: return rtx::trW(language, rtx::StrId::GuiPresetNative);
+        case ChromeText::QueueAdd: return rtx::trW(language, rtx::StrId::GuiQueueAdd);
+        case ChromeText::QueueRemove: return rtx::trW(language, rtx::StrId::GuiQueueRemove);
+        case ChromeText::QueueClear: return rtx::trW(language, rtx::StrId::GuiQueueClear);
+        case ChromeText::MarkIn: return rtx::trW(language, rtx::StrId::GuiMarkIn);
+        case ChromeText::MarkOut: return rtx::trW(language, rtx::StrId::GuiMarkOut);
+        case ChromeText::Razor: return rtx::trW(language, rtx::StrId::GuiRazor);
+        case ChromeText::StepBack: return rtx::trW(language, rtx::StrId::GuiStepBack);
+        case ChromeText::StepFwd: return rtx::trW(language, rtx::StrId::GuiStepForward);
+        case ChromeText::SendEncoder: return rtx::trW(language, rtx::StrId::GuiSendEncoder);
+        case ChromeText::Probe: return rtx::trW(language, rtx::StrId::GuiProbe);
+        case ChromeText::LangButton: return rtx::trW(language, rtx::StrId::GuiLanguageToggle);
+        case ChromeText::Play: return rtx::trW(language, rtx::StrId::GuiPlay);
+        case ChromeText::Pause: return rtx::trW(language, rtx::StrId::GuiPause);
+        case ChromeText::FullscreenHint: return rtx::trW(language, rtx::StrId::GuiFullscreenHint);
+        case ChromeText::Subtitle: return rtx::trW(language, rtx::StrId::GuiSubtitle);
         default: return L"";
     }
 }
@@ -369,7 +365,7 @@ bool guiIsPlaying(const WorkstationApp& app) noexcept {
     return app.playing.load(std::memory_order_acquire);
 }
 const wchar_t* playbackCaption(const WorkstationApp& app) noexcept {
-    return chromeText(guiIsPlaying(app) ? ChromeText::Pause : ChromeText::Play);
+    return chromeText(app.language, guiIsPlaying(app) ? ChromeText::Pause : ChromeText::Play);
 }
 bool applyGoldenPreset(std::string_view preset_id, rtx::TranscodeProfile& profile) {
     // {id, codec, preset, resolution, vsr_enabled (-1=keep), vsr_quality, fps_mode, peak_nits (0=keep)}
@@ -395,7 +391,8 @@ bool applyGoldenPreset(std::string_view preset_id, rtx::TranscodeProfile& profil
     }
     return false;
 }
-void paintWorkspaceChrome(HDC hdc, const RECT& client, WorkspaceMode mode, HFONT font) {
+void paintWorkspaceChrome(HDC hdc, const RECT& client, WorkspaceMode mode, HFONT font,
+                          const rtx::LanguageState& language) {
     fillRect(hdc, client, kClrBg);
 
     const int dpi = rtx::sys::getDpiForWindow(rtx::sys::windowFromDC(hdc));
@@ -413,7 +410,8 @@ void paintWorkspaceChrome(HDC hdc, const RECT& client, WorkspaceMode mode, HFONT
     rtx::sys::textOutW(hdc, titleX, topbar.top + MulDiv(6, dpi, 96), L"CineRTX", 7);
     RECT subRc{titleX, topbar.top + MulDiv(26, dpi, 96), topbar.right, topbar.bottom};
     rtx::sys::setTextColor(hdc, kClrTextDim);
-    rtx::sys::drawTextW(hdc, chromeText(ChromeText::Subtitle), -1, &subRc, DT_LEFT | DT_SINGLELINE);
+    rtx::sys::drawTextW(hdc, chromeText(language, ChromeText::Subtitle), -1, &subRc,
+                        DT_LEFT | DT_SINGLELINE);
     if (old != nullptr) {
         rtx::sys::selectObject(hdc, old);
     }
@@ -532,7 +530,7 @@ void paintTimelineCanvas(HWND hwnd, const RECT& client, const rtx::NleProject& p
             ((kClrText & 0xFFu) << 16) | (kClrText & 0xFF00u) | ((kClrText >> 16) & 0xFFu);
         if (!rtx::ui::drawText(mem, text.left, text.top, text.right, text.bottom, wname,
                               static_cast<std::uint32_t>(dpi), text_rgb)) {
-            rtx::logError("ui: Direct2D text layer unavailable; timeline clip name not drawn");
+            rtx::logError(requireApp(hwnd).logger, "ui: Direct2D text layer unavailable; timeline clip name not drawn");
         }
     }
     const int64_t span = effectiveTimelineSpan(app, project);
@@ -591,12 +589,13 @@ void paintPipelineCards(HWND hwnd, const RECT& client, const WorkstationApp& app
     const int dpi = rtx::sys::getDpiForWindow(hwnd);
     const int inset = MulDiv(8, dpi, 96);
     RECT titleRc{client.left + inset, client.top, client.right, client.top + MulDiv(20, dpi, 96)};
-    drawTextView(hdc, titleRc, rtx::trWView(rtx::StrId::ParamPipelineOrder), kClrTextDim, font,
+    drawTextView(hdc, titleRc, rtx::trWView(app.language, rtx::StrId::ParamPipelineOrder),
+                 kClrTextDim, font,
                  DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     const bool dragging = app.pipelineDragIndex >= 0;
     const auto track = dragging ? app.pipelineDragOrder : pipelineTrackStages(app.profile);
-    const auto nodes = pipelineCardNodes(track);
+    const auto nodes = pipelineCardNodes(app.language, track);
     const rtx::PipelinePlan plan = rtx::evaluatePipelinePlan(
         rtx::profileToHwOptions(app.profile), 0, 0, app.profile.target_width,
         app.profile.target_height);
@@ -665,10 +664,10 @@ void runHardwareProbe(HWND hwnd) {
     const rtx::cli::ShimProbeResult probe = rtx::cli::probeShim();
     const auto& [loaded, path, err_str, abi_ver, result, diag] = probe;
     (void)path; (void)err_str; (void)abi_ver; (void)diag;
-    const std::string human = rtx::cli::formatProbeHuman(probe);
-    const std::wstring title = rtx::trW(rtx::StrId::GuiProbeDialogTitle);
+    const std::string human = rtx::cli::formatProbeHuman(requireApp(hwnd).language, probe);
+    const std::wstring title = rtx::trW(requireApp(hwnd).language, rtx::StrId::GuiProbeDialogTitle);
     const std::wstring message = utf8ToWide(human);
-    rtx::logInfo("hardware probe: result=" + std::to_string(result) + " loaded=" +
+    rtx::logInfo(requireApp(hwnd).logger, "hardware probe: result=" + std::to_string(result) + " loaded=" +
                  std::string(loaded ? "true" : "false"));
     rtx::sys::messageBoxW(hwnd, message.c_str(), title.c_str(), MB_ICONINFORMATION);
 }
@@ -705,13 +704,14 @@ void addFilesToBin(HWND hwnd, const std::vector<std::wstring>& paths) {
     }
     refreshBinListbox(hwnd);
     rtx::sys::invalidateRect(rtx::sys::getDlgItem(hwnd, IDC_NLE_TIMELINE), nullptr, FALSE);
-    rtx::logInfo("media bin now holds " + std::to_string(project.clips.size()) + " clip(s)");
+    rtx::logInfo(requireApp(hwnd).logger, "media bin now holds " + std::to_string(project.clips.size()) + " clip(s)");
 }
 void updateNleTimecode(HWND hwnd) {
     const WorkstationApp& app = requireApp(hwnd);
     const rtx::NleProject& project = app.project;
     rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_TIMECODE,
-                    formatFlicksTimecode(project.playhead_flicks, effectiveTimelineSpan(app, project)).c_str());
+                    formatFlicksTimecode(app.language, project.playhead_flicks,
+                                         effectiveTimelineSpan(app, project)).c_str());
 }
 void onNleMarkIn(HWND hwnd) {
     rtx::NleProject& project = requireApp(hwnd).project;
@@ -720,7 +720,7 @@ void onNleMarkIn(HWND hwnd) {
         project.mark_out_flicks = -1;
     }
     rtx::sys::invalidateRect(rtx::sys::getDlgItem(hwnd, IDC_NLE_TIMELINE), nullptr, FALSE);
-    rtx::logInfo("NLE mark IN at " + std::to_string(project.mark_in_flicks) + " flicks");
+    rtx::logInfo(requireApp(hwnd).logger, "NLE mark IN at " + std::to_string(project.mark_in_flicks) + " flicks");
 }
 void onNleMarkOut(HWND hwnd) {
     rtx::NleProject& project = requireApp(hwnd).project;
@@ -729,7 +729,7 @@ void onNleMarkOut(HWND hwnd) {
         project.mark_in_flicks = -1;
     }
     rtx::sys::invalidateRect(rtx::sys::getDlgItem(hwnd, IDC_NLE_TIMELINE), nullptr, FALSE);
-    rtx::logInfo("NLE mark OUT at " + std::to_string(project.mark_out_flicks) + " flicks");
+    rtx::logInfo(requireApp(hwnd).logger, "NLE mark OUT at " + std::to_string(project.mark_out_flicks) + " flicks");
 }
 void onNleRazor(HWND hwnd) {
     rtx::NleProject& project = requireApp(hwnd).project;
@@ -741,7 +741,7 @@ void onNleRazor(HWND hwnd) {
         split.has_value()) {
         refreshBinListbox(hwnd);
         rtx::sys::invalidateRect(rtx::sys::getDlgItem(hwnd, IDC_NLE_TIMELINE), nullptr, FALSE);
-        rtx::logInfo("NLE razor cut at " + std::to_string(project.playhead_flicks) + " flicks");
+        rtx::logInfo(requireApp(hwnd).logger, "NLE razor cut at " + std::to_string(project.playhead_flicks) + " flicks");
     }
 }
 void onNleDeleteSelected(HWND hwnd) {
@@ -785,9 +785,9 @@ void onNleExportSequence(HWND hwnd) {
         if (!compiled.has_value()) {
             const std::string detail = compiled.error().message;
             const std::array args{std::pair<std::string_view, std::string_view>{"detail", detail}};
-            *msg = formatI18nWide(rtx::StrId::GuiNleExportFailed, args);
+            *msg = formatI18nWide((*export_app).language, rtx::StrId::GuiNleExportFailed, args);
         } else if (stop.stop_requested()) {
-            *msg = rtx::trW(rtx::StrId::GuiNleExportCancelled);
+            *msg = rtx::trW((*export_app).language, rtx::StrId::GuiNleExportCancelled);
         } else {
             if (profile.input.empty()) {
                 const auto& [first_src, s_in, s_out, t_in, t_out, hc, fk] = compiled->front();
@@ -800,11 +800,11 @@ void onNleExportSequence(HWND hwnd) {
             rtx::HwTranscodeOptions opts = rtx::profileToHwOptions(profile);
             opts.cancel = &(*export_app).cancelRequested;
             opts.split_ratio = &(*export_app).splitRatio;
-            auto exported = rtx::runNvidiaRemasterRenderGraph(opts, *compiled, stop);
+            auto exported = rtx::runNvidiaRemasterRenderGraph((*export_app).logger, opts, *compiled, stop);
             if (!exported.has_value()) {
                 const std::string detail = exported.error().message;
                 const std::array args{std::pair<std::string_view, std::string_view>{"detail", detail}};
-                *msg = formatI18nWide(rtx::StrId::GuiNleExportFailed, args);
+                *msg = formatI18nWide((*export_app).language, rtx::StrId::GuiNleExportFailed, args);
             } else {
                 const std::string video_tracks = std::to_string(compiled->size());
                 const std::string frames = std::to_string(exported->frames_encoded);
@@ -813,7 +813,7 @@ void onNleExportSequence(HWND hwnd) {
                     std::pair<std::string_view, std::string_view>{"audio_tracks", "0"},
                     std::pair<std::string_view, std::string_view>{"frames", frames},
                 };
-                *msg = formatI18nWide(rtx::StrId::GuiNleExportComplete, args);
+                *msg = formatI18nWide((*export_app).language, rtx::StrId::GuiNleExportComplete, args);
             }
         }
         if (!stop.stop_requested() && rtx::sys::isWindow(hwnd)) {
@@ -830,7 +830,8 @@ void onNleExportSequence(HWND hwnd) {
 }
 void refreshUiLanguage(HWND hwnd) {
     using rtx::StrId;
-    rtx::sys::setWindowTextW(hwnd, rtx::trW(StrId::AppTitle));
+    const rtx::LanguageState& language = requireApp(hwnd).language;
+    rtx::sys::setWindowTextW(hwnd, rtx::trW(language, StrId::AppTitle));
     static constexpr std::pair<int, StrId> kLabels[] = {
         {IDC_LBL_INPUT, StrId::ParamInput},         {IDC_LBL_OUTPUT, StrId::ParamOutput},
         {IDC_LBL_CODEC, StrId::ParamCodec},         {IDC_LBL_PRESET, StrId::ParamPreset},
@@ -850,13 +851,13 @@ void refreshUiLanguage(HWND hwnd) {
         {IDC_LBL_P_TARGET, StrId::WuiParamFps},
     };
     for (const auto& [id, str_id] : kLabels) {
-        rtx::sys::setDlgItemTextW(hwnd, id, rtx::trW(str_id));
+        rtx::sys::setDlgItemTextW(hwnd, id, rtx::trW(language, str_id));
     }
     const StrId status_id = guiIsTranscoding(requireApp(hwnd)) ? StrId::StatusWorking : StrId::StatusReady;
-    rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS, rtx::trW(status_id));
+    rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS, rtx::trW(language, status_id));
     rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_TELEMETRY,
-                    (std::wstring(rtx::trW(StrId::LangToggleHint)) + L"  |  " +
-                     chromeText(ChromeText::FullscreenHint))
+                    (std::wstring(rtx::trW(language, StrId::LangToggleHint)) + L"  |  " +
+                     chromeText(language, ChromeText::FullscreenHint))
                         .c_str());
     populateComboBoxes(hwnd);
     auto invalidateIds = [hwnd](const int* ids, size_t n) {
@@ -870,7 +871,7 @@ void refreshUiLanguage(HWND hwnd) {
     invalidateIds(kPlayerGearIds, std::size(kPlayerGearIds));
     invalidateIds(kNleIds, std::size(kNleIds));
     updateNleTimecode(hwnd);
-    rtx::logInfo(std::string("ui language -> ") + rtx::languageTag(rtx::currentLanguage()));
+    rtx::logInfo(requireApp(hwnd).logger, std::string("ui language -> ") + rtx::languageTag(rtx::currentLanguage(language)));
     rtx::sys::invalidateRect(hwnd, nullptr, TRUE);
 }
 rtx::TranscodeProfile collectProfileFromUi(HWND hwnd) {
@@ -901,7 +902,9 @@ rtx::TranscodeProfile collectProfileFromUi(HWND hwnd) {
     profile.resolution = (sel(IDC_CMB_RES) == 1) ? "2k"
                          : (sel(IDC_CMB_RES) == 2) ? "fhd"
                          : (sel(IDC_CMB_RES) == 3) ? "native" : "4k";
-    profile.geometry = (sel(IDC_CMB_GEOM) == 1) ? "pillarbox" : "auto";
+    profile.geometry = std::string(rtx::geometryTargetModeName(
+        sel(IDC_CMB_GEOM) == 1 ? rtx::GeometryTargetMode::Pillarbox
+                               : rtx::GeometryTargetMode::AutoDirect));
     profile.vsr_enabled = checked(IDC_CHK_VSR);
     profile.vsr_quality = std::clamp(sel(IDC_CMB_VSR_QUAL), 0, 3) + 1;
     profile.peak_nits = _wtoi(text(IDC_EDT_PEAK_NITS).c_str());
@@ -941,7 +944,9 @@ void applyProfileToUi(HWND hwnd, const rtx::TranscodeProfile& profile) {
     setSel(IDC_CMB_RES, profile.resolution == "2k" ? 1
                         : profile.resolution == "fhd" ? 2
                         : profile.resolution == "native" ? 3 : 0);
-    setSel(IDC_CMB_GEOM, profile.geometry == "pillarbox" ? 1 : 0);
+    const auto geometry_mode =
+        rtx::geometryTargetModeFromName(profile.geometry).value_or(rtx::GeometryTargetMode::AutoDirect);
+    setSel(IDC_CMB_GEOM, geometry_mode == rtx::GeometryTargetMode::Pillarbox ? 1 : 0);
     static_cast<void>(rtx::sys::sendMessageW(rtx::sys::getDlgItem(hwnd, IDC_CHK_VSR), BM_SETCHECK, static_cast<WPARAM>(profile.vsr_enabled ? BST_CHECKED : BST_UNCHECKED), 0));
     setSel(IDC_CMB_VSR_QUAL, std::clamp(profile.vsr_quality - 1, 0, 3));
     setEdit(IDC_EDT_PEAK_NITS, std::to_wstring(profile.peak_nits));
@@ -988,7 +993,7 @@ void populateComboBoxes(HWND hwnd) {
     };
     auto refill = [&](int id, std::initializer_list<rtx::StrId> options, int defaultSel) {
         std::vector<const wchar_t*> labels;
-        for (rtx::StrId option : options) labels.push_back(rtx::trW(option));
+        for (rtx::StrId option : options) labels.push_back(rtx::trW(requireApp(hwnd).language, option));
         refillText(id, labels, defaultSel);
     };
     refill(IDC_CMB_CODEC,
@@ -1007,7 +1012,9 @@ void populateComboBoxes(HWND hwnd) {
     refill(IDC_CMB_VSR_QUAL,
            {rtx::StrId::OptVsrQ1, rtx::StrId::OptVsrQ2, rtx::StrId::OptVsrQ3,
             rtx::StrId::OptVsrQ4}, 3);
-    refillText(IDC_CMB_P_VSR, {rtx::trW(rtx::StrId::PlayerOptOff), L"1.5x", L"2x", L"3x", L"4x"}, 0);
+    refillText(IDC_CMB_P_VSR,
+               {rtx::trW(requireApp(hwnd).language, rtx::StrId::PlayerOptOff), L"1.5x", L"2x",
+                L"3x", L"4x"}, 0);
     refill(IDC_CMB_P_VSR_Q,
            {rtx::StrId::OptVsrQ1, rtx::StrId::OptVsrQ2, rtx::StrId::OptVsrQ3,
             rtx::StrId::OptVsrQ4}, 3);
@@ -1057,7 +1064,7 @@ void applyGoldenPresetById(HWND hwnd, const std::string& preset_id) {
     applyProfileToUi(hwnd, guiProfile(app));
     syncControlStates(hwnd);
     const rtx::TranscodeProfile& profile = guiProfile(app);
-    rtx::logInfo("golden preset applied: " + preset_id + " (codec=" + profile.codec +
+    rtx::logInfo(requireApp(hwnd).logger, "golden preset applied: " + preset_id + " (codec=" + profile.codec +
                  " preset=" + std::to_string(profile.preset) + " res=" + profile.resolution +
                  " fps=" + profile.fps_mode + ")");
 }
@@ -1068,36 +1075,38 @@ bool paintCommandButton(const DRAWITEMSTRUCT* dis, HFONT font) {
     const wchar_t* caption = nullptr;
     ButtonSkin skin = ButtonSkin::Subtle;
     switch (id) {
-        case IDC_TAB_WS_ENCODER: caption = chromeText(ChromeText::WsEncoder);
+        case IDC_TAB_WS_ENCODER: caption = chromeText(app.language, ChromeText::WsEncoder);
             skin = (app.workspace == WorkspaceMode::Encoder) ? ButtonSkin::TabActive : ButtonSkin::Tab; break;
-        case IDC_TAB_WS_PLAYER: caption = chromeText(ChromeText::WsPlayer);
+        case IDC_TAB_WS_PLAYER: caption = chromeText(app.language, ChromeText::WsPlayer);
             skin = (app.workspace == WorkspaceMode::Player) ? ButtonSkin::TabActive : ButtonSkin::Tab; break;
-        case IDC_TAB_WS_NLE: caption = chromeText(ChromeText::WsNle);
+        case IDC_TAB_WS_NLE: caption = chromeText(app.language, ChromeText::WsNle);
             skin = (app.workspace == WorkspaceMode::Nle) ? ButtonSkin::TabActive : ButtonSkin::Tab; break;
-        case IDC_BTN_START: caption = trW(rtx::StrId::ButtonStart); skin = ButtonSkin::GreenSolid; break;
-        case IDC_BTN_STOP: caption = trW(rtx::StrId::ButtonStop); break;
-        case IDC_BTN_PROBE: caption = chromeText(ChromeText::Probe); break;
-        case IDC_BTN_LANG: caption = chromeText(ChromeText::LangButton); break;
+        case IDC_BTN_START: caption = trW(app.language, rtx::StrId::ButtonStart); skin = ButtonSkin::GreenSolid; break;
+        case IDC_BTN_STOP: caption = trW(app.language, rtx::StrId::ButtonStop); break;
+        case IDC_BTN_PROBE: caption = chromeText(app.language, ChromeText::Probe); break;
+        case IDC_BTN_LANG: caption = chromeText(app.language, ChromeText::LangButton); break;
         case IDC_BTN_BROWSE_IN:
         case IDC_BTN_BROWSE_OUT:
         case IDC_BTN_BROWSE_LUT:
-        case IDC_BTN_BROWSE_RIFE: caption = trW(rtx::StrId::BtnBrowse); break;
-        case IDC_BTN_PRESET_MASTER: caption = chromeText(ChromeText::PresetMaster); skin = ButtonSkin::PresetBar; break;
-        case IDC_BTN_PRESET_RIFE: caption = chromeText(ChromeText::PresetRife); skin = ButtonSkin::PresetBar; break;
-        case IDC_BTN_PRESET_ESPORTS: caption = chromeText(ChromeText::PresetEsports); skin = ButtonSkin::PresetBar; break;
-        case IDC_BTN_PRESET_COMPAT: caption = chromeText(ChromeText::PresetCompat); skin = ButtonSkin::PresetBar; break;
-        case IDC_BTN_PRESET_NATIVE: caption = chromeText(ChromeText::PresetNative); skin = ButtonSkin::PresetBar; break;
-        case IDC_BTN_QUEUE_ADD: caption = chromeText(ChromeText::QueueAdd); break;
-        case IDC_BTN_QUEUE_REMOVE: caption = chromeText(ChromeText::QueueRemove); break;
-        case IDC_BTN_QUEUE_CLEAR: caption = chromeText(ChromeText::QueueClear); break;
-        case IDC_BTN_MARK_IN: caption = chromeText(ChromeText::MarkIn); break;
-        case IDC_BTN_MARK_OUT: caption = chromeText(ChromeText::MarkOut); break;
-        case IDC_BTN_RAZOR: caption = chromeText(ChromeText::Razor); break;
-        case IDC_BTN_STEP_BACK: caption = chromeText(ChromeText::StepBack); break;
-        case IDC_BTN_STEP_FWD: caption = chromeText(ChromeText::StepFwd); break;
+        case IDC_BTN_BROWSE_RIFE: caption = trW(app.language, rtx::StrId::BtnBrowse); break;
+        case IDC_BTN_PRESET_MASTER: caption = chromeText(app.language, ChromeText::PresetMaster); skin = ButtonSkin::PresetBar; break;
+        case IDC_BTN_PRESET_RIFE: caption = chromeText(app.language, ChromeText::PresetRife); skin = ButtonSkin::PresetBar; break;
+        case IDC_BTN_PRESET_ESPORTS: caption = chromeText(app.language, ChromeText::PresetEsports); skin = ButtonSkin::PresetBar; break;
+        case IDC_BTN_PRESET_COMPAT: caption = chromeText(app.language, ChromeText::PresetCompat); skin = ButtonSkin::PresetBar; break;
+        case IDC_BTN_PRESET_NATIVE: caption = chromeText(app.language, ChromeText::PresetNative); skin = ButtonSkin::PresetBar; break;
+        case IDC_BTN_QUEUE_ADD: caption = chromeText(app.language, ChromeText::QueueAdd); break;
+        case IDC_BTN_QUEUE_REMOVE: caption = chromeText(app.language, ChromeText::QueueRemove); break;
+        case IDC_BTN_QUEUE_CLEAR: caption = chromeText(app.language, ChromeText::QueueClear); break;
+        case IDC_BTN_MARK_IN: caption = chromeText(app.language, ChromeText::MarkIn); break;
+        case IDC_BTN_MARK_OUT: caption = chromeText(app.language, ChromeText::MarkOut); break;
+        case IDC_BTN_RAZOR: caption = chromeText(app.language, ChromeText::Razor); break;
+        case IDC_BTN_STEP_BACK: caption = chromeText(app.language, ChromeText::StepBack); break;
+        case IDC_BTN_STEP_FWD: caption = chromeText(app.language, ChromeText::StepFwd); break;
         case IDC_BTN_PLAYER_PLAY: caption = playbackCaption(app); skin = ButtonSkin::GreenSolid; break;
         case IDC_BTN_NLE_EXPORT:
-            caption = app.workspace == WorkspaceMode::Player ? trW(rtx::StrId::PlayerOpenInEncoder) : chromeText(ChromeText::SendEncoder);
+            caption = app.workspace == WorkspaceMode::Player
+                      ? trW(app.language, rtx::StrId::PlayerOpenInEncoder)
+                      : chromeText(app.language, ChromeText::SendEncoder);
             skin = ButtonSkin::GreenSolid;
             break;
         case IDC_BTN_PLAYER_FULLSCREEN: caption = L"⛶"; break;
@@ -1171,7 +1180,8 @@ void createWorkstationControls(HWND hwnd, HFONT font) {
     for (const auto& [cls, id, txt, style] : kControls) {
         (void)createCtrl(cls, txt, style, id);
     }
-    (void)createCtrl(L"BUTTON", chromeText(ChromeText::LangButton), BS_OWNERDRAW, IDC_BTN_LANG);
+    (void)createCtrl(L"BUTTON", chromeText(requireApp(hwnd).language, ChromeText::LangButton),
+                     BS_OWNERDRAW, IDC_BTN_LANG);
     (void)createCtrl(L"BUTTON", playbackCaption(requireApp(hwnd)), BS_OWNERDRAW, IDC_BTN_PLAYER_PLAY);
     static_cast<void>(rtx::sys::sendMessageW(rtx::sys::getDlgItem(hwnd, IDC_CHK_VSR), BM_SETCHECK, static_cast<WPARAM>(BST_CHECKED), 0));
     static_cast<void>(rtx::sys::sendMessageW(rtx::sys::getDlgItem(hwnd, IDC_CHK_AUDIO), BM_SETCHECK, static_cast<WPARAM>(BST_CHECKED), 0));
@@ -1200,9 +1210,10 @@ void stopPlaybackSession(WorkstationApp& app) noexcept {
     app.playbackSession.reset();  // 1. 先 join 工作线程，切断一切 sink->present() 调用
     if (app.pipelineReaper.joinable()) app.pipelineReaper.join();  // 上一段拆除须先完成：NGX 的 TrueHDR 是单实例
     app.pipelineReaper = std::jthread([pipeline = std::move(app.playbackPipeline),
-                                       drain = app.previewViewport ? app.previewViewport->takeDrain() : nullptr]() mutable {
+                                       drain = app.previewViewport ? app.previewViewport->takeDrain() : nullptr,
+                                       pool = &app.deferredRetirement]() mutable {
         if (drain) drain();  // 2. 视口 GPU 队列排空的等待放在 GUI 线程之外，错误停止不卡界面
-        rtx::gui::drainDeferredRetirement();
+        rtx::gui::drainDeferredRetirement(*pool);
         pipeline.reset();    // 3. 排空后安全释放桥接与预览环
     });
     app.playbackLastSlot = 0xFFFFFFFFu;
@@ -1265,21 +1276,22 @@ bool startPlaybackSession(HWND hwnd, const std::filesystem::path& path) {
     }
     auto demuxer = rtx::makeFfmpegDemuxer();
     if (!demuxer) {
-        rtx::logError("playback: demuxer unavailable");
+        rtx::logError(requireApp(hwnd).logger, "playback: demuxer unavailable");
         return false;
     }
     auto info = demuxer->open(path);
     if (!info.has_value()) {
-        rtx::logError("playback: demuxer open failed: " + info.error().toString());
+        rtx::logError(requireApp(hwnd).logger, "playback: demuxer open failed: " + info.error().toString());
         return false;
     }
     const rtx::PlayerEnhancement gears = collectPlayerEnhancement(hwnd);
     auto pipeline_result = rtx::PlaybackPipeline::create(
+        requireApp(hwnd).logger,
         info.value(), [hwnd] { rtx::sys::postMessageW(hwnd, WM_APP_PREVIEW, 0, 0); }, gears, /*headless=*/false,
         rtx::sys::monitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
     if (!pipeline_result.has_value()) {
         const std::string reason = pipeline_result.error().toString();
-        rtx::logError("playback: zero-readback pipeline unavailable: " + reason);
+        rtx::logError(requireApp(hwnd).logger, "playback: zero-readback pipeline unavailable: " + reason);
         showPlayerNote(hwnd, "playback unavailable: " + reason);
         return false;
     }
@@ -1290,10 +1302,10 @@ bool startPlaybackSession(HWND hwnd, const std::filesystem::path& path) {
         (void)o_spd; (void)o_ah; (void)o_dev; (void)o_aud; (void)o_null; (void)o_gain;
         o_fps = info.value().frame_rate;
     }
-    auto session = rtx::MediaPlaybackSession::create(std::move(demuxer), info.value(), pipeline->sink(),
-                                                     options);
+    auto session = rtx::MediaPlaybackSession::create(
+        requireApp(hwnd).logger, std::move(demuxer), info.value(), pipeline->sink(), options);
     if (!session.has_value()) {
-        rtx::logError("playback: session create failed: " + session.error().toString());
+        rtx::logError(requireApp(hwnd).logger, "playback: session create failed: " + session.error().toString());
         return false;
     }
     pipeline->setHold([player = session.value().get()](bool on) { player->hold(on); });
@@ -1314,7 +1326,7 @@ bool startPlaybackSession(HWND hwnd, const std::filesystem::path& path) {
     (void)requireApp(hwnd).playbackSession->play();
     requireApp(hwnd).isPlaying = true;
     setGuiPlaying(requireApp(hwnd), true);
-    rtx::logInfo("playback started: " + wideToUtf8(path.wstring()) + " pq=" +
+    rtx::logInfo(requireApp(hwnd).logger, "playback started: " + wideToUtf8(path.wstring()) + " pq=" +
                  ([](const rtx::ColorDescription& c) { const auto [p, t, m, r] = c; (void)p; (void)m; (void)r; return t == rtx::TransferFunction::SMPTE2084 ? "1" : "0"; }(info.value().color)));
     return true;
 }
@@ -1338,7 +1350,7 @@ void togglePlayback(HWND hwnd) {
     requireApp(hwnd).isPlaying = !requireApp(hwnd).isPlaying;
     setGuiPlaying(requireApp(hwnd), requireApp(hwnd).isPlaying);
     rtx::sys::invalidateRect(rtx::sys::getDlgItem(hwnd, IDC_BTN_PLAYER_PLAY), nullptr, FALSE);
-    rtx::logInfo(std::string("playback -> ") + (requireApp(hwnd).isPlaying ? "playing" : "paused"));
+    rtx::logInfo(requireApp(hwnd).logger, std::string("playback -> ") + (requireApp(hwnd).isPlaying ? "playing" : "paused"));
 }
 // Surfaces build notes on the status label. A session error stops playback; the next Play starts a fresh session.
 // At EOF the Play button returns to Play while the last frame stays on screen.
@@ -1404,8 +1416,8 @@ void seekPlaybackFromSlider(HWND hwnd) {
     presentPlaybackFrame(hwnd);
 }
 void installTranscodeBorrow(WorkstationApp& app) {
-    app.transcodeBorrow = [](std::uint32_t& slot, rtx::PreviewSlotBorrow& borrow) {
-        const std::uint32_t latest = rtx::NgxRemasterBridge::latestPreviewSlot();
+    app.transcodeBorrow = [monitor = &app.activePreviewMonitor](std::uint32_t& slot, rtx::PreviewSlotBorrow& borrow) {
+        const std::uint32_t latest = rtx::NgxRemasterBridge::latestPreviewSlot(*monitor);
         if (latest == slot || latest > 2) {
             return false;
         }
@@ -1416,8 +1428,8 @@ void installTranscodeBorrow(WorkstationApp& app) {
         std::shared_ptr<void> keepalive;
         // One locked operation resolves the active bridge, borrows the slot, reads its flags and pins
         // device/resource: the bridge cannot be retired halfway through (ISSUE-030 residual 1, audit A-02).
-        if (!rtx::NgxRemasterBridge::borrowAndRetainActivePreview(latest, &device, &resource, &pitch,
-                                                                  &flags, &keepalive) ||
+        if (!rtx::NgxRemasterBridge::borrowAndRetainActivePreview(*monitor, latest, &device, &resource,
+                                                                  &pitch, &flags, &keepalive) ||
             resource == nullptr) {
             return false;
         }
@@ -1481,8 +1493,8 @@ void presentTranscodePreview(HWND hwnd) {
     int canvas_h = 2160;
     {
         const auto prof = guiProfile(app);
-        const auto geom_mode = (prof.geometry == "pillarbox") ? rtx::GeometryTargetMode::Pillarbox
-                                                             : rtx::GeometryTargetMode::AutoDirect;
+        const auto geom_mode = rtx::geometryTargetModeFromName(prof.geometry)
+                                   .value_or(rtx::GeometryTargetMode::AutoDirect);
         const auto [cw, ch, sw, sh, ox, oy, pl, pr, portrait] = rtx::calculateSmartGeometry(
             app.playbackInfo.width, app.playbackInfo.height, geom_mode,
             prof.target_width, prof.target_height);

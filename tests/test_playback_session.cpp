@@ -156,20 +156,18 @@ struct FakeDemuxer {
 };
 
 struct CountingSink {
-    VideoFrameSink asSink() noexcept {
-        return {
-            [this](const RtxFrameDesc& frame, int64_t deadline_flicks, uint64_t retire_fence) -> Result<void> {
-                std::lock_guard<std::mutex> lock(mutex);
-                ++presented;
-                last_deadline = deadline_flicks;
-                last_pts = frame.pts;
-                last_fence = retire_fence;
-                deadlines.push_back(deadline_flicks);
-                return {};
-            },
-            []() noexcept -> uint64_t { return UINT64_MAX; }
-        };
+    Result<void> presentFrame(const RtxFrameDesc& frame, int64_t deadline_flicks, uint64_t retire_fence) {
+        std::lock_guard<std::mutex> lock(mutex);
+        ++presented;
+        last_deadline = deadline_flicks;
+        last_pts = frame.pts;
+        last_fence = retire_fence;
+        deadlines.push_back(deadline_flicks);
+        return {};
     }
+    uint64_t completedFence() const noexcept { return UINT64_MAX; }
+    // Non-owning proxy: the test keeps the sink alive longer than the session it feeds, and inspects it after.
+    VideoFrameSink asSink() noexcept { return this; }
     std::mutex mutex;
     uint64_t presented = 0;
     int64_t last_deadline = 0;
@@ -179,17 +177,15 @@ struct CountingSink {
 };
 
 struct GatedFenceSink {
-    VideoFrameSink asSink() noexcept {
-        return {
-            [this](const RtxFrameDesc&, int64_t, uint64_t retire_fence) -> Result<void> {
-                std::lock_guard<std::mutex> lock(mutex);
-                issued = retire_fence;
-                ++presented;
-                return {};
-            },
-            [this]() noexcept -> uint64_t { return released.load(std::memory_order_acquire); }
-        };
+    Result<void> presentFrame(const RtxFrameDesc&, int64_t, uint64_t retire_fence) {
+        std::lock_guard<std::mutex> lock(mutex);
+        issued = retire_fence;
+        ++presented;
+        return {};
     }
+    uint64_t completedFence() const noexcept { return released.load(std::memory_order_acquire); }
+    // Non-owning proxy: the test keeps the sink alive longer than the session it feeds, and releases the fence.
+    VideoFrameSink asSink() noexcept { return this; }
     void release(uint64_t token) noexcept { released.store(token, std::memory_order_release); }
 
     std::mutex mutex;
@@ -387,7 +383,8 @@ RTX_TEST(playback_peak_nits_from_display_or_default) {
     RTX_CHECK_EQ(rtx::playerPeakNits(std::optional<double>(1400.0)), 1400.0);
     RTX_CHECK_EQ(rtx::playerPeakNits(std::nullopt), 1000.0);
     // The probe itself is well-formed whenever this host reports a value (no output here: nothing reported).
-    const std::optional<double> detected = rtx::PlaybackPipeline::detectDisplayPeakNits(nullptr, nullptr);
+    rtx::Logger logger = rtx::makeLogger();
+    const std::optional<double> detected = rtx::PlaybackPipeline::detectDisplayPeakNits(logger, nullptr, nullptr);
     std::printf("[PLAYBACK] display peak nits: %s\n", detected ? std::to_string(*detected).c_str() : "not reported");
     RTX_CHECK(!detected || (*detected >= 400.0 && *detected <= 4000.0));
 }
@@ -423,7 +420,8 @@ RTX_TEST(playback_gear_change_rebuilds_under_hold) {
     PlayerEnhancement gears;  // manual, plain bridge: no VSR, no TrueHDR, no interpolation
     gears.target_fps = 0;
     gears.truehdr = false;
-    Result<std::shared_ptr<PlaybackPipeline>> created = PlaybackPipeline::create(opened.value(), {}, gears, false);
+    rtx::Logger logger = rtx::makeLogger();
+    Result<std::shared_ptr<PlaybackPipeline>> created = PlaybackPipeline::create(logger, opened.value(), {}, gears, false);
     if (!created.has_value()) {
         std::printf("[SKIP-GPU] gear_change_under_hold: pipeline unavailable (%s)\n",
                     created.error().message.c_str());
@@ -432,7 +430,7 @@ RTX_TEST(playback_gear_change_rebuilds_under_hold) {
     std::shared_ptr<PlaybackPipeline> pipeline = std::move(created.value());
     PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, /*enable_audio=*/false, /*null_sink=*/true, 0.0f};
     Result<std::unique_ptr<MediaPlaybackSession>> session_result =
-        MediaPlaybackSession::create(std::move(demuxer), opened.value(), pipeline->sink(), options);
+        MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), pipeline->sink(), options);
     if (!session_result.has_value()) {
         std::printf("[SKIP-GPU] gear_change_under_hold: NVDEC session unavailable (%s)\n",
                     session_result.error().message.c_str());
@@ -1058,8 +1056,9 @@ RTX_TEST(playback_session_native_decode_h264_hevc_av1) {
 
         CountingSink sink;
         PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, true, /*null_sink=*/true, /*audio_gain=*/0.0f};
+        rtx::Logger logger = rtx::makeLogger();
         Result<std::unique_ptr<MediaPlaybackSession>> created =
-            MediaPlaybackSession::create(std::move(demuxer), opened.value(), sink.asSink(), options);
+            MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), sink.asSink(), options);
         if (!created.has_value()) {
             std::printf("[SKIP-GPU] %s: NVDEC session unavailable (%s)\n", names[index],
                         created.error().message.c_str());
@@ -1178,8 +1177,9 @@ RTX_TEST(playback_session_native_decode_h264_hevc_av1) {
     }
     PlaybackOptions corrupt_options{Rational{24, 1}, 1.0, 5u, 0, false, /*null_sink=*/true, /*audio_gain=*/0.0f};
     CountingSink corrupt_sink;
+    rtx::Logger logger = rtx::makeLogger();
     Result<std::unique_ptr<MediaPlaybackSession>> corrupt_session = MediaPlaybackSession::create(
-        std::move(corrupt_demuxer), corrupt_opened.value(), corrupt_sink.asSink(), corrupt_options);
+        logger, std::move(corrupt_demuxer), corrupt_opened.value(), corrupt_sink.asSink(), corrupt_options);
     if (!corrupt_session.has_value()) {
         std::printf("[SKIP-GPU] corruption injection: NVDEC session unavailable (%s)\n",
                     corrupt_session.error().message.c_str());
@@ -1206,8 +1206,9 @@ RTX_TEST(playback_session_fence_gated_slot_retirement) {
 
     GatedFenceSink sink;
     PlaybackOptions options{Rational{24, 1}, 1.0, 4u, 0, false, /*null_sink=*/true, /*audio_gain=*/0.0f};
+    rtx::Logger logger = rtx::makeLogger();
     Result<std::unique_ptr<MediaPlaybackSession>> created =
-        MediaPlaybackSession::create(std::move(demuxer), opened.value(), sink.asSink(), options);
+        MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), sink.asSink(), options);
     if (!created.has_value()) {
         std::printf("[SKIP-GPU] fence retirement: NVDEC session unavailable (%s)\n",
                     created.error().message.c_str());
@@ -1255,8 +1256,9 @@ RTX_TEST(playback_session_paused_step_waits_for_fence) {
 
     GatedFenceSink sink;
     PlaybackOptions options{Rational{24, 1}, 1.0, 4u, 0, false, /*null_sink=*/true, /*audio_gain=*/0.0f};
+    rtx::Logger logger = rtx::makeLogger();
     Result<std::unique_ptr<MediaPlaybackSession>> created =
-        MediaPlaybackSession::create(std::move(demuxer), opened.value(), sink.asSink(), options);
+        MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), sink.asSink(), options);
     if (!created.has_value()) {
         std::printf("[SKIP-GPU] paused step fence wait: NVDEC session unavailable (%s)\n",
                     created.error().message.c_str());
@@ -1361,17 +1363,18 @@ RTX_TEST(playback_session_2d_preview_ring_integrity) {
     // ISSUE-030: the retained pin must keep the ring resource alive after the bridge that owned it is released.
     auto keepalive = loader.retainPreview(d3d_dev, d3d_res);
     RTX_CHECK(keepalive != nullptr);
-    // P-3n: the transcode borrow resolves the active bridge through the process-wide monitor, so the same pin must
-    // be reachable from that path and must survive the bridge release.
-    NgxRemasterBridge::publishActivePreviewBridge(loader, bridge);
+    // P-3n: the transcode borrow resolves the active bridge through the monitor owned by the
+    // caller, so the same pin must be reachable from that path and must survive the bridge release.
+    rtx::ActivePreviewMonitor monitor{};
+    NgxRemasterBridge::publishActivePreviewBridge(monitor, loader, bridge);
     void* active_dev = nullptr;
     void* active_res = nullptr;
     uint32_t active_pitch = 0u;
-    RTX_CHECK(NgxRemasterBridge::borrowActivePreview(0u, &active_dev, &active_res, &active_pitch));
+    RTX_CHECK(NgxRemasterBridge::borrowActivePreview(monitor, 0u, &active_dev, &active_res, &active_pitch));
     RTX_CHECK(active_res != nullptr && active_pitch >= kW * 4u);
-    auto active_keepalive = NgxRemasterBridge::retainActivePreview(active_dev, active_res);
+    auto active_keepalive = NgxRemasterBridge::retainActivePreview(monitor, active_dev, active_res);
     RTX_CHECK(active_keepalive != nullptr);
-    NgxRemasterBridge::clearActivePreviewBridge(&loader);
+    NgxRemasterBridge::clearActivePreviewBridge(monitor, &loader);
     loader.releaseBridge(bridge);
     auto* resource = static_cast<IUnknown*>(d3d_res);
     RTX_CHECK(resource->AddRef() >= 2u);
@@ -1449,8 +1452,9 @@ RTX_TEST(playback_output_records_fragmented_mp4) {
     RTX_REQUIRE(opened.has_value());
     rtx::PlayerEnhancement gears{};  // manual gears: no auto ladder, no VSR/HDR
     gears.target_fps = 0;
+    rtx::Logger logger = rtx::makeLogger();
     Result<std::shared_ptr<PlaybackPipeline>> created =
-        PlaybackPipeline::create(opened.value(), {}, gears, false);
+        PlaybackPipeline::create(logger, opened.value(), {}, gears, false);
     if (!created.has_value()) {
         std::printf("[SKIP-GPU] play_output: pipeline unavailable (%s)\n", created.error().message.c_str());
         return;
@@ -1462,7 +1466,7 @@ RTX_TEST(playback_output_records_fragmented_mp4) {
     pipeline->setOutput(output);
     PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, /*enable_audio=*/false, /*null_sink=*/true, 0.0f};
     Result<std::unique_ptr<MediaPlaybackSession>> session_result =
-        MediaPlaybackSession::create(std::move(demuxer), opened.value(), pipeline->sink(), options);
+        MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), pipeline->sink(), options);
     if (!session_result.has_value()) {
         std::printf("[SKIP-GPU] play_output: NVDEC session unavailable (%s)\n",
                     session_result.error().message.c_str());
@@ -1521,7 +1525,8 @@ RTX_TEST(playback_pause_resume_does_not_trip_the_governor) {
     PlayerEnhancement gears;  // auto gears: the 60 fps goal selects VSR, TrueHDR and interpolation
     gears.target_fps = 60;
     gears.truehdr = true;
-    Result<std::shared_ptr<PlaybackPipeline>> created = PlaybackPipeline::create(opened.value(), {}, gears, false);
+    rtx::Logger logger = rtx::makeLogger();
+    Result<std::shared_ptr<PlaybackPipeline>> created = PlaybackPipeline::create(logger, opened.value(), {}, gears, false);
     if (!created.has_value()) {
         std::printf("[SKIP-GPU] pause_resume_governor: pipeline unavailable (%s)\n",
                     created.error().message.c_str());
@@ -1530,7 +1535,7 @@ RTX_TEST(playback_pause_resume_does_not_trip_the_governor) {
     std::shared_ptr<PlaybackPipeline> pipeline = std::move(created.value());
     PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, /*enable_audio=*/false, /*null_sink=*/true, 0.0f};
     Result<std::unique_ptr<MediaPlaybackSession>> session_result =
-        MediaPlaybackSession::create(std::move(demuxer), opened.value(), pipeline->sink(), options);
+        MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), pipeline->sink(), options);
     if (!session_result.has_value()) {
         std::printf("[SKIP-GPU] pause_resume_governor: NVDEC session unavailable (%s)\n",
                     session_result.error().message.c_str());

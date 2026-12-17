@@ -437,7 +437,6 @@ bool D3D12Interop::queue_signal_fence(uint64_t value, std::string* error) {
     while (stale != queue_pending_values_.end() && *stale <= completed) ++stale;
     queue_pending_values_.erase(queue_pending_values_.begin(), stale);
     queue_pending_values_.push_back(value);
-    queue_submitted_value_ = value;
     return true;
 }
 
@@ -560,7 +559,6 @@ bool D3D12Interop::create_pack_stream(std::string* error) {
         return false;
     }
     pack_stream_ = stream;
-    pack_stream_priority_ = greatest;
     pack_stream_high_priority_ = greatest < least;
     return true;
 }
@@ -1157,18 +1155,6 @@ std::wstring plugin_directory() {
     return path + L"\\plugins\\nvidia_rtx";
 #else
     return std::wstring();
-#endif
-}
-
-void* load_plugin_library(const wchar_t* name) {
-#if defined(_WIN32)
-    if (!name) return nullptr;
-    const std::wstring path = plugin_directory() + L"\\" + name;
-    return LoadLibraryExW(path.c_str(), nullptr,
-                          LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
-#else
-    (void)name;
-    return nullptr;
 #endif
 }
 

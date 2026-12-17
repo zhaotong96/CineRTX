@@ -27,6 +27,7 @@
 #include <windows.h>
 
 #include "dyn_library.h"
+#include "rtx/json.h"
 #include "shim/ngx_bridge_abi.h"
 #include "shim/rtx_shim_abi.h"
 #include "shim_probe.h"
@@ -338,7 +339,7 @@ RTX_TEST(shim_ngx_d3d12_interop_selftest) {
     }
     RTX_CHECK(rtx_ngx_pack_last_error() != nullptr);
 }
-RTX_TEST(shim_probe_json_is_ascii_safe) {
+RTX_TEST(shim_probe_json_is_well_formed) {
     RtxDiagnostics diag{};
     diag.component_count = 1;
     RtxComponentInfo& component = diag.components[0];
@@ -357,19 +358,13 @@ RTX_TEST(shim_probe_json_is_ascii_safe) {
 
     const rtx::cli::ShimProbeResult probe{true, "C:\\Program Files\\CineRTX\\CineRTX.exe", "", RTX_SHIM_ABI_VERSION, RTX_OK, diag};
     const std::string json = rtx::cli::formatProbeJson(probe);
-    RTX_CHECK(json.find("\"loaded\": true") != std::string::npos);
-    RTX_CHECK(json.find("\\u627e\\u4e0d\\u5230") != std::string::npos);
-    RTX_CHECK(json.find("\\n\\\"quoted\\\"\\t") != std::string::npos);
-    RTX_CHECK(json.find("\\ufffd") != std::string::npos);
-
-    bool ascii_only = true;
-    for (unsigned char byte : json) {
-        if (byte >= 0x80) {
-            ascii_only = false;
-            break;
-        }
-    }
-    RTX_CHECK(ascii_only);
+    const auto doc = rtx::json::parseJson(json);
+    RTX_REQUIRE(doc.has_value());
+    RTX_CHECK_EQ((*doc)["loaded"].get<bool>(), true);
+    const std::string serialized_note = (*doc)["diagnostics"]["components"][0]["note"].get<std::string>();
+    RTX_CHECK(serialized_note.find("\xE6\x89\xBE\xE4\xB8\x8D\xE5\x88\xB0") != std::string::npos);
+    RTX_CHECK(serialized_note.find("\n\"quoted\"\t") != std::string::npos);
+    RTX_CHECK(serialized_note.find("\xEF\xBF\xBD") != std::string::npos);
 }
 RTX_TEST(shim_pe_static_import_table_zero_leak_gate) {
     HMODULE self_mod = GetModuleHandleW(nullptr);

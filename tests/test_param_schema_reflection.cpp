@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "rtx/i18n.h"
+#include "rtx/json.h"
 #include "rtx/param_schema.h"
 #include "test_framework.h"
 
@@ -165,6 +166,7 @@ RTX_TEST(param_schema_cli_flag_map_binds_generated_members) {
 // Valueless inversion flags stay handwritten; --target-fps parses the strict
 // literal set original/60/120 (see kTargetFpsCliOptions).
 RTX_TEST(param_schema_json_round_trip_all_twenty_fields) {
+    LanguageState lang_state = makeLanguageState();
     const TranscodeProfile original = distinctProfile();
     const std::string json = profileToJson(original);
     for (const auto& [meta, member] : kParamDescriptors) {
@@ -174,7 +176,7 @@ RTX_TEST(param_schema_json_round_trip_all_twenty_fields) {
         const std::string needle = std::string("\"") + std::string(json_key) + "\":";
         RTX_CHECK(json.find(needle) != std::string::npos);
     }
-    auto parsed = parseProfileFromJson(json);
+    auto parsed = parseProfileFromJson(json, lang_state);
     RTX_REQUIRE(parsed.has_value());
     const std::vector<std::string> expected = fieldValues(original);
     const std::vector<std::string> got = fieldValues(*parsed);
@@ -185,11 +187,12 @@ RTX_TEST(param_schema_json_round_trip_all_twenty_fields) {
     RTX_CHECK_EQ(profileToJson(*parsed), json);
 
     const std::string envelope = "{\"profile\":" + json + ",\"ui\":{\"autoOutput\":true}}";
-    auto enveloped = parseProfileFromJson(envelope);
+    auto enveloped = parseProfileFromJson(envelope, lang_state);
     RTX_REQUIRE(enveloped.has_value());
     RTX_CHECK_EQ(profileToJson(*enveloped), json);
 }
 RTX_TEST(param_schema_json_rejects_duplicate_keys) {
+    LanguageState lang_state = makeLanguageState();
     for (std::string_view payload : {
 // A state.json envelope must reach the same profile.
              R"({"codec":"av1","codec":"hevc"})",
@@ -199,39 +202,43 @@ RTX_TEST(param_schema_json_rejects_duplicate_keys) {
              R"({"profile":{},"profile":{}})",
              R"({"vsrEnabled":true,"vsrEnabled":false})",
          }) {
-        auto parsed = parseProfileFromJson(payload);
+        auto parsed = parseProfileFromJson(payload, lang_state);
         RTX_CHECK(!parsed.has_value());
     }
-    auto ok = parseProfileFromJson(R"({"qp":20,"qpExtra":30})");
+    auto ok = parseProfileFromJson(R"({"qp":20,"qpExtra":30})", lang_state);
     RTX_REQUIRE(ok.has_value());
     RTX_CHECK_EQ(ok->qp, 20);
 }
 RTX_TEST(param_schema_json_nested_scope_isolation) {
+    LanguageState lang_state = makeLanguageState();
     auto parsed = parseProfileFromJson(
-        R"({"meta":{"input":"decoy.mp4","qp":99},"profile":{"output":"real.mp4"}})");
+        R"({"meta":{"input":"decoy.mp4","qp":99},"profile":{"output":"real.mp4"}})", lang_state);
     RTX_REQUIRE(parsed.has_value());
 // Distinct keys that merely share a prefix are not duplicates.
     RTX_CHECK_EQ(parsed->input, std::string(""));
     RTX_CHECK_EQ(parsed->output, std::string("real.mp4"));
     RTX_CHECK_EQ(parsed->qp, 22);
 
-    const Language saved = currentLanguage();
+    const Language saved = currentLanguage(lang_state);
     auto scoped = parseProfileFromJson(
 // A same-named key inside an unrelated child object must never leak into the profile.
-        R"({"profile":{"codec":"hevc"},"ui":{"autoOutput":false,"lang":"en"},"codec":"av1"})");
+        R"({"profile":{"codec":"hevc"},"ui":{"autoOutput":false,"lang":"en"},"codec":"av1"})",
+        lang_state);
     RTX_REQUIRE(scoped.has_value());
     RTX_CHECK_EQ(scoped->codec, std::string("hevc"));
     RTX_CHECK_EQ(scoped->auto_output, false);
-    setLanguage(saved);
+    setLanguage(lang_state, saved);
 
-    auto flat = parseProfileFromJson(R"({"codec":"hevc","ui":{"autoOutput":false}})");
+    auto flat = parseProfileFromJson(R"({"codec":"hevc","ui":{"autoOutput":false}})", lang_state);
     RTX_REQUIRE(flat.has_value());
     RTX_CHECK_EQ(flat->codec, std::string("hevc"));
     RTX_CHECK_EQ(flat->auto_output, false);
 }
 RTX_TEST(param_schema_json_escape_boundaries) {
+    LanguageState lang_state = makeLanguageState();
     auto parsed = parseProfileFromJson(
-        "{\"input\":\"a\\\"b\\\\c\\/d\\ne\\tf\\bg\\fh\\u0041i\\ud83d\\ude00\"}");
+        "{\"input\":\"a\\\"b\\\\c\\/d\\ne\\tf\\bg\\fh\\u0041i\\ud83d\\ude00\"}",
+        lang_state);
     RTX_REQUIRE(parsed.has_value());
 // Without a "profile" child the root object is the profile scope.
     const std::string expected = "a\"b\\c/d\ne\tf\bg\fhAi\xF0\x9F\x98\x80";
@@ -240,23 +247,23 @@ RTX_TEST(param_schema_json_escape_boundaries) {
     TranscodeProfile p{};
     p.input = expected;
     p.lut = std::string("x\0y", 3);
-    auto back = parseProfileFromJson(profileToJson(p));
+    auto back = parseProfileFromJson(profileToJson(p), lang_state);
     RTX_REQUIRE(back.has_value());
     RTX_CHECK_EQ(back->input, expected);
     RTX_CHECK_EQ(back->lut, p.lut);
 
-    auto lone = parseProfileFromJson(R"({"input":"\ud800"})");
-    RTX_REQUIRE(lone.has_value());
-// Every escaped form must survive a serialize/parse round trip byte for byte.
-    RTX_CHECK_EQ(lone->input, std::string("\xEF\xBF\xBD"));
+    // The central JSON boundary rejects a lone surrogate as invalid Unicode
+    // instead of degrading it to U+FFFD.
+    RTX_CHECK(!parseProfileFromJson(R"({"input":"\ud800"})", lang_state).has_value());
 
-    auto ctrl = parseProfileFromJson(R"({"input":"\u0001\u001f\/"})");
+    auto ctrl = parseProfileFromJson(R"({"input":"\u0001\u001f\/"})", lang_state);
     RTX_REQUIRE(ctrl.has_value());
     RTX_CHECK_EQ(ctrl->input, std::string("\x01\x1F/", 3));
 }
 RTX_TEST(param_schema_json_rejects_malformed_payloads) {
+    LanguageState lang_state = makeLanguageState();
     for (std::string_view payload : {
-// A lone high surrogate degrades to U+FFFD instead of emitting invalid UTF-8.
+// Empty payloads and non-object roots are rejected.
              "",
              "[]",
              "null",
@@ -276,32 +283,33 @@ RTX_TEST(param_schema_json_rejects_malformed_payloads) {
              R"({"input":})",
              "{\"input\":\"line\nbreak\"}",
          }) {
-        auto parsed = parseProfileFromJson(payload);
+        auto parsed = parseProfileFromJson(payload, lang_state);
         RTX_CHECK(!parsed.has_value());
     }
-    auto quoted = parseProfileFromJson(R"({"qp":"31","bitrateKbps":"8000"})");
+    auto quoted = parseProfileFromJson(R"({"qp":"31","bitrateKbps":"8000"})", lang_state);
     RTX_REQUIRE(quoted.has_value());
     RTX_CHECK_EQ(quoted->qp, 31);
     RTX_CHECK_EQ(quoted->bitrate_kbps, 8000);
-    auto nulls = parseProfileFromJson(R"({"qp":null,"codec":null,"vsrEnabled":null})");
+    auto nulls = parseProfileFromJson(R"({"qp":null,"codec":null,"vsrEnabled":null})", lang_state);
     RTX_REQUIRE(nulls.has_value());
     RTX_CHECK_EQ(nulls->qp, 22);
     RTX_CHECK_EQ(nulls->codec, std::string("av1"));
     RTX_CHECK_EQ(nulls->vsr_enabled, true);
 }
 RTX_TEST(param_schema_json_legacy_aliases) {
+    LanguageState lang_state = makeLanguageState();
 // Quoted integers stay accepted for WebUI state.json compatibility.
-    auto parsed_hevc = parseProfileFromJson(R"({"codec":"hevc_cpu"})");
+    auto parsed_hevc = parseProfileFromJson(R"({"codec":"hevc_cpu"})", lang_state);
     RTX_REQUIRE(parsed_hevc.has_value());
     RTX_CHECK(!validateAndNormalizeProfile(*parsed_hevc, false).has_value());
 
-    auto parsed_av1 = parseProfileFromJson(R"({"codec":"av1_cpu"})");
+    auto parsed_av1 = parseProfileFromJson(R"({"codec":"av1_cpu"})", lang_state);
     RTX_REQUIRE(parsed_av1.has_value());
     auto val_av1 = validateAndNormalizeProfile(*parsed_av1, false);
     RTX_REQUIRE(val_av1.has_value());
 
 // Deprecated CPU codecs are parsed by JSON layer but strictly rejected by schema validation.
-    auto auto_out = parseProfileFromJson(R"({"autoOutput":false})");
+    auto auto_out = parseProfileFromJson(R"({"autoOutput":false})", lang_state);
     RTX_REQUIRE(auto_out.has_value());
     RTX_CHECK_EQ(auto_out->auto_output, false);
 }
@@ -454,27 +462,38 @@ RTX_TEST(param_schema_cross_field_geometry_and_output) {
 }
 RTX_TEST(param_schema_export_schema_json_covers_table) {
     const std::string json = exportSchemaJson();
-    RTX_CHECK(json.find("\"version\": 1") != std::string::npos);
-    RTX_CHECK(json.find("\"defaults\"") != std::string::npos);
-    RTX_CHECK(json.find("\"i18n\"") != std::string::npos);
+    auto doc = rtx::json::parseJson(json);
+    RTX_REQUIRE(doc.has_value());
+    RTX_CHECK_EQ((*doc)["version"].get<int>(), 1);
+    RTX_CHECK((*doc).contains("defaults"));
+    RTX_CHECK((*doc).contains("i18n"));
+    const rtx::json::Json& params = (*doc)["params"];
+    RTX_REQUIRE(params.is_array());
+    RTX_REQUIRE_EQ(params.size(), kParamDescriptors.size());
     size_t entries = 0;
     for (const auto& [meta, member] : kParamDescriptors) {
         const auto& [json_key, cli_flag, kind, label_id, mn, mx, di, db, ds, ec, nl] = meta;
         (void)member;
         (void)mn;(void)mx;(void)di;(void)db;(void)ds;(void)ec;(void)nl;
-        const std::string key = std::string("\"key\": \"") + std::string(json_key) + "\"";
-        const std::string cli = std::string("\"cli\": \"") + std::string(cli_flag) + "\"";
-        const std::string label = std::string("\"labelId\": \"") + std::string(strIdName(label_id)) + "\"";
-        RTX_CHECK(json.find(key) != std::string::npos);
-        RTX_CHECK(json.find(cli) != std::string::npos);
-        RTX_CHECK(json.find(label) != std::string::npos);
+        const auto entry = std::find_if(params.begin(), params.end(), [&](const rtx::json::Json& item) {
+            return item.contains("key") && item["key"].get<std::string>() == json_key;
+        });
+        RTX_CHECK(entry != params.end());
+        if (entry == params.end()) continue;
+        RTX_CHECK_EQ((*entry)["cli"].get<std::string>(), std::string(cli_flag));
+        RTX_CHECK_EQ((*entry)["labelId"].get<std::string>(), std::string(strIdName(label_id)));
+        // The "type" token is the ParamKind wire name consumed by WebUI code.
+        RTX_CHECK_EQ((*entry)["type"].get<std::string>(), std::string(paramKindName(kind)));
         if (kind == ParamKind::Enum) {
-            RTX_CHECK(json.find(std::string("\"options\": [")) != std::string::npos);
+            RTX_CHECK((*entry).contains("options"));
+            RTX_CHECK((*entry)["options"].is_array());
         }
         ++entries;
     }
     RTX_CHECK_EQ(entries, 20u);
     const TranscodeProfile defaults{};
-    RTX_CHECK(json.find(profileToJson(defaults)) != std::string::npos);
+    const auto defaults_json = rtx::json::parseJson(profileToJson(defaults));
+    RTX_REQUIRE(defaults_json.has_value());
+    RTX_CHECK((*doc)["defaults"] == *defaults_json);
 }
 // The defaults block is itself a generated round trip.

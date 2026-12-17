@@ -10,6 +10,7 @@
 #include <string>
 #include <tuple>
 
+#include "rtx/i18n.h"
 #include "shim/rtx_shim_abi.h"
 
 namespace rtx::cli {
@@ -20,7 +21,7 @@ using ShimProbeResult = std::tuple<bool, std::string, std::string, uint32_t, int
 
 ShimProbeResult probeShim();
 
-std::string formatProbeHuman(const ShimProbeResult& probe);
+std::string formatProbeHuman(const LanguageState& language, const ShimProbeResult& probe);
 std::string formatProbeJson(const ShimProbeResult& probe);
 // --probe --json document: the shim probe fields plus the NGX bridge capability block.
 std::string formatCombinedProbeJson(const ShimProbeResult& probe);

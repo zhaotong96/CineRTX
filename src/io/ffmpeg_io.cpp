@@ -74,18 +74,42 @@ using AudioTranscodeState = std::tuple<AVCodecContext*, AVCodecContext*, SwrCont
 // SubtitleTranscodeState: (dec_ctx, enc_ctx)
 using SubtitleTranscodeState = std::tuple<AVCodecContext*, AVCodecContext*>;
 
-[[nodiscard]] std::shared_ptr<void> createAudioAacTranscoder(const AVCodecParameters* src_par,
-                                                             AVStream* out_stream,
-                                                             std::string& diag) {
+// Static deleters for the opaque owners stored in FfmpegMuxer: the unique_ptr's
+// deleter type is a plain function pointer, not a type-erased std::function.
+void releaseAudioTranscodeState(void* raw) noexcept {
+    auto* st = static_cast<AudioTranscodeState*>(raw);
+    if (st == nullptr) return;
+    auto& [d, e, s, f, pts] = *st;
+    (void)pts;
+    if (f != nullptr) av_audio_fifo_free(f);
+    if (s != nullptr) swr_free(&s);
+    if (e != nullptr) avcodec_free_context(&e);
+    if (d != nullptr) avcodec_free_context(&d);
+    delete st;
+}
+void releaseSubtitleTranscodeState(void* raw) noexcept {
+    auto* st = static_cast<SubtitleTranscodeState*>(raw);
+    if (st == nullptr) return;
+    auto& [d, e] = *st;
+    if (e != nullptr) avcodec_free_context(&e);
+    if (d != nullptr) avcodec_free_context(&d);
+    delete st;
+}
+
+using OpaqueStateOwner = std::unique_ptr<void, void (*)(void*)>;
+
+[[nodiscard]] OpaqueStateOwner createAudioAacTranscoder(const AVCodecParameters* src_par,
+                                                        AVStream* out_stream,
+                                                        std::string& diag) {
     const AVCodec* dec = avcodec_find_decoder(src_par->codec_id);
     if (dec == nullptr) {
         diag = "decoder unavailable in static FFmpeg build";
-        return nullptr;
+        return {nullptr, &releaseAudioTranscodeState};
     }
     const AVCodec* enc = avcodec_find_encoder(AV_CODEC_ID_AAC);
     if (enc == nullptr) {
         diag = "AAC encoder unavailable in static FFmpeg build";
-        return nullptr;
+        return {nullptr, &releaseAudioTranscodeState};
     }
     AVCodecContext* dec_ctx = avcodec_alloc_context3(dec);
     AVCodecContext* enc_ctx = avcodec_alloc_context3(enc);
@@ -100,13 +124,13 @@ using SubtitleTranscodeState = std::tuple<AVCodecContext*, AVCodecContext*>;
     if (dec_ctx == nullptr || enc_ctx == nullptr) {
         cleanup();
         diag = "cannot allocate codec contexts";
-        return nullptr;
+        return {nullptr, &releaseAudioTranscodeState};
     }
     if (avcodec_parameters_to_context(dec_ctx, src_par) < 0 ||
         avcodec_open2(dec_ctx, dec, nullptr) < 0) {
         cleanup();
         diag = "cannot open audio decoder";
-        return nullptr;
+        return {nullptr, &releaseAudioTranscodeState};
     }
     enc_ctx->sample_fmt = AV_SAMPLE_FMT_FLTP;
     enc_ctx->sample_rate = (dec_ctx->sample_rate > 0) ? dec_ctx->sample_rate : 48000;
@@ -120,7 +144,7 @@ using SubtitleTranscodeState = std::tuple<AVCodecContext*, AVCodecContext*>;
     if (avcodec_open2(enc_ctx, enc, nullptr) < 0) {
         cleanup();
         diag = "cannot open AAC-LC encoder";
-        return nullptr;
+        return {nullptr, &releaseAudioTranscodeState};
     }
     if (swr_alloc_set_opts2(&swr, &enc_ctx->ch_layout, enc_ctx->sample_fmt, enc_ctx->sample_rate,
                             &dec_ctx->ch_layout, dec_ctx->sample_fmt,
@@ -129,44 +153,34 @@ using SubtitleTranscodeState = std::tuple<AVCodecContext*, AVCodecContext*>;
         swr == nullptr || swr_init(swr) < 0) {
         cleanup();
         diag = "cannot initialize SwrContext";
-        return nullptr;
+        return {nullptr, &releaseAudioTranscodeState};
     }
     const int frame_sz = (enc_ctx->frame_size > 0) ? enc_ctx->frame_size : 1024;
     fifo = av_audio_fifo_alloc(enc_ctx->sample_fmt, enc_ctx->ch_layout.nb_channels, frame_sz * 4);
     if (fifo == nullptr) {
         cleanup();
         diag = "cannot allocate AVAudioFifo";
-        return nullptr;
+        return {nullptr, &releaseAudioTranscodeState};
     }
     if (avcodec_parameters_from_context(out_stream->codecpar, enc_ctx) < 0) {
         cleanup();
         diag = "cannot copy AAC encoder parameters";
-        return nullptr;
+        return {nullptr, &releaseAudioTranscodeState};
     }
     out_stream->codecpar->codec_tag = 0;
     out_stream->time_base = enc_ctx->time_base;
     auto* state = new AudioTranscodeState{dec_ctx, enc_ctx, swr, fifo, 0LL};
-    return std::shared_ptr<void>(state, [](void* raw) noexcept {
-        auto* st = static_cast<AudioTranscodeState*>(raw);
-        if (st == nullptr) return;
-        auto& [d, e, s, f, pts] = *st;
-        (void)pts;
-        if (f != nullptr) av_audio_fifo_free(f);
-        if (s != nullptr) swr_free(&s);
-        if (e != nullptr) avcodec_free_context(&e);
-        if (d != nullptr) avcodec_free_context(&d);
-        delete st;
-    });
+    return OpaqueStateOwner(state, &releaseAudioTranscodeState);
 }
 
-[[nodiscard]] std::shared_ptr<void> createSubtitleMovTextTranscoder(const AVCodecParameters* src_par,
-                                                                    AVStream* out_stream,
-                                                                    std::string& diag) {
+[[nodiscard]] OpaqueStateOwner createSubtitleMovTextTranscoder(const AVCodecParameters* src_par,
+                                                               AVStream* out_stream,
+                                                               std::string& diag) {
     const AVCodec* dec = avcodec_find_decoder(src_par->codec_id);
     const AVCodec* enc = avcodec_find_encoder(AV_CODEC_ID_MOV_TEXT);
     if (dec == nullptr || enc == nullptr) {
         diag = "subtitle decoder or mov_text encoder unavailable";
-        return nullptr;
+        return {nullptr, &releaseSubtitleTranscodeState};
     }
     AVCodecContext* dec_ctx = avcodec_alloc_context3(dec);
     AVCodecContext* enc_ctx = avcodec_alloc_context3(enc);
@@ -177,37 +191,30 @@ using SubtitleTranscodeState = std::tuple<AVCodecContext*, AVCodecContext*>;
     if (dec_ctx == nullptr || enc_ctx == nullptr) {
         cleanup();
         diag = "cannot allocate subtitle codec contexts";
-        return nullptr;
+        return {nullptr, &releaseSubtitleTranscodeState};
     }
     if (avcodec_parameters_to_context(dec_ctx, src_par) < 0 ||
         avcodec_open2(dec_ctx, dec, nullptr) < 0) {
         cleanup();
         diag = "cannot open subtitle decoder";
-        return nullptr;
+        return {nullptr, &releaseSubtitleTranscodeState};
     }
     enc_ctx->time_base = AVRational{1, 1000};
     enc_ctx->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
     if (avcodec_open2(enc_ctx, enc, nullptr) < 0) {
         cleanup();
         diag = "cannot open mov_text encoder";
-        return nullptr;
+        return {nullptr, &releaseSubtitleTranscodeState};
     }
     if (avcodec_parameters_from_context(out_stream->codecpar, enc_ctx) < 0) {
         cleanup();
         diag = "cannot copy mov_text parameters";
-        return nullptr;
+        return {nullptr, &releaseSubtitleTranscodeState};
     }
     out_stream->codecpar->codec_tag = 0;
     out_stream->time_base = enc_ctx->time_base;
     auto* state = new SubtitleTranscodeState{dec_ctx, enc_ctx};
-    return std::shared_ptr<void>(state, [](void* raw) noexcept {
-        auto* st = static_cast<SubtitleTranscodeState*>(raw);
-        if (st == nullptr) return;
-        auto& [d, e] = *st;
-        if (e != nullptr) avcodec_free_context(&e);
-        if (d != nullptr) avcodec_free_context(&d);
-        delete st;
-    });
+    return OpaqueStateOwner(state, &releaseSubtitleTranscodeState);
 }
 
 int drainEncodedAudioPackets(AVFormatContext* format, AVStream* out_stream,
@@ -555,10 +562,6 @@ Result<Packet> FfmpegDemuxer::readPacket() {
                        avErrorString(status));
         }
         if (packet_->stream_index == audio_stream_) {
-            bool audio_valid = false;
-            last_audio_flicks_ = projectWithTimebase(
-                *packet_, info_.time_base, audio_drift_, audio_guard_, &audio_valid);
-            last_audio_flicks_valid_ = audio_valid;
             Packet p = convertPacket(*packet_);
             p.stream_index = packet_->stream_index;
             av_packet_unref(packet_);
@@ -610,7 +613,6 @@ Result<void> FfmpegDemuxer::seekToKeyframeBefore(int64_t video_stream_pts) {
     drained_ = false;
     bitstream_filter_flushed_ = false;
     resetFlicksMonotonic(video_guard_);
-    resetFlicksMonotonic(audio_guard_);
     return {};
 }
 bool FfmpegDemuxer::isPassthroughIndex(int stream_index) const noexcept {
@@ -739,9 +741,7 @@ Result<MediaInfo> FfmpegDemuxer::finishOpen(const std::filesystem::path& path) {
     info_ = info;
     video_drift_ = FlicksDriftCompensator{};
 // Phase 7 (Task 7-B3): snapshot the passthrough set for readPacket.
-    audio_drift_ = FlicksDriftCompensator{};
     resetFlicksMonotonic(video_guard_);
-    resetFlicksMonotonic(audio_guard_);
     packet_ = av_packet_alloc();
     if (packet_ == nullptr) {
         close();
@@ -835,19 +835,6 @@ void FfmpegDemuxer::drainBitstreamFilter() {
     }
 }
 
-int64_t FfmpegDemuxer::projectWithTimebase(const AVPacket& source, Rational time_base,
-                            FlicksDriftCompensator& drift, FlicksMonotonicGuard& guard,
-                            bool* valid) noexcept {
-    if (source.pts == AV_NOPTS_VALUE || !time_base.valid()) {
-        *valid = false;
-        return flicksMonotonicPrimed(guard) ? flicksMonotonicLast(guard) : 0;
-    }
-    *valid = true;
-    return applyFlicksMonotonic(guard, rescaleToFlicksAccum(drift, 
-        source.pts, static_cast<uint32_t>(time_base.num),
-        static_cast<uint32_t>(time_base.den)));
-}
-
 int64_t FfmpegDemuxer::projectVideoPtsToFlicks(int64_t pts, Rational time_base,
                                 FlicksDriftCompensator& drift, bool* valid) noexcept {
     if (pts == AV_NOPTS_VALUE || !time_base.valid()) {
@@ -912,7 +899,6 @@ void FfmpegDemuxer::close() noexcept {
     video_stream_ = -1;
     audio_stream_ = -1;
     resetFlicksMonotonic(video_guard_);
-    resetFlicksMonotonic(audio_guard_);
 }
 
 FfmpegMuxer::FfmpegMuxer(std::vector<uint8_t>* memory_target, std::string format)
@@ -1018,7 +1004,7 @@ Result<void> FfmpegMuxer::open(const std::filesystem::path& path, const MediaInf
     const bool mp4_output = container_.find("mp4") != std::string::npos ||
                             container_.find("mov") != std::string::npos;
     for (const auto& [ps_idx, ps_ct, ps_cid, ps_cn, ps_tb, ps_op] : info.passthrough_streams) {
-        (void)ps_cid;
+        (void)ps_cid; (void)ps_cn;
         if (ps_op == nullptr || ps_idx < 0) continue;
         AVCodecParameters* src_par = static_cast<AVCodecParameters*>(ps_op.get());
         if (ps_ct == 1 && mp4_output && !isMp4DirectCopyAudioCodec(src_par->codec_id)) {
@@ -1030,21 +1016,10 @@ Result<void> FfmpegMuxer::open(const std::filesystem::path& path, const MediaInf
             std::string tc_diag;
             auto tc_state = createAudioAacTranscoder(src_par, out_stream, tc_diag);
             if (tc_state != nullptr) {
-                warnings_.push_back("audio stream " + std::to_string(ps_idx) + " (" +
-                                    ps_cn + ") transcoded to AAC-LC for MP4 compatibility");
                 audio_transcoders_.push_back(
                     std::make_tuple(ps_idx, out_stream, std::move(tc_state), makeTimestampGuard()));
-                if (ps_idx == info.primary_audio_index) {
-                    audio_stream_ = out_stream;
-                    in_audio_time_base_ = ps_tb;
-                    out_audio_time_base_ = Rational{out_stream->time_base.num, out_stream->time_base.den};
-                    audio_stream_index_ = out_stream->index;
-                    src_audio_stream_index_ = ps_idx;
-                }
                 continue;
             }
-            warnings_.push_back("audio stream " + std::to_string(ps_idx) + " (" +
-                                ps_cn + ") transcode to AAC-LC unavailable (" + tc_diag + "); skipped");
             continue;
         }
         if (ps_ct == 2) {
@@ -1063,20 +1038,13 @@ Result<void> FfmpegMuxer::open(const std::filesystem::path& path, const MediaInf
                 std::string tc_diag;
                 auto sub_state = createSubtitleMovTextTranscoder(src_par, out_stream, tc_diag);
                 if (sub_state != nullptr) {
-                    warnings_.push_back("subtitle stream " + std::to_string(ps_idx) + " (" +
-                                        ps_cn + ") converted to mov_text; styling may be stripped");
                     subtitle_transcoders_.push_back(
                         std::make_tuple(ps_idx, out_stream, std::move(sub_state), makeTimestampGuard()));
                     continue;
                 }
-                warnings_.push_back("subtitle stream " + std::to_string(ps_idx) + " (" +
-                                    ps_cn + ") mov_text conversion unavailable (" + tc_diag + "); dropped");
                 continue;
             }
             if (!direct_supported) {
-                warnings_.push_back("subtitle stream " + std::to_string(ps_idx) + " (" +
-                                    ps_cn + ") is not supported by the " + container_ +
-                                    " output container; dropped");
                 continue;
             }
         }
@@ -1091,13 +1059,6 @@ Result<void> FfmpegMuxer::open(const std::filesystem::path& path, const MediaInf
             ps_tb.num > 0 ? static_cast<int>(ps_tb.num) : 1,
             ps_tb.den > 0 ? static_cast<int>(ps_tb.den) : (ps_ct == 1 ? 48000 : 1000)};
         passthrough_streams_.push_back(std::make_tuple(ps_idx, out_stream, makeTimestampGuard()));
-        if (ps_idx == info.primary_audio_index) {
-            audio_stream_ = out_stream;
-            in_audio_time_base_ = ps_tb;
-            out_audio_time_base_ = Rational{out_stream->time_base.num, out_stream->time_base.den};
-            audio_stream_index_ = out_stream->index;
-            src_audio_stream_index_ = ps_idx;
-        }
     }
     if (in_memory) {
         auto avio_ctx = io::makeMemoryAvioWrite(memory_target_);
@@ -1137,7 +1098,6 @@ Result<void> FfmpegMuxer::open(const std::filesystem::path& path, const MediaInf
         return err(ErrorCode::OutOfMemory, "cannot allocate output packet");
     }
     annex_b_ = info.annex_b;
-    hdr_ = hdr;
     opened_ = true;
     return {};
 }
@@ -1425,15 +1385,10 @@ void FfmpegMuxer::close() noexcept {
     }
     memory_avio_.reset();
     stream_ = nullptr;
-    audio_stream_ = nullptr;
-    audio_stream_index_ = -1;
-    src_audio_stream_index_ = -1;
     audio_transcoders_.clear();
     subtitle_transcoders_.clear();
     passthrough_streams_.clear();
     resetTimestampGuard(video_guard_);
-    warnings_.clear();
-    hdr_ = Hdr10Metadata{};
 }
 
 std::unique_ptr<FfmpegDemuxer> makeFfmpegDemuxer() { return std::make_unique<FfmpegDemuxer>(); }

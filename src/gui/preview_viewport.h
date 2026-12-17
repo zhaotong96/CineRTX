@@ -20,6 +20,7 @@
 #include <utility>
 
 #include "d3d12_raii.h"
+#include "rtx/logger.h"
 #include "rtx/raii_owners.h"
 #include "rtx/status.h"
 
@@ -58,11 +59,13 @@ using PreviewSlotTicket = std::pair<std::shared_ptr<std::array<std::atomic<std::
 // @rtx-type-justification
 // Category: NonTrivial-StateMachine
 // Why-Std-Fails: 协调 DirectComposition 视觉树、DXGI 交换链、D3D12 命令队列、Fence 异步退役与设备丢失恢复的有状态渲染视口，标准库智能指针组合无法表达其析构排空顺序与退化协议。
-// Invariant: 释放 GPU 资源前必须等待 Fence 完成或移交进程级 deferRetirement() 池；共享槽位票据通过 shared_ptr 保持生命周期安全。
+// Invariant: 释放 GPU 资源前必须等待 Fence 完成或移交调用方拥有的 deferRetirement() 池；共享槽位票据通过 shared_ptr 保持生命周期安全。
 class PreviewViewport {
 public:
-    [[nodiscard]] static Result<PreviewViewport> create(HWND parent_hwnd, int width = 960,
-                                                        int height = 540);
+    // `deferred_pool` is borrowed: the caller owns it and must keep it alive longer than the viewport.
+    [[nodiscard]] static Result<PreviewViewport> create(Logger& logger, HWND parent_hwnd, int width,
+                                                        int height,
+                                                        DeferredRetirementPool& deferred_pool);
     ~PreviewViewport();
 
     PreviewViewport(const PreviewViewport&) = delete;
@@ -99,7 +102,7 @@ public:
     [[nodiscard]] ReleaseHook takeDrain() noexcept;
 
 private:
-    PreviewViewport() = default;
+    explicit PreviewViewport(Logger& logger) : logger_(logger) {}
     void release() noexcept;
     void releaseGpu(bool viewport_dying) noexcept;
     void retireAllGpuResources() noexcept;
@@ -112,6 +115,7 @@ private:
     using DCompositionCreateDeviceFn = HRESULT(WINAPI*)(IDXGIDevice*, REFIID, void**);
 
     UniqueHwnd child_hwnd_;
+    Logger& logger_;
     UniqueModule dcomp_module_;
     DCompositionCreateDeviceFn dcomp_create_ = nullptr;
     ComPtr<IDCompositionDevice> dcomp_device_;
@@ -127,6 +131,7 @@ private:
     UniqueHandle fence_event_;
     std::uint64_t fence_value_ = 0;
     GpuRetirementQueue retirement_;
+    DeferredRetirementPool* deferred_pool_ = nullptr;  // borrowed; owned by the caller
     ComPtr<ID3D12DescriptorHeap> view_heap_;
     ComPtr<ID3D12RootSignature> root_signature_;
     ComPtr<ID3D12PipelineState> pipeline_;

@@ -23,7 +23,7 @@ namespace {
 
 std::filesystem::path utf8ToPath(const std::string& value) { return rtx::str::utf8ToPath(value); }
 std::string pathToUtf8(const std::filesystem::path& path) { return rtx::str::pathToUtf8(path); }
-std::string executableDirectory() { return rtx::str::pathToUtf8(rtx::str::moduleDirectory()); }
+std::string executableDirectory() { return rtx::str::moduleDirectoryUtf8(); }
 bool fileExists(const std::string& path) {
     std::error_code error;
     return !path.empty() && std::filesystem::is_regular_file(utf8ToPath(path), error);

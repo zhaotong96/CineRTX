@@ -161,7 +161,8 @@ bool buildComputePipeline(ID3D12Device* device, ComPtr<ID3D12RootSignature>& roo
 }
 }  // namespace
 
-Result<PreviewViewport> PreviewViewport::create(HWND parent_hwnd, int width, int height) {
+Result<PreviewViewport> PreviewViewport::create(Logger& logger, HWND parent_hwnd, int width,
+                                                int height, DeferredRetirementPool& deferred_pool) {
     if (parent_hwnd == nullptr || width <= 0 || height <= 0) {
         return err(ErrorCode::InvalidArgument, "preview viewport needs a parent and a size");
     }
@@ -179,7 +180,8 @@ Result<PreviewViewport> PreviewViewport::create(HWND parent_hwnd, int width, int
     if (child == nullptr) {
         return err(ErrorCode::Internal, "cannot create the preview child window");
     }
-    PreviewViewport viewport;
+    PreviewViewport viewport(logger);
+    viewport.deferred_pool_ = &deferred_pool;
     viewport.child_hwnd_.reset(child);
     viewport.target_width_ = std::max(1, width);
     viewport.target_height_ = std::max(1, height);
@@ -218,6 +220,7 @@ PreviewViewport& PreviewViewport::operator=(PreviewViewport&& other) noexcept {
         fence_event_ = std::move(other.fence_event_);
         fence_value_ = std::exchange(other.fence_value_, std::uint64_t{0});
         retirement_ = std::move(other.retirement_);
+        deferred_pool_ = std::exchange(other.deferred_pool_, nullptr);
         view_heap_ = std::move(other.view_heap_);
         root_signature_ = std::move(other.root_signature_);
         pipeline_ = std::move(other.pipeline_);
@@ -286,7 +289,7 @@ ReleaseHook PreviewViewport::takeDrain() noexcept {
     if (device_lost_ || !cmd_fence_ || fence_value_ == 0) return nullptr;
     UniqueHandle event{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
     if (!event) return nullptr;
-    // Raw handles keep the callable copyable (ReleaseHook may be std::function); it is called exactly once.
+    // Raw handles keep the callable trivially movable; it is called exactly once.
     ID3D12Fence* fence = cmd_fence_.get();
     fence->AddRef();
     HANDLE raw_event = event.release();
@@ -333,7 +336,9 @@ void PreviewViewport::releaseGpu(bool viewport_dying) noexcept {
     if (viewport_dying) {
         gpuSetWindowKeepalive(retirement_, std::move(child_hwnd_));
     }
-    deferRetirement(std::move(retirement_));
+    if (deferred_pool_ != nullptr) {
+        deferRetirement(*deferred_pool_, std::move(retirement_));
+    }
 }
 bool PreviewViewport::createViewHeap() noexcept {
     D3D12_DESCRIPTOR_HEAP_DESC heap{};
@@ -373,7 +378,7 @@ bool PreviewViewport::createComputeTarget() noexcept {
         D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr,
         __uuidof(ID3D12Resource), reinterpret_cast<void**>(&raw_tex));
     if (FAILED(hr) || raw_tex == nullptr) {
-        rtx::logError(std::format("createComputeTarget failed: hr=0x{:08X} ({}x{})",
+        rtx::logError(logger_, std::format("createComputeTarget failed: hr=0x{:08X} ({}x{})",
                                   static_cast<unsigned long>(hr), width_, height_));
         return false;
     }
@@ -411,11 +416,11 @@ bool PreviewViewport::createCompositionSwapChain() noexcept {
         hr = factory_->CreateSwapChainForComposition(cmd_queue_.get(), &desc, nullptr, &raw_chain);
     }
     if (FAILED(hr)) {
-        rtx::logError(std::format("CreateSwapChainForComposition failed: hr=0x{:08X} ({}x{})",
+        rtx::logError(logger_, std::format("CreateSwapChainForComposition failed: hr=0x{:08X} ({}x{})",
                                   static_cast<unsigned long>(hr), desc.Width, desc.Height));
         return false;
     }
-    rtx::logInfo(std::format("preview viewport: composition swap chain {}x{} (dpi {})", desc.Width, desc.Height,
+    rtx::logInfo(logger_, std::format("preview viewport: composition swap chain {}x{} (dpi {})", desc.Width, desc.Height,
                              child_hwnd_ ? rtx::sys::getDpiForWindow(child_hwnd_.get())
                                          : rtx::sys::getDpiForSystem()));
     IDXGISwapChain4* raw_swap = nullptr;
@@ -661,7 +666,7 @@ void PreviewViewport::presentShared(void* borrowed_d3d12_device, void* shared_re
     if (src_width != logged_src_width_ || src_height != logged_src_height_) {
         logged_src_width_ = src_width;
         logged_src_height_ = src_height;
-        rtx::logInfo(std::format("preview viewport: presenting {}x{} into {}x{} (dpi {})", src_width, src_height,
+        rtx::logInfo(logger_, std::format("preview viewport: presenting {}x{} into {}x{} (dpi {})", src_width, src_height,
                                  width_, height_,
                                  child_hwnd_ ? rtx::sys::getDpiForWindow(child_hwnd_.get())
                                              : rtx::sys::getDpiForSystem()));
@@ -671,7 +676,7 @@ void PreviewViewport::presentShared(void* borrowed_d3d12_device, void* shared_re
             // Every rebuilt playback bridge brings a new device. A half-adopted device would compare equal on all
             // later frames and present nothing until the session restarts, so drop it and adopt again next frame.
             device_.reset();
-            rtx::logError("preview viewport: adopting the playback device failed; retrying on the next frame");
+            rtx::logError(logger_, "preview viewport: adopting the playback device failed; retrying on the next frame");
             return;
         }
     }

@@ -30,13 +30,13 @@ void MediaPlaybackSession::fail(ErrorCode code, const std::string& message, cons
         std::lock_guard<std::mutex> lock(ctl_mutex);
         ctl_last_error = Error{code, message, detail};
     }
-    logError("playback: " + message + (detail.empty() ? "" : " [" + detail + "]"));
+    logError(logger_, "playback: " + message + (detail.empty() ? "" : " [" + detail + "]"));
 }
 
 Result<std::unique_ptr<MediaPlaybackSession>> MediaPlaybackSession::create(
-    std::unique_ptr<FfmpegDemuxer> demuxer, const MediaInfo& info, VideoFrameSink sink,
+    Logger& logger, std::unique_ptr<FfmpegDemuxer> demuxer, const MediaInfo& info, VideoFrameSink sink,
     PlaybackOptions options) {
-    if (!demuxer || !sink.first) {
+    if (!demuxer || !sink) {
         return err(ErrorCode::InvalidArgument, "playback session requires a demuxer and a sink");
     }
     if (info.codec == VideoCodec::Unknown || info.width <= 0 || info.height <= 0) {
@@ -62,7 +62,7 @@ Result<std::unique_ptr<MediaPlaybackSession>> MediaPlaybackSession::create(
 
     opt_speed = std::clamp(opt_speed, 0.25, 2.0);
     opt_ahead = std::clamp<uint32_t>(opt_ahead, 2, 8);
-    auto session = std::unique_ptr<MediaPlaybackSession>(new MediaPlaybackSession());
+    auto session = std::unique_ptr<MediaPlaybackSession>(new MediaPlaybackSession(logger));
     MediaPlaybackSession& impl = *session;
     // Everything the workers touch must be in place before they start.
     impl.options = options;
@@ -181,7 +181,7 @@ void MediaPlaybackSession::hold(bool on) noexcept {
     std::lock_guard<std::mutex> lock(ctl_mutex);
     if (ctl_hold == on) return;
     ctl_hold = on;
-    rtx::logInfo(std::format("session: hold {} state={}", on ? "on" : "off", static_cast<int>(ctl_state)));
+    rtx::logInfo(logger_, std::format("session: hold {} state={}", on ? "on" : "off", static_cast<int>(ctl_state)));
     setClockPaused(on || ctl_state != PlaybackState::Playing);
     ctl_cv.notify_all();
 }

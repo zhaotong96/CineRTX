@@ -769,15 +769,6 @@ inline HICON loadIconW(HINSTANCE hInstance, LPCWSTR lpIconName) noexcept {
     return fn ? fn(hInstance, lpIconName) : nullptr;
 }
 
-inline int messageBoxA(HWND hwnd, LPCSTR lpText, LPCSTR lpCaption, UINT uType) noexcept {
-    using Fn = int(WINAPI*)(HWND, LPCSTR, LPCSTR, UINT);
-    static Fn fn = []() noexcept -> Fn {
-        HMODULE m = user32Module();
-        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "MessageBoxA")) : nullptr;
-    }();
-    return fn ? fn(hwnd, lpText, lpCaption, uType) : 0;
-}
-
 inline int messageBoxW(HWND hwnd, LPCWSTR lpText, LPCWSTR lpCaption, UINT uType) noexcept {
     using Fn = int(WINAPI*)(HWND, LPCWSTR, LPCWSTR, UINT);
     static Fn fn = []() noexcept -> Fn {

@@ -10,3 +10,12 @@
 [submodule "third_party/nv-codec-headers"]
 	path = third_party/nv-codec-headers
 	url = https://github.com/zhaotong96/nv-codec-headers.git
+[submodule "third_party/magic_enum"]
+	path = third_party/magic_enum
+	url = https://github.com/Neargye/magic_enum.git
+[submodule "third_party/json"]
+	path = third_party/json
+	url = https://github.com/nlohmann/json.git
+[submodule "third_party/proxy"]
+	path = third_party/proxy
+	url = https://github.com/ngcpp/proxy

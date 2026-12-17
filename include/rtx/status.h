@@ -43,6 +43,9 @@ enum class ErrorCode : int {
     Internal = 16,
 };
 
+// The hot error pair (ErrorCode, int32_t) is passed by value across module boundaries.
+static_assert(sizeof(ErrorCode) == sizeof(int), "ErrorCode keeps the 32-bit int ABI of the hot error pair");
+
 [[nodiscard]] const char* errorCodeName(ErrorCode code) noexcept;
 
 template <typename T>
@@ -77,10 +80,6 @@ using Result = std::expected<T, Error>;
     ErrorCode code, std::string msg = {}, std::string det = {},
     std::source_location loc = std::source_location::current()) {
     return std::unexpected<Error>(Error{code, std::move(msg), std::move(det), loc});
-}
-[[nodiscard]] constexpr auto fastErr(ErrorCode code, std::int32_t vendor_status = 0) noexcept {
-    return std::unexpected<std::pair<ErrorCode, std::int32_t>>(
-        std::pair<ErrorCode, std::int32_t>{code, vendor_status});
 }
 
 }  // namespace rtx

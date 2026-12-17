@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "rtx/io.h"
+#include "rtx/json.h"
 #include "rtx/logger.h"
 #include "rtx/playback_pipeline.h"
 #include "rtx/string_utils.h"
@@ -67,7 +68,11 @@ bool writeBmp(const std::filesystem::path& path, const std::vector<uint8_t>& row
     return static_cast<bool>(out);
 }
 
-std::string jsonText(std::string_view text) { return rtx::str::escapeJson(text); }
+std::string jsonText(std::string_view text) {
+    const auto dumped = rtx::json::dumpJson(rtx::json::Json(std::string(text)));
+    if (!dumped) return {};
+    return dumped->substr(1, dumped->size() - 2);
+}
 
 // Writes the pipeline's latest frame through a sibling temp file, so a poller never reads a partial BMP.
 bool writePreviewFile(const std::filesystem::path& path, const PlaybackPipeline& pipeline) {
@@ -88,20 +93,20 @@ bool writePreviewFile(const std::filesystem::path& path, const PlaybackPipeline&
 
 int runPlaybackOnce(const std::filesystem::path& media, const PlayerEnhancement& gears, int seconds,
                     const std::filesystem::path& snapshot, const std::filesystem::path& preview,
-                    const std::filesystem::path& output, bool json) {
+                    const std::filesystem::path& output, bool json, Logger& logger) {
     auto demuxer = makeFfmpegDemuxer();
     if (!demuxer) {
-        logError("playback: demuxer unavailable");
+        logError(logger, "playback: demuxer unavailable");
         return 1;
     }
     auto info = demuxer->open(media);
     if (!info.has_value()) {
-        logError("playback: demuxer open failed: " + info.error().toString());
+        logError(logger, "playback: demuxer open failed: " + info.error().toString());
         return 1;
     }
-    auto pipeline_result = PlaybackPipeline::create(info.value(), {}, gears, /*headless=*/true);
+    auto pipeline_result = PlaybackPipeline::create(logger, info.value(), {}, gears, /*headless=*/true);
     if (!pipeline_result.has_value()) {
-        logError("playback: NVIDIA playback pipeline unavailable: " + pipeline_result.error().toString());
+        logError(logger, "playback: NVIDIA playback pipeline unavailable: " + pipeline_result.error().toString());
         return 1;
     }
     auto pipeline = std::move(pipeline_result.value());
@@ -113,9 +118,9 @@ int runPlaybackOnce(const std::filesystem::path& media, const PlayerEnhancement&
         o_fps = info.value().frame_rate;
     }
     o_aud = false;
-    auto session = MediaPlaybackSession::create(std::move(demuxer), info.value(), pipeline->sink(), options);
+    auto session = MediaPlaybackSession::create(logger, std::move(demuxer), info.value(), pipeline->sink(), options);
     if (!session.has_value()) {
-        logError("playback: session create failed: " + session.error().toString());
+        logError(logger, "playback: session create failed: " + session.error().toString());
         return 1;
     }
     pipeline->setHold([player = session.value().get()](bool on) { player->hold(on); });
@@ -151,7 +156,7 @@ int runPlaybackOnce(const std::filesystem::path& media, const PlayerEnhancement&
     const auto [frame_w, frame_h, frame_pq, frame_nits] = frame;
     if (!snapshot.empty()) {
         if (!have_frame || !writeBmp(snapshot, rows, pitch, frame_w, frame_h)) {
-            logError("playback: snapshot not written: " + snapshot.string());
+            logError(logger, "playback: snapshot not written: " + snapshot.string());
         }
     }
 
@@ -188,11 +193,11 @@ int runPlaybackOnce(const std::filesystem::path& media, const PlayerEnhancement&
     const Result<void> output_closed = pipeline->closeOutput();
     pipeline.reset();
     if (session_error.code != ErrorCode::Ok) {
-        logError("playback: session failed: " + session_error.toString());
+        logError(logger, "playback: session failed: " + session_error.toString());
         return 1;
     }
     if (!output_closed.has_value()) {
-        logError("playback: output finalise failed: " + output_closed.error().toString());
+        logError(logger, "playback: output finalise failed: " + output_closed.error().toString());
         return 1;
     }
     return 0;

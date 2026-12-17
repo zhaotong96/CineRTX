@@ -14,7 +14,7 @@ GopSeekScheduler makeGopSeekScheduler(FfmpegDemuxer& demuxer, Rational video_tim
             video_time_base, 0, 0u, false};
 }
 
-GopSeekScheduler makeGopSeekScheduler(std::function<Result<void>(int64_t)> seek_fn,
+GopSeekScheduler makeGopSeekScheduler(std::move_only_function<Result<void>(int64_t)> seek_fn,
                                       Rational video_time_base) noexcept {
     return {std::move(seek_fn), video_time_base, 0, 0u, false};
 }

@@ -45,7 +45,8 @@ namespace rtx {
 // FnDeleter 本体即删除器适配器，依施工单豁免于 @rtx-type-justification 门禁。
 template <auto Fn>
 struct FnDeleter {
-    static void operator()(auto* p) noexcept {
+    static void operator()(auto* p) noexcept
+        requires (requires { Fn(p); } || requires { Fn(&p); }) {
         if (!p) return;
         if constexpr (requires { Fn(p); }) {
             Fn(p);
@@ -81,13 +82,8 @@ using ComPtr = std::unique_ptr<T, FnDeleter<&releaseComUnknown>>;
 
 #endif  // _WIN32
 
-#if defined(__cpp_lib_move_only_function) && __cpp_lib_move_only_function >= 202110L
 using BindCtxCallback = std::move_only_function<void()>;
 using HostFreeCallback = std::move_only_function<void(void*)>;
-#else
-using BindCtxCallback = std::function<void()>;
-using HostFreeCallback = std::function<void(void*)>;
-#endif
 
 using CudaPinnedHostBuffer = std::pair<std::unique_ptr<void, HostFreeCallback>, size_t>;
 
@@ -114,11 +110,7 @@ inline CudaPinnedHostBuffer wrapSystemHeapHost(void* ptr, size_t bytes) noexcept
     return {std::unique_ptr<void, HostFreeCallback>(ptr, [](void* p) { std::free(p); }), bytes};
 }
 // Phase 12 (Wave 12.2-C): standard unique_ptr + byte-count pair replaces CudaDeviceBuffer class.
-#if defined(__cpp_lib_move_only_function) && __cpp_lib_move_only_function >= 202110L
 using CudaDeviceDeleter = std::move_only_function<void(void*)>;
-#else
-using CudaDeviceDeleter = std::function<void(void*)>;
-#endif
 using CudaDevicePtr = std::unique_ptr<void, CudaDeviceDeleter>;
 using CudaDeviceBuffer = std::pair<CudaDevicePtr, std::size_t>;
 

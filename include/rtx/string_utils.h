@@ -39,27 +39,6 @@ namespace rtx::str {
     }
     return out;
 }
-[[nodiscard]] inline std::string escapeJson(std::string_view input) {
-    std::string out;
-    out.reserve(input.size() + 8);
-    for (unsigned char c : input) {
-        switch (c) {
-            case '"':  out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (c < 0x20) {
-                    out += std::format("\\u{:04x}", static_cast<unsigned int>(c));
-                } else {
-                    out.push_back(static_cast<char>(c));
-                }
-                break;
-        }
-    }
-    return out;
-}
 template <typename IntT = int>
 [[nodiscard]] constexpr std::optional<IntT> parseInt(std::string_view sv) noexcept {
     sv = trimAscii(sv);
@@ -82,6 +61,9 @@ template <typename IntT = int>
 #else
     return {};
 #endif
+}
+[[nodiscard]] inline std::string moduleDirectoryUtf8() {
+    return pathToUtf8(moduleDirectory());
 }
 [[nodiscard]] inline std::filesystem::path utf8ToPath(std::string_view s) {
     const std::u8string_view u8(reinterpret_cast<const char8_t*>(s.data()), s.size());

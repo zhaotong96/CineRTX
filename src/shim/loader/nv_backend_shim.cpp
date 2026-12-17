@@ -35,9 +35,7 @@ struct RtxBackend {
     bool has_device = false;
     bool interop_ready = false;
     std::string summary;
-    RtxBackendConfig config{};
     std::string error;
-    bool probed = false;
 };
 
 namespace {
@@ -361,7 +359,6 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_shim_create_backend(const RtxBackendCon
     if (created == nullptr) {
         return RTX_ERR_OUT_OF_MEMORY;
     }
-    created->config = *config;
     created->device = state.device;
     created->capabilities = state.capabilities;
     created->error = state.summary;

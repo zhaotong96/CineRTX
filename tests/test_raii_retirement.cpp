@@ -458,24 +458,25 @@ RTX_TEST(gpu_retirement_timeout_defers_whole_pool_until_fence_completes) {
     std::vector<std::string> log;
     int released = 0;
     std::uint64_t completed = 0;
-    const std::size_t baseline = rtx::gui::deferredRetirementPending();
+    rtx::gui::DeferredRetirementPool pool{};
+    const std::size_t baseline = rtx::gui::deferredRetirementPending(pool);
     {
         auto queue = rtx::gui::makeGpuRetirementQueue([&completed] { return completed; });
         for (int i = 0; i < 4; ++i) {
             rtx::gui::gpuRetire(queue, 9, makeFake(&log, "rt", &released));
         }
         // 模拟 WAIT_TIMEOUT + 设备健康：整套资源移入延迟退役池，一个都不释放。
-        rtx::gui::deferRetirement(std::move(queue));
+        rtx::gui::deferRetirement(pool, std::move(queue));
     }
     RTX_CHECK_EQ(released, 0);
-    RTX_CHECK_EQ(rtx::gui::deferredRetirementPending(), baseline + 4u);
-    RTX_CHECK_EQ(rtx::gui::drainDeferredRetirement(), 0u);
+    RTX_CHECK_EQ(rtx::gui::deferredRetirementPending(pool), baseline + 4u);
+    RTX_CHECK_EQ(rtx::gui::drainDeferredRetirement(pool), 0u);
     RTX_CHECK_EQ(released, 0);
 
     completed = 9;
-    RTX_CHECK_EQ(rtx::gui::drainDeferredRetirement(), 4u);
+    RTX_CHECK_EQ(rtx::gui::drainDeferredRetirement(pool), 4u);
     RTX_CHECK_EQ(released, 4);
-    RTX_CHECK_EQ(rtx::gui::deferredRetirementPending(), baseline);
+    RTX_CHECK_EQ(rtx::gui::deferredRetirementPending(pool), baseline);
 }
 RTX_TEST(gpu_retirement_device_lost_releases_immediately) {
     std::vector<std::string> log;
@@ -505,6 +506,7 @@ RTX_TEST(gpu_retirement_null_and_moved_from_are_inert) {
     RTX_CHECK_EQ(rtx::gui::gpuCollect(moved, 100), 0u);
 }
 RTX_TEST(mapped_resource_failure_injection_releases_nothing_twice) {
+    rtx::gui::DeferredRetirementPool deferred_pool{};
     auto null_device = rtx::gui::createMappedUploadResource(nullptr, 4096);
     RTX_REQUIRE(!null_device.has_value());
     RTX_CHECK_EQ(static_cast<int>(null_device.error().code),
@@ -534,7 +536,7 @@ RTX_TEST(mapped_resource_failure_injection_releases_nothing_twice) {
         RTX_CHECK(mapped.value().first != nullptr);
         std::memset(mapped.value().second, 0, 64 * 1024);
     }
-    RTX_CHECK_EQ(rtx::gui::deferredRetirementPending(), 0u);
+    RTX_CHECK_EQ(rtx::gui::deferredRetirementPending(deferred_pool), 0u);
 }
 RTX_TEST(preview_viewport_100x_create_destroy_zero_leak) {
 // 无 D3D12 设备时仍须验证零尺寸注入路径，不得泄漏任何引用计数。
@@ -554,7 +556,9 @@ RTX_TEST(preview_viewport_100x_create_destroy_zero_leak) {
     if (!gpu_path) {
         std::printf("[SKIP-GPU] headless D3D12 preview source unavailable; HWND-only cycles\n");
     }
-    const std::size_t baseline = rtx::gui::deferredRetirementPending();
+    rtx::gui::DeferredRetirementPool deferred_pool{};
+    rtx::Logger logger = rtx::makeLogger();
+    const std::size_t baseline = rtx::gui::deferredRetirementPending(deferred_pool);
     int created = 0;
     int failed = 0;
     int presented = 0;
@@ -562,7 +566,7 @@ RTX_TEST(preview_viewport_100x_create_destroy_zero_leak) {
     std::string first_error;
     for (int i = 0; i < 100; ++i) {
         {
-            auto viewport = rtx::gui::PreviewViewport::create(parent, 960, 540);
+            auto viewport = rtx::gui::PreviewViewport::create(logger, parent, 960, 540, deferred_pool);
             if (!viewport.has_value()) {
                 ++failed;
                 if (first_error.empty()) {
@@ -596,8 +600,8 @@ RTX_TEST(preview_viewport_100x_create_destroy_zero_leak) {
                 RTX_CHECK_NEAR(viewport->splitRatio(), 0.25, 1e-6);
             }
         }
-        for (int spin = 0; spin < 200 && rtx::gui::deferredRetirementPending() > baseline; ++spin) {
-            rtx::gui::drainDeferredRetirement();
+        for (int spin = 0; spin < 200 && rtx::gui::deferredRetirementPending(deferred_pool) > baseline; ++spin) {
+            rtx::gui::drainDeferredRetirement(deferred_pool);
             Sleep(5);
         }
         // Non-blocking pump to prevent Win32 input/window queue congestion across 100 cycles
@@ -606,7 +610,7 @@ RTX_TEST(preview_viewport_100x_create_destroy_zero_leak) {
             TranslateMessage(&pump_msg);
             DispatchMessageW(&pump_msg);
         }
-        RTX_CHECK_EQ(rtx::gui::deferredRetirementPending(), baseline);
+        RTX_CHECK_EQ(rtx::gui::deferredRetirementPending(deferred_pool), baseline);
         RTX_CHECK_EQ(countChildren(parent), 0);
 // 空指针注入必须无副作用、无泄漏。
     }
@@ -617,11 +621,13 @@ RTX_TEST(preview_viewport_100x_create_destroy_zero_leak) {
     }
     shared.reset();
     DestroyWindow(parent);
-    RTX_CHECK_EQ(rtx::gui::deferredRetirementPending(), baseline);
+    RTX_CHECK_EQ(rtx::gui::deferredRetirementPending(deferred_pool), baseline);
 }
 RTX_TEST(preview_viewport_invalid_argument_injection_is_leak_free) {
-    const std::size_t baseline = rtx::gui::deferredRetirementPending();
-    auto no_parent = rtx::gui::PreviewViewport::create(nullptr, 960, 540);
+    rtx::gui::DeferredRetirementPool deferred_pool{};
+    rtx::Logger logger = rtx::makeLogger();
+    const std::size_t baseline = rtx::gui::deferredRetirementPending(deferred_pool);
+    auto no_parent = rtx::gui::PreviewViewport::create(logger, nullptr, 960, 540, deferred_pool);
     RTX_REQUIRE(!no_parent.has_value());
     RTX_CHECK_EQ(static_cast<int>(no_parent.error().code),
                  static_cast<int>(rtx::ErrorCode::InvalidArgument));
@@ -631,13 +637,13 @@ RTX_TEST(preview_viewport_invalid_argument_injection_is_leak_free) {
 // 推进退役后子 HWND 与延迟池都必须归零——成功与失败路径同一判据。
                                   nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     RTX_REQUIRE(parent != nullptr);
-    auto zero_width = rtx::gui::PreviewViewport::create(parent, 0, 540);
+    auto zero_width = rtx::gui::PreviewViewport::create(logger, parent, 0, 540, deferred_pool);
     RTX_REQUIRE(!zero_width.has_value());
-    auto negative_height = rtx::gui::PreviewViewport::create(parent, 960, -1);
+    auto negative_height = rtx::gui::PreviewViewport::create(logger, parent, 960, -1, deferred_pool);
     RTX_REQUIRE(!negative_height.has_value());
     RTX_CHECK_EQ(countChildren(parent), 0);
     DestroyWindow(parent);
-    RTX_CHECK_EQ(rtx::gui::deferredRetirementPending(), baseline);
+    RTX_CHECK_EQ(rtx::gui::deferredRetirementPending(deferred_pool), baseline);
 }
 RTX_TEST(preview_tone_map_compute_matches_reference_pixels) {
     HeadlessGpu gpu = makeHeadlessGpu();
@@ -871,9 +877,10 @@ RTX_TEST(preview_tone_map_compute_matches_reference_pixels) {
 RTX_TEST(transcode_session_and_pipeline_100x_failure_injection_zero_leak) {
     rtx::HwTranscodeReport report{};
     rtx::HwTranscodeOptions options{};
+    rtx::Logger logger = rtx::makeLogger();
 // 分割强调线落在 |px - 31.5| < 1 的两列，绿色 (0.46, 0.72, 0)。
     for (int i = 0; i < 100; ++i) {
-        auto session = rtx::NvidiaTranscodeSession::create(options, false, report);
+        auto session = rtx::NvidiaTranscodeSession::create(logger, options, false, report);
         RTX_REQUIRE(!session.has_value());
         RTX_CHECK(session.error().code == rtx::ErrorCode::Io ||
                   session.error().code == rtx::ErrorCode::InvalidArgument);
@@ -883,7 +890,7 @@ RTX_TEST(transcode_session_and_pipeline_100x_failure_injection_zero_leak) {
     options.codec = rtx::VideoCodec::AV1;
     for (int i = 0; i < 100; ++i) {
 // SDR 源：任何位置都不得经历 PQ 解码 + ACES 压暗（C-03 SDR 压暗根治）。
-        auto session = rtx::NvidiaTranscodeSession::create(options, false, report);
+        auto session = rtx::NvidiaTranscodeSession::create(logger, options, false, report);
         RTX_REQUIRE(!session.has_value());
     }
     for (int i = 0; i < 100; ++i) {
@@ -891,7 +898,7 @@ RTX_TEST(transcode_session_and_pipeline_100x_failure_injection_zero_leak) {
         pipe_opts.input_path = "non_existent_pipeline_file.mp4";
         pipe_opts.output_path = "non_existent_pipeline_out.mp4";
         pipe_opts.codec = rtx::VideoCodec::AV1;
-        rtx::RemasterPipeline pipeline(pipe_opts);
+        rtx::RemasterPipeline pipeline(logger, pipe_opts);
         auto init_res = pipeline.initDecodeAndDemuxStage();
         RTX_REQUIRE(!init_res.has_value());
     }

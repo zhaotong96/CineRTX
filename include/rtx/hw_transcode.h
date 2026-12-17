@@ -9,6 +9,8 @@
 #pragma once
 
 #include "rtx/io.h"
+#include "rtx/logger.h"
+#include "rtx/ngx_remaster.h"
 #include "rtx/render_graph.h"
 #include "rtx/rational.h"
 #include "rtx/status.h"
@@ -87,6 +89,9 @@ struct HwTranscodeOptions {
 // (consumed by the GUI viewport / WebUI media route).  The 15 Hz callback form
 // is gone; this is an explicit flag, not a no-op function.
     bool preview = false;
+// Active preview rendezvous.  The owner of this monitor (the GUI app / caller) keeps it
+// alive for the whole transcode; null disables preview publishing (CLI / WebUI).
+    ActivePreviewMonitor* preview_monitor = nullptr;
     std::function<void(const HwTranscodeProgress&)> progress;
 };
 
@@ -148,10 +153,11 @@ struct HwTranscodeReport {
     std::string toJson() const;
 };
 
-Result<HwTranscodeReport> runNvidiaRemasterTranscode(const HwTranscodeOptions& options);
+Result<HwTranscodeReport> runNvidiaRemasterTranscode(Logger& logger, const HwTranscodeOptions& options);
 
 // Phase 11.3-S (S-1.1): 多段执行图连续导出入口（单 NVENC + 单 Muxer 不断流，硬切点强制 IDR）。
 [[nodiscard]] Result<HwTranscodeReport> runNvidiaRemasterRenderGraph(
+    Logger& logger,
     const HwTranscodeOptions& options,
     std::span<const RenderGraphSegment> segments,
     std::stop_token stop_tok = {});

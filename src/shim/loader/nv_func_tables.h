@@ -44,6 +44,8 @@ using CUexternalSemaphore = void*;
 using CUmipmappedArray = void*;
 using CUarray = void*;
 using CUsurfObject = unsigned long long;
+using CUmodule = void*;
+using CUfunction = void*;
 
 inline constexpr CUresult CUDA_SUCCESS = 0;
 inline constexpr CUresult CUDA_ERROR_INVALID_VALUE = 1;
@@ -102,8 +104,8 @@ typedef struct CUDA_MEMCPY2D_st {
 
 // @rtx-type-justification
 // Category: C-ABI
-// Why-Std-Fails: extern "C" 跨模块导出结构/函数指针表：字段序与调用约定即 shim C ABI 契约，std::function/std::tuple 无法表达 C 布局承诺。
-// Invariant: 字段序、对齐与函数指针签名与 ABI 头逐字对应；append-only，禁止重排字段。
+// Why-Std-Fails: 运行期解析的 CUDA 驱动入口表：函数指针字段序即与 NVIDIA 驱动 ABI 的逐项对应关系，同一张表还要以空指针安全的方法形式向内核启动、模块加载与内存管理子系统整体分发；std::tuple 会丢失每个入口的名字与空指针回退语义。
+// Invariant: 字段序 append-only 且与 ABI 头逐字对应；resolve()/load() 只填充一次，之后入口指针不再变化；所有方法在对应入口为空时返回 kCudaNotReady，绝不调用空指针；loaded()/moduleApiLoaded() 恒等于各自所需入口子集的与式。
 struct DriverTable {
     using PFN_cuInit = CUresult (*)(unsigned int);
     using PFN_cuDriverGetVersion = CUresult (*)(int*);
@@ -138,6 +140,19 @@ struct DriverTable {
     using PFN_cuEventDestroy = CUresult (*)(CUevent);
     using PFN_cuSurfObjectCreate = CUresult (*)(CUsurfObject*, const void*);
     using PFN_cuSurfObjectDestroy = CUresult (*)(CUsurfObject);
+    using PFN_cuCtxGetDevice = CUresult (*)(CUdevice*);
+    using PFN_cuModuleLoadData = CUresult (*)(CUmodule*, const void*);
+    using PFN_cuModuleGetFunction = CUresult (*)(CUfunction*, CUmodule, const char*);
+    using PFN_cuModuleUnload = CUresult (*)(CUmodule);
+    using PFN_cuLaunchKernel = CUresult (*)(CUfunction, unsigned int, unsigned int, unsigned int,
+                                           unsigned int, unsigned int, unsigned int, unsigned int,
+                                           CUstream, void**, void**);
+    using PFN_cuMemAllocHost = CUresult (*)(void**, size_t);
+    using PFN_cuMemFreeHost = CUresult (*)(void*);
+    using PFN_cuMemcpyHtoD = CUresult (*)(CUdeviceptr, const void*, size_t);
+    using PFN_cuMemcpyDtoH = CUresult (*)(void*, CUdeviceptr, size_t);
+    using PFN_cuMemcpyDtoDAsync = CUresult (*)(CUdeviceptr, CUdeviceptr, size_t, CUstream);
+    using PFN_cuMemsetD32Async = CUresult (*)(CUdeviceptr, unsigned int, size_t, CUstream);
 
     PFN_cuInit cuInit = nullptr;
     PFN_cuDriverGetVersion cuDriverGetVersion = nullptr;
@@ -182,10 +197,76 @@ struct DriverTable {
     void* cuMipmappedArrayDestroy = nullptr;
     PFN_cuSurfObjectCreate cuSurfObjectCreate = nullptr;
     PFN_cuSurfObjectDestroy cuSurfObjectDestroy = nullptr;
+    // Module/kernel and transfer entries used by the NGX bridge dispatch surface.
+    PFN_cuCtxGetDevice cuCtxGetDevice = nullptr;
+    PFN_cuModuleLoadData cuModuleLoadData = nullptr;
+    PFN_cuModuleGetFunction cuModuleGetFunction = nullptr;
+    PFN_cuModuleUnload cuModuleUnload = nullptr;
+    PFN_cuLaunchKernel cuLaunchKernel = nullptr;
+    PFN_cuMemAllocHost cuMemAllocHost = nullptr;
+    PFN_cuMemFreeHost cuMemFreeHost = nullptr;
+    PFN_cuMemcpyHtoD cuMemcpyHtoD = nullptr;
+    PFN_cuMemcpyDtoH cuMemcpyDtoH = nullptr;
+    PFN_cuMemcpyDtoDAsync cuMemcpyDtoDAsync = nullptr;
+    PFN_cuMemsetD32Async cuMemsetD32Async = nullptr;
 
     bool resolve(const DynLibrary& library, std::string* error = nullptr);
     bool readyForProbe() const;
     bool readyForInterop() const;
+
+    // Self-loads nvcuda.dll and fills the entries above (idempotent; false when absent).
+    bool load() noexcept;
+    [[nodiscard]] bool loaded() const noexcept { return loaded_; }
+    [[nodiscard]] bool driverAvailable() const noexcept { return driver_available_; }
+    [[nodiscard]] bool moduleApiLoaded() const noexcept { return module_api_loaded_; }
+    [[nodiscard]] bool hasMemsetD32Async() const noexcept { return cuMemsetD32Async != nullptr; }
+
+    // Null-safe dispatch surface: each method forwards to its entry and returns
+    // kCudaNotReady instead of calling a null pointer.
+    [[nodiscard]] CUresult init(unsigned int flags) const noexcept;
+    [[nodiscard]] CUresult deviceGet(int* device, int ordinal) const noexcept;
+    [[nodiscard]] CUresult ctxGetCurrent(CUcontext* ctx) const noexcept;
+    [[nodiscard]] CUresult ctxGetDevice(int* device) const noexcept;
+    [[nodiscard]] CUresult ctxSetCurrent(CUcontext ctx) const noexcept;
+    [[nodiscard]] CUresult primaryCtxRetain(CUcontext* ctx, int device) const noexcept;
+    [[nodiscard]] CUresult primaryCtxRelease(CUcontext ctx) const noexcept;
+    [[nodiscard]] CUresult moduleLoadData(CUmodule* mod, const void* image) const noexcept;
+    [[nodiscard]] CUresult moduleGetFunction(CUfunction* fn, CUmodule mod,
+                                            const char* name) const noexcept;
+    [[nodiscard]] CUresult moduleUnload(CUmodule mod) const noexcept;
+    [[nodiscard]] CUresult launchKernel(CUfunction fn, unsigned int gx, unsigned int gy,
+                                       unsigned int gz, unsigned int bx, unsigned int by,
+                                       unsigned int bz, unsigned int shared_mem, CUstream stream,
+                                       void** params, void** extra) const noexcept;
+    [[nodiscard]] std::string formatError(const char* prefix, CUresult code) const;
+
+    [[nodiscard]] CUresult memAlloc(CUdeviceptr* dptr, size_t bytes) const noexcept;
+    [[nodiscard]] CUresult memFree(CUdeviceptr dptr) const noexcept;
+    [[nodiscard]] CUresult memAllocHost(void** ptr, size_t bytes) const noexcept;
+    [[nodiscard]] CUresult memFreeHost(void* ptr) const noexcept;
+    [[nodiscard]] CUresult memcpyHtoD(CUdeviceptr dst, const void* src, size_t bytes) const noexcept;
+    [[nodiscard]] CUresult memcpyDtoH(void* dst, CUdeviceptr src, size_t bytes) const noexcept;
+    [[nodiscard]] CUresult memcpyDtoDAsync(CUdeviceptr dst, CUdeviceptr src, size_t bytes,
+                                          CUstream stream) const noexcept;
+    [[nodiscard]] CUresult memsetD32Async(CUdeviceptr dst, unsigned int value, size_t count,
+                                         CUstream stream) const noexcept;
+    [[nodiscard]] CUresult streamCreate(CUstream* stream, unsigned int flags) const noexcept;
+    [[nodiscard]] CUresult streamDestroy(CUstream stream) const noexcept;
+    [[nodiscard]] CUresult streamSync(CUstream stream) const noexcept;
+    [[nodiscard]] CUresult memcpy2DAsync(const void* copy_desc, CUstream stream) const noexcept;
+
+private:
+    // Availability flags are a pure function of the populated entries.
+    void refreshAvailability() noexcept {
+        loaded_ = cuMemAlloc != nullptr && cuMemFree != nullptr && cuMemcpyDtoH != nullptr &&
+                  cuMemcpyDtoDAsync != nullptr && cuStreamSynchronize != nullptr;
+        module_api_loaded_ = cuModuleLoadData != nullptr && cuModuleGetFunction != nullptr &&
+                             cuModuleUnload != nullptr && cuLaunchKernel != nullptr;
+    }
+
+    bool driver_available_ = false;
+    bool loaded_ = false;
+    bool module_api_loaded_ = false;
 };
 
 const char* resultName(CUresult result);

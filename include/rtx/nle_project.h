@@ -20,6 +20,7 @@
 #include <variant>
 #include <vector>
 
+#include "rtx/enum_reflection.h"
 #include "rtx/status.h"
 
 namespace rtx {
@@ -29,6 +30,14 @@ enum class NleTrackKind : uint8_t {
     Audio = 1,
     Subtitle = 2,
 };
+// magic_enum reflects the complete enumerator set; the integer values are
+// pinned because lane indices are persisted in NLE JSON.
+static_assert(magic_enum::enum_count<NleTrackKind>() == 3,
+              "NleTrackKind must cover video, audio and subtitle");
+static_assert(static_cast<uint8_t>(NleTrackKind::Video) == 0 &&
+                  static_cast<uint8_t>(NleTrackKind::Audio) == 1 &&
+                  static_cast<uint8_t>(NleTrackKind::Subtitle) == 2,
+              "NleTrackKind integer values are part of the persisted lane mapping");
 
 // 四轨布局：0 = V2（覆盖画中画/叠层），1 = V1（主视频轨），2 = A1（主音轨），3 = S1（字幕轨）。
 inline constexpr std::size_t kNleTrackCount = 4;
@@ -39,6 +48,11 @@ inline constexpr std::size_t kNleUndoCapacity = 256;
     if (lane == 2) return NleTrackKind::Audio;
     return NleTrackKind::Subtitle;
 }
+static_assert(nleTrackKind(0) == NleTrackKind::Video &&
+                  nleTrackKind(1) == NleTrackKind::Video &&
+                  nleTrackKind(2) == NleTrackKind::Audio &&
+                  nleTrackKind(3) == NleTrackKind::Subtitle,
+              "lane indices are persisted in NLE JSON: the lane -> kind mapping must stay stable");
 
 // Phase 12 (Wave 12.2-D): standard tuple aliases replace NleMediaAsset & TimelineClip wrappers.
 // NleMediaAsset: (id, uuid, name, path, duration_flicks, width, height, offline).

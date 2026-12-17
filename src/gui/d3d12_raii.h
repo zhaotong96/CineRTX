@@ -37,13 +37,8 @@ namespace rtx::gui {
 using ::rtx::ComPtr;
 
 // ---- GPU Fence 异步退役 ---------------------------------------------------
-#if defined(__cpp_lib_move_only_function) && __cpp_lib_move_only_function >= 202110L
 using CompletedProbe = std::move_only_function<std::uint64_t()>;
 using ReleaseHook = std::move_only_function<void()>;
-#else
-using CompletedProbe = std::function<std::uint64_t()>;
-using ReleaseHook = std::function<void()>;
-#endif
 
 // 退役条目：<0> 绑定 Fence 值、<1> 拥有的引用计数、<2> 释放前钩子（Unmap）。
 using GpuRetirementEntry = std::tuple<std::uint64_t, ComPtr<IUnknown>, ReleaseHook>;
@@ -57,6 +52,11 @@ using GpuRetirementQueue = std::tuple<
     ComPtr<IUnknown>,
     bool,
     std::vector<GpuRetirementEntry>>;
+
+// Deferred GPU retirement pool: (mutex, queues).  Owned by the device/viewport owner
+// (WorkstationApp / test) and handed explicitly to every producer and consumer; there is no
+// process-wide pool.
+using DeferredRetirementPool = std::tuple<std::mutex, std::vector<GpuRetirementQueue>>;
 
 [[nodiscard]] inline GpuRetirementQueue makeGpuRetirementQueue(CompletedProbe probe = {}) noexcept {
     GpuRetirementQueue q{};
@@ -162,36 +162,34 @@ inline void gpuResetDeviceLostSeen(GpuRetirementQueue& q) noexcept {
     return entries.empty();
 }
 
-inline std::mutex& deferredPoolMutex() noexcept {
-    static std::mutex mutex;
-    return mutex;
+inline std::mutex& deferredPoolMutex(DeferredRetirementPool& pool) noexcept {
+    return std::get<0>(pool);
 }
-inline std::vector<GpuRetirementQueue>& deferredPool() noexcept {
-    static std::vector<GpuRetirementQueue> pool;
-    return pool;
+inline std::vector<GpuRetirementQueue>& deferredQueues(DeferredRetirementPool& pool) noexcept {
+    return std::get<1>(pool);
 }
-inline void deferRetirement(GpuRetirementQueue&& queue) noexcept {
-    std::lock_guard<std::mutex> lock(deferredPoolMutex());
-    deferredPool().push_back(std::move(queue));
+inline void deferRetirement(DeferredRetirementPool& pool, GpuRetirementQueue&& queue) noexcept {
+    std::lock_guard<std::mutex> lock(deferredPoolMutex(pool));
+    deferredQueues(pool).push_back(std::move(queue));
 }
-inline std::size_t drainDeferredRetirement() noexcept {
-    std::lock_guard<std::mutex> lock(deferredPoolMutex());
+inline std::size_t drainDeferredRetirement(DeferredRetirementPool& pool) noexcept {
+    std::lock_guard<std::mutex> lock(deferredPoolMutex(pool));
     std::size_t released = 0;
-    auto& pool = deferredPool();
-    for (std::size_t i = 0; i < pool.size();) {
-        released += gpuCollect(pool[i]);
-        if (gpuEmpty(pool[i])) {
-            pool.erase(pool.begin() + static_cast<std::ptrdiff_t>(i));
+    auto& queues = deferredQueues(pool);
+    for (std::size_t i = 0; i < queues.size();) {
+        released += gpuCollect(queues[i]);
+        if (gpuEmpty(queues[i])) {
+            queues.erase(queues.begin() + static_cast<std::ptrdiff_t>(i));
         } else {
             ++i;
         }
     }
     return released;
 }
-inline std::size_t deferredRetirementPending() noexcept {
-    std::lock_guard<std::mutex> lock(deferredPoolMutex());
+inline std::size_t deferredRetirementPending(DeferredRetirementPool& pool) noexcept {
+    std::lock_guard<std::mutex> lock(deferredPoolMutex(pool));
     std::size_t total = 0;
-    for (const auto& q : deferredPool()) total += gpuPending(q);
+    for (const auto& q : deferredQueues(pool)) total += gpuPending(q);
     return total;
 }
 

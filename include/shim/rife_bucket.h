@@ -9,6 +9,10 @@
 #define RTX_RIFE_BUCKET_H
 
 #include <cstdint>
+#include <iterator>
+#include <utility>
+
+#include "rtx/enum_reflection.h"
 
 namespace rtx {
 
@@ -19,6 +23,17 @@ enum class RifeAspectBucket : uint8_t {
     Square = 2,  // 0.80 <= R <= 1.20 (1:1 / 4:3)
     Tall   = 3,  // R < 0.80  (9:16 portrait)
 };
+
+// Engine file of each bucket: one table drives the lookup, and magic_enum
+// checks at compile time that no enumerator is missing from it.
+inline constexpr std::pair<RifeAspectBucket, const char*> kRifeBucketEngineFilenames[] = {
+    {RifeAspectBucket::Ultra, "rife_v4.25_ultra.engine"},
+    {RifeAspectBucket::Wide, "rife_v4.25_wide.engine"},
+    {RifeAspectBucket::Square, "rife_v4.25_square.engine"},
+    {RifeAspectBucket::Tall, "rife_v4.25_tall.engine"},
+};
+static_assert(magic_enum::enum_count<RifeAspectBucket>() == std::size(kRifeBucketEngineFilenames),
+              "RifeAspectBucket engine table must cover every enumerator");
 
 // Width or height of 0 is unknown and maps to Wide (the historical default engine).
 [[nodiscard]] constexpr RifeAspectBucket classifyRifeBucket(uint32_t width, uint32_t height) noexcept {
@@ -31,11 +46,8 @@ enum class RifeAspectBucket : uint8_t {
 }
 
 [[nodiscard]] constexpr const char* rifeBucketEngineFilename(RifeAspectBucket bucket) noexcept {
-    switch (bucket) {
-        case RifeAspectBucket::Ultra:  return "rife_v4.25_ultra.engine";
-        case RifeAspectBucket::Wide:   return "rife_v4.25_wide.engine";
-        case RifeAspectBucket::Square: return "rife_v4.25_square.engine";
-        case RifeAspectBucket::Tall:   return "rife_v4.25_tall.engine";
+    for (const auto& [value, filename] : kRifeBucketEngineFilenames) {
+        if (value == bucket) return filename;
     }
     return "rife_v4.25_wide.engine";
 }

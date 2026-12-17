@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "rtx/enum_reflection.h"
 #include "rtx/rational.h"
 #include "rtx/status.h"
 
@@ -57,53 +58,41 @@ enum class VideoCodec : int32_t {
     Dnxhd = 5,
 };
 
+// Wire names of VideoCodec: one table drives both directions, and magic_enum
+// checks at compile time that no enumerator is missing from it.
+inline constexpr std::pair<VideoCodec, const char*> kVideoCodecWireNames[] = {
+    {VideoCodec::Unknown, "unknown"}, {VideoCodec::H264, "h264"},
+    {VideoCodec::HEVC, "hevc"},       {VideoCodec::AV1, "av1"},
+    {VideoCodec::ProRes, "prores"},   {VideoCodec::Dnxhd, "dnxhd"},
+};
+static_assert(magic_enum::enum_count<VideoCodec>() == std::size(kVideoCodecWireNames),
+              "VideoCodec wire-name table must cover every enumerator");
+
 [[nodiscard]] constexpr const char* videoCodecName(VideoCodec codec) noexcept {
-    switch (codec) {
-        case VideoCodec::H264:
-            return "h264";
-        case VideoCodec::HEVC:
-            return "hevc";
-        case VideoCodec::AV1:
-            return "av1";
-        case VideoCodec::ProRes:
-            return "prores";
-        case VideoCodec::Dnxhd:
-            return "dnxhd";
-        case VideoCodec::Unknown:
-            break;
+    for (const auto& [value, name] : kVideoCodecWireNames) {
+        if (value == codec) return name;
     }
     return "unknown";
 }
 [[nodiscard]] inline VideoCodec videoCodecFromName(std::string_view name) noexcept {
-    if (name == "h264" || name == "avc" || name == "avc1") {
+    for (const auto& [value, wire] : kVideoCodecWireNames) {
+        if (name == wire) return value;
+    }
+    if (name == "avc" || name == "avc1") {
         return VideoCodec::H264;
     }
-    if (name == "hevc" || name == "h265" || name == "hvc1" || name == "hev1") {
+    if (name == "h265" || name == "hvc1" || name == "hev1") {
         return VideoCodec::HEVC;
     }
-    if (name == "av1" || name == "av01") {
+    if (name == "av01") {
         return VideoCodec::AV1;
     }
     return VideoCodec::Unknown;
 }
 [[nodiscard]] constexpr const char* pixelFormatName(PixelFormat format) noexcept {
-    switch (format) {
-        case PixelFormat::NV12:
-            return "NV12";
-        case PixelFormat::P010:
-            return "P010";
-        case PixelFormat::RGB32:
-            return "RGB32";
-        case PixelFormat::R10G10B10A2:
-            return "R10G10B10A2";
-        case PixelFormat::RGBA16F:
-            return "RGBA16F";
-        case PixelFormat::YUV420P10:
-            return "YUV420P10";
-        case PixelFormat::Unknown:
-            break;
-    }
-    return "UNKNOWN";
+    if (format == PixelFormat::Unknown) return "UNKNOWN";
+    const std::string_view name = magic_enum::enum_name(format);
+    return name.empty() ? "UNKNOWN" : name.data();
 }
 [[nodiscard]] constexpr size_t bytesPerPixel(PixelFormat format) noexcept {
     switch (format) {
@@ -315,80 +304,6 @@ using FrameBuffer = std::tuple<std::vector<uint8_t>, size_t, size_t, size_t>;
     (void)bytes; (void)alignment; (void)offset;
     return logical_size;
 }
-
-// @rtx-type-justification
-// Category: Domain-Model
-// Why-Std-Fails: 跨解码/滤镜/编码管线的视频帧描述聚合，封装像素格式、平面步长、设备/主机存储句柄、Flicks 时间戳与 HDR10 附带信息。
-// Invariant: 有效帧满足 width > 0 && height > 0，plane_count 不超过 kMaxPlanes 且主平面指针非空。
-struct Frame {
-    int width = 0;
-    int height = 0;
-    PixelFormat format = PixelFormat::Unknown;
-    int bit_depth = 8;
-    int chroma_width = 0;
-    int chroma_height = 0;
-
-    std::shared_ptr<FrameBuffer> storage;
-    uint8_t* planes[3] = {nullptr, nullptr, nullptr};
-    size_t plane_sizes[3] = {0, 0, 0};
-    int pitches[3] = {0, 0, 0};
-
-    DevicePtr device_planes[3] = {kInvalidDevicePtr, kInvalidDevicePtr, kInvalidDevicePtr};
-    uint32_t device_pitches[3] = {0, 0, 0};
-
-    int64_t pts = 0;
-    Rational time_base{1, 1};
-    int64_t duration = 0;
-    uint64_t fence_value = 0;
-    bool keyframe = false;
-    ColorDescription color{ColorPrimaries::BT709, TransferFunction::BT709, MatrixCoefficients::BT709, ColorRange::Limited};
-    Hdr10Metadata hdr{};
-
-    bool valid() const noexcept { return width > 0 && height > 0 && format != PixelFormat::Unknown; }
-    bool isDeviceResident() const noexcept { return device_planes[0] != kInvalidDevicePtr; }
-    size_t hostSize() const noexcept { return storage ? frameBufferSize(*storage) : 0; }
-
-    std::span<uint8_t> planeSpan(int plane) noexcept {
-        if (plane < 0 || plane >= 3 || !planes[plane]) {
-            return {};
-        }
-        return std::span<uint8_t>(planes[plane], plane_sizes[plane]);
-    }
-    std::span<const uint8_t> planeSpan(int plane) const noexcept {
-        if (plane < 0 || plane >= 3 || !planes[plane]) {
-            return {};
-        }
-        return std::span<const uint8_t>(planes[plane], plane_sizes[plane]);
-    }
-    void copyMetadataFrom(const Frame& other) {
-        width = other.width;
-        height = other.height;
-        format = other.format;
-        bit_depth = other.bit_depth;
-        chroma_width = other.chroma_width;
-        chroma_height = other.chroma_height;
-
-        for (int i = 0; i < 3; ++i) {
-            pitches[i] = other.pitches[i];
-            plane_sizes[i] = other.plane_sizes[i];
-            device_planes[i] = other.device_planes[i];
-            device_pitches[i] = other.device_pitches[i];
-        }
-        pts = other.pts;
-        time_base = other.time_base;
-        duration = other.duration;
-        fence_value = other.fence_value;
-        keyframe = other.keyframe;
-        color = other.color;
-        hdr = other.hdr;
-    }
-    Frame cloneMetadata() const {
-        Frame frame;
-        frame.copyMetadataFrom(*this);
-        return frame;
-    }
-};
-
 
 // Phase 12 (Wave 12.2-C): tuple alias (stream_index, sample_rate, channels, opaque_codecpar).
 using AudioTrackInfo = std::tuple<int, int, int, std::shared_ptr<void>>;

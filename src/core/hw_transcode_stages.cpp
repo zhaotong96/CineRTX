@@ -106,8 +106,8 @@ void writeWebuiPreviewBmpIfDue(NgxRemasterBridge& loader, RtxNgxBridge* bridge, 
 
 }  // namespace
 
-RemasterPipeline::RemasterPipeline(const HwTranscodeOptions& options)
-    : options_(options) {
+RemasterPipeline::RemasterPipeline(Logger& logger, const HwTranscodeOptions& options)
+    : logger_(logger), options_(options) {
     started_ = Clock::now();
     report_.path = "vsr-remaster";
     report_.vsr_quality = options.vsr_quality;
@@ -116,12 +116,16 @@ RemasterPipeline::~RemasterPipeline() {
     if (encode_worker_.joinable()) {
         encode_worker_.join();
     }
-    NgxRemasterBridge::clearActivePreviewBridge(&session_->bridgeLoader());
+    if (options_.preview_monitor != nullptr) {
+        NgxRemasterBridge::clearActivePreviewBridge(*options_.preview_monitor,
+                                                    &session_->bridgeLoader());
+    }
 // Phase 11.2 (C-02)：流水线销毁即注销活动预览源；GUI 的下一次借用将安全
 // 空转（borrowActivePreview 返回 false），共享环随桥析构由 interop 回收。
     releasePrevLease();
-    if (p010_interp_y_ != 0 && cuda_drv::loaded && cuda_drv::mem_free) {
-        (void)cuda_drv::mem_free(p010_interp_y_);
+    if (const auto cu_free = session_->cudaMemFree();
+        p010_interp_y_ != 0 && session_->cudaDriverLoaded() && cu_free) {
+        (void)cu_free(p010_interp_y_);
         p010_interp_y_ = 0;
         p010_interp_uv_ = 0;
     }
@@ -149,7 +153,7 @@ Result<void> RemasterPipeline::initDecodeAndDemuxStage() {
     if (options_.vsr_quality < 1 || options_.vsr_quality > 4) {
         return err(ErrorCode::InvalidArgument, "vsr_quality must be in 1..4");
     }
-    auto session_res = NvidiaTranscodeSession::create(options_, true, report_, options_.target_width, options_.target_height);
+    auto session_res = NvidiaTranscodeSession::create(logger_, options_, true, report_, options_.target_width, options_.target_height);
     if (!session_res.has_value()) {
         return std::unexpected(session_res.error());
     }
@@ -179,8 +183,12 @@ Result<void> RemasterPipeline::initDecodeAndDemuxStage() {
         !reason.empty()) {
         return err(ErrorCode::InvalidArgument, std::format("pipeline order rejected: {}", reason));
     }
-    cuda_drv::init();
-    NgxRemasterBridge::publishActivePreviewBridge(session_->bridgeLoader(), session_->bridge());
+    (void)session_->initCudaDriver();
+    if (options_.preview_monitor != nullptr) {
+        NgxRemasterBridge::publishActivePreviewBridge(*options_.preview_monitor,
+                                                      session_->bridgeLoader(),
+                                                      session_->bridge());
+    }
     return {};
 }
 Result<void> RemasterPipeline::initRemasterAndFgStage() {
@@ -196,7 +204,7 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
     // requested order; the routing is logged, never an error.
     vsr_first_active_ = options_.vsr_before_fg && !rife_requested;
     if (options_.vsr_before_fg && rife_requested) {
-        logInfo("RIFE interpolates at source resolution: effective topology is FG-first (requested order ignored)");
+        logInfo(logger_, "RIFE interpolates at source resolution: effective topology is FG-first (requested order ignored)");
     }
     // Log the topology the engine actually executes, so the UI acceptance check
     // compares against reality (not the requested order).
@@ -217,14 +225,14 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
                 std::swap(stages[vsr_index], stages[fruc_index]);
             }
         }
-        logInfo(formatPipelineTopology(effective));
+        logInfo(logger_, formatPipelineTopology(effective));
     }
     if (vsr_first_active_) {
         if (!session_->bridgeLoader().hasInterpP010ExApi()) {
             return err(ErrorCode::Unsupported,
                        "the loaded rtx_ngx_bridge.dll lacks the ABI v9 P010 interpolation entry");
         }
-        cuda_drv::init();
+        (void)session_->initCudaDriver();
     }
 
     if (rife_requested) {
@@ -265,7 +273,7 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
         if (r_res != RTX_OK) {
             const std::string diag = describe("rtx_ngx_bridge_init_rife_ex", static_cast<RtxResult>(r_res),
                                               session_->bridgeLoader().lastError(session_->bridge()));
-            logError(std::format("[RIFE Error] Failed to initialize TensorRT engine ({}, {}x{}, target={}fps): {} — aborting without NVOFA fallback",
+            logError(logger_, std::format("[RIFE Error] Failed to initialize TensorRT engine ({}, {}x{}, target={}fps): {} — aborting without NVOFA fallback",
                                  engine_path_str, rife_w, rife_h, options_.target_fps.num, diag));
             return err(mapShimResult(static_cast<RtxResult>(r_res)), diag);
         }
@@ -277,9 +285,9 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
             });
         report_.fruc_backend = (rife_scale <= 0.5f) ? "rife-trt-scale05" : "rife-trt";
         fruc_out_buffer_ = session_->bridgeLoader().getInterpBuffer(session_->bridge(), rife_w, rife_h);
-        logInfo(std::format("[Pipeline] Active Route: {} | Target: {} fps | Native: {}x{} | Engine: {}",
+        logInfo(logger_, std::format("[Pipeline] Active Route: {} | Target: {} fps | Native: {}x{} | Engine: {}",
                             report_.fruc_backend, options_.target_fps.num, rife_w, rife_h, engine_path_str));
-        logInfo(std::format("FRUC Route B active: TensorRT RIFE ({}, {}x{}, scale={:.1f}, topology={}, A=128, reflect101, trt_peak={} MiB)",
+        logInfo(logger_, std::format("FRUC Route B active: TensorRT RIFE ({}, {}x{}, scale={:.1f}, topology={}, A=128, reflect101, trt_peak={} MiB)",
                             engine_path_str, rife_w, rife_h, rife_scale,
                             "fg-first",
                             trt_peak_bytes / (1024ull * 1024ull)));
@@ -287,9 +295,9 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
         report_.fruc_backend = "nvof";
         fruc_out_buffer_ = session_->bridgeLoader().getInterpBuffer(
             session_->bridge(), static_cast<uint32_t>(session_->info().width), static_cast<uint32_t>(session_->info().height));
-        logInfo("FRUC Route A active: NVOFA hardware optical flow");
+        logInfo(logger_, "FRUC Route A active: NVOFA hardware optical flow");
     } else {
-        logInfo("FRUC disabled: preserving source frame rate");
+        logInfo(logger_, "FRUC disabled: preserving source frame rate");
     }
     const Rational& out_fps = session_->frameRate();
     delta_out_flicks_ = (out_fps.num > 0 && out_fps.den > 0)
@@ -301,11 +309,13 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
     const size_t frame_bytes = static_cast<size_t>(target_w) * target_h * 3;
     if (options_.use_cpu_encoder) {
         pinned_buf_bytes_ = frame_bytes;
-        const bool pinned = cuda_drv::loaded && cuda_drv::mem_alloc_host && cuda_drv::mem_free_host;
+        const auto cu_alloc_host = session_->cudaMemAllocHost();
+        const auto cu_free_host = session_->cudaMemFreeHost();
+        const bool pinned = session_->cudaDriverLoaded() && cu_alloc_host && cu_free_host;
         for (auto& buf : pinned_host_buf_) {
             void* p = nullptr;
             if (pinned) {
-                (void)cuda_drv::mem_alloc_host(&p, frame_bytes);
+                (void)cu_alloc_host(&p, frame_bytes);
             } else {
                 p = std::malloc(frame_bytes);
             }
@@ -313,7 +323,7 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
                 return err(ErrorCode::OutOfMemory,
                            "cannot allocate the CPU-encoder P010 staging buffer");
             }
-            buf = pinned ? wrapCudaPinnedHost(p, frame_bytes, cuda_drv::mem_free_host)
+            buf = pinned ? wrapCudaPinnedHost(p, frame_bytes, cu_free_host)
                          : wrapSystemHeapHost(p, frame_bytes);
         }
     }
@@ -356,14 +366,15 @@ void RemasterPipeline::encodeWorkerBody(std::stop_token stop) {
             const std::uint32_t uv_pitch =
                 remaster_out.uv_pitch != 0u ? remaster_out.uv_pitch : static_cast<std::uint32_t>(row_bytes);
 
-                if (cuda_drv::loaded && cuda_drv::memcpy_dtoh) {
+                if (const auto cu_dtoh = session_->cudaMemcpyDtoH();
+                    session_->cudaDriverLoaded() && cu_dtoh) {
                     for (int row = 0; row < target_h; ++row) {
-                        cuda_drv::memcpy_dtoh(dst + static_cast<size_t>(row) * row_bytes,
-                                             remaster_out.y_plane + static_cast<uint64_t>(row) * y_pitch, row_bytes);
+                        cu_dtoh(dst + static_cast<size_t>(row) * row_bytes,
+                                remaster_out.y_plane + static_cast<uint64_t>(row) * y_pitch, row_bytes);
                     }
                     for (int row = 0; row < target_h / 2; ++row) {
-                        cuda_drv::memcpy_dtoh(dst + y_bytes + static_cast<size_t>(row) * row_bytes,
-                                             remaster_out.uv_plane + static_cast<uint64_t>(row) * uv_pitch, row_bytes);
+                        cu_dtoh(dst + y_bytes + static_cast<size_t>(row) * row_bytes,
+                                remaster_out.uv_plane + static_cast<uint64_t>(row) * uv_pitch, row_bytes);
                     }
                 } else {
                     std::memcpy(dst, reinterpret_cast<const void*>(remaster_out.y_plane), y_bytes);
@@ -621,7 +632,7 @@ Result<void> RemasterPipeline::synthesizeAndRemasterWindow(
         ++report_.fruc_failures;
         if (fruc_error_logs_ < 5) {
             ++fruc_error_logs_;
-            logError(std::format("[FRUC-ERROR] RIFE interpolation failed (code={}): {}",
+            logError(logger_, std::format("[FRUC-ERROR] RIFE interpolation failed (code={}): {}",
                                  status, session_->bridgeLoader().lastError(session_->bridge())));
         }
         const RtxFrameDesc& fb = (alpha < 0.5f) ? prev_f : curr_f;
@@ -639,9 +650,7 @@ Result<void> RemasterPipeline::synthesizeAndRemasterWindow(
     if (frame_index_ == 0 || last_was_cut_) {
         resetShotSegmenter(segmenter_);
     }
-    const auto& [shot_group_id, frames_in_shot, ema_motion] = segmenter_;
-    (void)shot_group_id;
-    (void)ema_motion;
+    const uint32_t frames_in_shot = std::get<1>(segmenter_);
     // 0 = keep temporal hints (inside a shot), 1 = drop them (first pair of a shot).
     const int32_t temporal_hints = frames_in_shot <= 1u ? 1 : 0;
     // 10-bit sources arrive as P010.  The NV12 entry point reads a P010 row as if it were a
@@ -793,15 +802,16 @@ Result<void> RemasterPipeline::handleDecodedFrameVsrFirst(const RtxFrameDesc& fr
                 return err(ErrorCode::Unsupported, "interpolation needs equal luma and chroma pitches");
             }
             if (p010_interp_y_ == 0 || p010_interp_pitch_ != interp_pitch) {
-                if (p010_interp_y_ != 0) {
-                    (void)cuda_drv::mem_free(p010_interp_y_);
+                if (const auto cu_free = session_->cudaMemFree(); p010_interp_y_ != 0 && cu_free) {
+                    (void)cu_free(p010_interp_y_);
                     p010_interp_y_ = 0;
                     p010_interp_uv_ = 0;
                 }
                 const uint64_t y_bytes = static_cast<uint64_t>(interp_pitch) *
                                          static_cast<uint64_t>(session_->targetHeight());
-                if (!cuda_drv::loaded || !cuda_drv::mem_alloc ||
-                    cuda_drv::mem_alloc(&p010_interp_y_, static_cast<size_t>(y_bytes + y_bytes / 2ull)) != 0) {
+                if (const auto cu_alloc = session_->cudaMemAlloc();
+                    !session_->cudaDriverLoaded() || !cu_alloc ||
+                    cu_alloc(&p010_interp_y_, static_cast<size_t>(y_bytes + y_bytes / 2ull)) != 0) {
                     return err(ErrorCode::OutOfMemory, "cannot allocate the VSR-first P010 interpolation buffer");
                 }
                 p010_interp_uv_ = p010_interp_y_ + y_bytes;
@@ -1236,10 +1246,11 @@ Result<void> RemasterPipeline::runRenderGraph(std::span<const RenderGraphSegment
 }
 
 Result<HwTranscodeReport> runNvidiaRemasterRenderGraph(
+    Logger& logger,
     const HwTranscodeOptions& options,
     std::span<const RenderGraphSegment> segments,
     std::stop_token stop_tok) {
-    RemasterPipeline pipeline(options);
+    RemasterPipeline pipeline(logger, options);
     auto res = pipeline.runRenderGraph(segments, stop_tok);
     if (!res.has_value()) {
         return std::unexpected(res.error());

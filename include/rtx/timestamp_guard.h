@@ -40,10 +40,4 @@ constexpr void resetTimestampGuard(StreamTimestampGuard& guard) noexcept {
     last_dts = std::numeric_limits<int64_t>::min();
 }
 
-[[nodiscard]] constexpr bool timestampGuardPrimed(const StreamTimestampGuard& guard) noexcept {
-    const auto& [last_dts, min_step, repairs] = guard;
-    (void)min_step; (void)repairs;
-    return last_dts != std::numeric_limits<int64_t>::min();
-}
-
 }  // namespace rtx

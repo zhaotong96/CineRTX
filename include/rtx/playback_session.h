@@ -29,7 +29,10 @@
 #include <tuple>
 #include <utility>
 
+#include <proxy/proxy.h>
+
 #include "rtx/io.h"
+#include "rtx/logger.h"
 #include "rtx/nvidia_shim.h"
 #include "rtx/status.h"
 #include "rtx/telemetry_bus.h"
@@ -38,11 +41,21 @@
 
 namespace rtx {
 
-// Video frame sink callbacks: (present(frame, deadline_flicks, retire_fence), completedFence()).
-// If completedFence is empty, frames retire immediately (UINT64_MAX).
-using VideoFrameSink = std::pair<
-    std::function<Result<void>(const RtxFrameDesc&, int64_t, uint64_t)>,
-    std::function<uint64_t()>>;
+// Video frame sink service: present(frame, deadline_flicks, retire_fence) plus completedFence().
+// A completedFence of UINT64_MAX retires frames immediately.
+PRO_DEF_MEM_DISPATCH(MemPresentFrame, presentFrame);
+PRO_DEF_MEM_DISPATCH(MemCompletedFence, completedFence);
+
+// @rtx-type-justification
+// Category: Std-Customization
+// Why-Std-Fails: 呈现边界由两个必须成组传递的操作组成，std::function 对只能表达两个生命周期相互绑定的闭包，无法表达一个完整的媒体呈现服务；pro::facade_builder 需要项目自有的 facade 来声明这两个 convention。
+// Invariant: presentFrame(frame, deadline, fence) 与旧 .first 语义一致，成功后才允许退役；completedFence() 为 const，返回 UINT64_MAX 表示立即退役；proxy 只是句柄，绝不延长被指对象的生命周期。
+struct PlaybackSinkFacade : pro::facade_builder
+    ::add_convention<MemPresentFrame, Result<void>(const RtxFrameDesc&, int64_t, uint64_t)>
+    ::add_convention<MemCompletedFence, uint64_t() const>
+    ::build {};
+
+using VideoFrameSink = pro::proxy<PlaybackSinkFacade>;
 
 // Audio master clock callback: returns hardware masterFlicks() when running, std::nullopt otherwise.
 using AudioMasterClockFn = std::function<std::optional<int64_t>()>;
@@ -111,10 +124,10 @@ inline bool pushDecodeSlot(std::deque<DecodeAheadSlot>& queue, uint32_t capacity
 }
 
 // Phase 12 (Wave 12.2-C): tuple state (seek_fn, time_base, target, skipped, active) + free functions.
-using GopSeekScheduler = std::tuple<std::function<Result<void>(int64_t)>, Rational, int64_t, uint64_t, bool>;
+using GopSeekScheduler = std::tuple<std::move_only_function<Result<void>(int64_t)>, Rational, int64_t, uint64_t, bool>;
 
 [[nodiscard]] GopSeekScheduler makeGopSeekScheduler(FfmpegDemuxer& demuxer, Rational video_time_base);
-[[nodiscard]] GopSeekScheduler makeGopSeekScheduler(std::function<Result<void>(int64_t)> seek_fn,
+[[nodiscard]] GopSeekScheduler makeGopSeekScheduler(std::move_only_function<Result<void>(int64_t)> seek_fn,
                                                     Rational video_time_base) noexcept;
 [[nodiscard]] Result<void> gopSeekTo(GopSeekScheduler& sched, int64_t target_flicks);
 [[nodiscard]] bool gopSeekAccepting(GopSeekScheduler& sched, int64_t frame_flicks) noexcept;
@@ -224,8 +237,8 @@ using PlaybackOptions = std::tuple<Rational, double, uint32_t, int, bool, bool, 
 // phases j/k into out[0..k-2] and returns k, the factor it actually produced (1 <= k <= factor). The implementation may
 // lower the requested factor, so the return value is authoritative; below 2 means the session presents the source
 // frame alone. Frames written to out must stay valid until the next call.
-using FrameInterpolator = std::function<uint32_t(const RtxFrameDesc& prev, const RtxFrameDesc& next,
-                                                 uint32_t factor, std::span<RtxFrameDesc> out)>;
+using FrameInterpolator = std::move_only_function<uint32_t(const RtxFrameDesc& prev, const RtxFrameDesc& next,
+                                                           uint32_t factor, std::span<RtxFrameDesc> out)>;
 
 // @rtx-type-justification
 // Category: NonTrivial-StateMachine
@@ -233,7 +246,8 @@ using FrameInterpolator = std::function<uint32_t(const RtxFrameDesc& prev, const
 // Invariant: 声明序即析构逆序——两个 worker 最后声明、最先 join；解码器只由 video_worker 建/用/释（cuCtxSetCurrent 线程亲和）；ctl_* 字段仅在持 ctl_mutex 时读写。
 class MediaPlaybackSession {
 public:
-    static Result<std::unique_ptr<MediaPlaybackSession>> create(std::unique_ptr<FfmpegDemuxer> demuxer,
+    static Result<std::unique_ptr<MediaPlaybackSession>> create(Logger& logger,
+                                                                std::unique_ptr<FfmpegDemuxer> demuxer,
                                                                 const MediaInfo& info,
                                                                 VideoFrameSink sink,
                                                                 PlaybackOptions options);
@@ -261,17 +275,13 @@ public:
     [[nodiscard]] bool audioActive() const noexcept;
 
 private:
-    MediaPlaybackSession() = default;
+    explicit MediaPlaybackSession(Logger& logger) : logger_(logger) {}
     enum class Request : uint8_t { None = 0, Seek = 1, StepForward = 2, StepBackward = 3 };
     static constexpr size_t kAudioQueueCapacity = 64;
-#if defined(__cpp_lib_move_only_function) && __cpp_lib_move_only_function >= 202110L
     using DecoderPtr = std::unique_ptr<RtxDecoder, std::move_only_function<void(RtxDecoder*)>>;
-#else
-    using DecoderPtr = std::unique_ptr<RtxDecoder, std::function<void(RtxDecoder*)>>;
-#endif
 
     uint64_t sinkCompletedFence() const noexcept {
-        return sink.second ? sink.second() : UINT64_MAX;
+        return sink ? sink->completedFence() : UINT64_MAX;
     }
     void resetTemporalBuffers() noexcept {
         temporal_prev_valid = false;
@@ -301,10 +311,13 @@ private:
     void videoLoop(std::stop_token stop);
     void audioLoop(std::stop_token stop);
 
+    Logger& logger_;
     PlaybackOptions options{};
     MediaInfo info{};
     RtxDecoderConfig decoder_config{};
     std::unique_ptr<FfmpegDemuxer> demuxer;
+    // Owns the proxy handle only, never the pointee: the PlaybackPipeline or test sink must outlive the
+    // session (the same destruction-order contract the previous capturing callbacks had).
     VideoFrameSink sink{};
     std::unique_ptr<NvidiaShim> shim;
     DecoderPtr decoder;

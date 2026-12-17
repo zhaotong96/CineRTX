@@ -27,19 +27,6 @@
 
 namespace {
 
-// @rtx-type-justification
-// Category: Std-Customization
-// Why-Std-Fails: TensorRT SDK createInferRuntime/createInferBuilder requires a pointer to an nvinfer1::ILogger vtable subclass; std::function or stateless lambdas cannot synthesize an external C++ virtual base class pointer.
-// Invariant: Stateless log forwarder shared across rtx_ngx_bridge; thread-safe and valid for the entire process lifetime.
-class RifeTrtLogger final : public nvinfer1::ILogger {
-public:
-    void log(Severity severity, const char* msg) noexcept override {
-        if (severity <= Severity::kWARNING) {
-            std::fprintf(stderr, "[RIFE-TRT] %s\n", msg);
-        }
-    }
-};
-
 void setErrorMessage(char* err_buf, uint32_t err_cap, const std::string& msg) {
     if (err_buf && err_cap > 0) {
         const size_t len = (std::min)(msg.size(), static_cast<size_t>(err_cap - 1));
@@ -333,7 +320,13 @@ bool ensureRifeOnnxDynamicTimestepPatched(const std::filesystem::path& onnx_path
 namespace rtx_ngx::trt_loader {
 
 void* rifeTrtLogger() noexcept {
-    static RifeTrtLogger instance;
+    static struct : nvinfer1::ILogger {
+        void log(Severity severity, const char* msg) noexcept override {
+            if (severity <= Severity::kWARNING) {
+                std::fprintf(stderr, "[RIFE-TRT] %s\n", msg);
+            }
+        }
+    } instance;
     return &instance;
 }
 

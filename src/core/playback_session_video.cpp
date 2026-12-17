@@ -172,7 +172,7 @@ void MediaPlaybackSession::presentFront(bool allow_interpolation) {
     if (decode_queue.empty()) return;
     auto& [frame, deadline_flicks, retire_fence] = decode_queue.front();
     retire_fence = ++retire_sequence;
-    Result<void> presented = sink.first(frame, deadline_flicks, retire_fence);
+    Result<void> presented = sink->presentFrame(frame, deadline_flicks, retire_fence);
     if (!presented.has_value()) {
         fail(presented.error().code, presented.error().message, presented.error().detail);
         shim->decoderReleaseFrame(decoder.get(), frame.slot_index);
@@ -207,7 +207,7 @@ void MediaPlaybackSession::queueInterpolatedFrames() {
 void MediaPlaybackSession::presentNextSynth() {
     auto& [frame, deadline_flicks, retire_fence] = synth_queue.front();
     (void)retire_fence;
-    Result<void> presented = sink.first(frame, deadline_flicks, ++retire_sequence);
+    Result<void> presented = sink->presentFrame(frame, deadline_flicks, ++retire_sequence);
     playhead.store(deadline_flicks, std::memory_order_relaxed);
     synth_queue.pop_front();
     if (!presented.has_value()) {
@@ -239,7 +239,7 @@ void MediaPlaybackSession::presentSynth(std::stop_token stop) {
         case FrameVerdict::Wait: {
             const int64_t wait_flicks = waitDurationFlicks(deadline_flicks, now);
             if (wait_flicks > kFlicksPerSecond / 2) {
-                rtx::logInfo(std::format("session: synth wait {} ms", wait_flicks * 1000 / static_cast<int64_t>(kFlicksPerSecond)));
+                rtx::logInfo(logger_, std::format("session: synth wait {} ms", wait_flicks * 1000 / static_cast<int64_t>(kFlicksPerSecond)));
             }
             waitFor(stop, wait_flicks);
             break;
@@ -255,7 +255,7 @@ void MediaPlaybackSession::applyPendingInterpolation() {
     if (ctl_interp_generation == applied_interp_generation) return;
     applied_interp_generation = ctl_interp_generation;
     interp_factor = ctl_interp_factor;
-    interpolator = ctl_interpolator;
+    interpolator = std::move(ctl_interpolator);
     synth_queue.clear();
     front_synth_queued = false;
 }
@@ -331,7 +331,7 @@ void MediaPlaybackSession::publishTelemetry() {
 
 void MediaPlaybackSession::waitFor(std::stop_token stop, int64_t flicks) {
     if (flicks > kFlicksPerSecond / 2) {
-        rtx::logInfo(std::format("session: wait {} ms at playhead {}",
+        rtx::logInfo(logger_, std::format("session: wait {} ms at playhead {}",
                                  flicks * 1000 / static_cast<int64_t>(kFlicksPerSecond),
                                  playhead.load(std::memory_order_relaxed)));
     }
@@ -356,7 +356,7 @@ void MediaPlaybackSession::pumpOnce(std::stop_token stop) {
                 hld = ctl_hold;
                 now_flicks = clockNow(clock).count();
             }
-            rtx::logInfo(std::format("hb: state={} hold={} front={} dq={} sq={} eos={} exh={} ph={} clk={}",
+            rtx::logInfo(logger_, std::format("hb: state={} hold={} front={} dq={} sq={} eos={} exh={} ph={} clk={}",
                                      static_cast<int>(st), hld, front_presented, decode_queue.size(),
                                      synth_queue.size(), end_of_stream, decoder_exhausted,
                                      playhead.load(std::memory_order_relaxed), now_flicks));
@@ -494,7 +494,7 @@ void MediaPlaybackSession::videoLoop(std::stop_token stop) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
             if (!stop.stop_requested()) {
-                rtx::logInfo(std::format("watchdog: stage={} playhead={} state={}",
+                rtx::logInfo(logger_, std::format("watchdog: stage={} playhead={} state={}",
                                          g_playback_stage.load(), playhead.load(std::memory_order_relaxed),
                                          static_cast<int>(state())));
             }

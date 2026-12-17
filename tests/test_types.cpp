@@ -11,7 +11,7 @@
 
 #include "rtx/raii_owners.h"
 #include "rtx/geometry.h"
-#include "rtx/json_scanner.h"
+#include "rtx/json.h"
 #include "rtx/hw_transcode.h"
 #include "rtx/status.h"
 #include "rtx/types.h"
@@ -86,53 +86,6 @@ RTX_TEST(types_frame_buffer_alignment) {
     RTX_CHECK(allocateFrameBuffer(buffer, 17, 64).has_value());
     RTX_CHECK_EQ(frameBufferSize(buffer), static_cast<size_t>(17));
     RTX_CHECK_EQ(reinterpret_cast<uintptr_t>(frameBufferData(buffer)) % 64, static_cast<uintptr_t>(0));
-}
-RTX_TEST(types_metadata_copy_and_clone) {
-    Frame source;
-    source.width = 32;
-    source.height = 32;
-    source.format = PixelFormat::NV12;
-    source.pts = 1234;
-    source.duration = 2;
-    source.time_base = Rational{1, 24};
-    source.keyframe = true;
-    source.fence_value = 99;
-    source.color = ColorDescription{ColorPrimaries::BT2020, TransferFunction::SMPTE2084,
-                                    MatrixCoefficients::BT2020NC, ColorRange::Limited};
-    source.hdr.enabled = true;
-    source.hdr.target_nits = 1000;
-    source.device_planes[0] = 0x12345678;
-
-    const Frame clone = source.cloneMetadata();
-    RTX_CHECK_EQ(clone.width, 32);
-    RTX_CHECK_EQ(clone.height, 32);
-    RTX_CHECK_EQ(clone.pts, 1234);
-    RTX_CHECK_EQ(clone.time_base, source.time_base);
-    RTX_CHECK_EQ(clone.fence_value, static_cast<uint64_t>(99));
-    RTX_CHECK(clone.keyframe);
-    RTX_CHECK(clone.hdr.enabled);
-    RTX_CHECK_EQ(clone.device_planes[0], static_cast<DevicePtr>(0x12345678));
-    RTX_CHECK(clone.storage == nullptr);
-    RTX_CHECK(clone.planes[0] == nullptr);
-
-    Frame destination;
-    uint8_t dummy_plane[16] = {};
-    destination.width = 16;
-    destination.height = 16;
-    destination.planes[0] = dummy_plane;
-    uint8_t* original_plane = destination.planes[0];
-    destination.copyMetadataFrom(clone);
-    RTX_CHECK_EQ(destination.width, 32);
-    RTX_CHECK(destination.planes[0] == original_plane);  // storage is untouched
-    RTX_CHECK_EQ(destination.device_planes[0], static_cast<DevicePtr>(0x12345678));
-}
-RTX_TEST(types_device_residency) {
-    Frame frame;
-    RTX_CHECK(!frame.isDeviceResident());
-    frame.device_planes[0] = 0x1000;
-    RTX_CHECK(frame.isDeviceResident());
-    frame.device_planes[0] = kInvalidDevicePtr;
-    RTX_CHECK(!frame.isDeviceResident());
 }
 RTX_TEST(status_success_and_failure) {
     const Result<void> success;
@@ -274,51 +227,6 @@ RTX_TEST(com_ptr_move_and_lifetime) {
     }
 #endif
 }
-RTX_TEST(json_scanner_contract) {
-    const std::string text = R"({
-        "name": "CineRTX",
-        "version": 3,
-        "pi": 3.14159,
-        "enabled": true,
-        "tags": ["cuda", "transcode", "hdr"],
-        "nested": {"fps": 60}
-    })";
-
-    std::size_t pos = 0;
-    auto obj = json::scanObject(text, pos);
-    RTX_REQUIRE(obj.has_value());
-    RTX_CHECK_EQ(obj->size(), 6u);
-
-    auto name = json::memberString(*obj, "name");
-    RTX_REQUIRE(name.has_value());
-    RTX_CHECK_EQ(*name, "CineRTX");
-
-    auto ver = json::memberInt(*obj, "version");
-    RTX_REQUIRE(ver.has_value());
-    RTX_CHECK_EQ(*ver, 3);
-
-    auto pi = json::memberDouble(*obj, "pi");
-    RTX_REQUIRE(pi.has_value());
-    RTX_CHECK(std::abs(*pi - 3.14159) < 1e-4);
-
-    auto en = json::memberBool(*obj, "enabled");
-    RTX_REQUIRE(en.has_value());
-    RTX_CHECK_EQ(*en, true);
-
-    auto tags = json::memberArray(*obj, "tags");
-    RTX_REQUIRE(tags.has_value());
-    RTX_CHECK_EQ(tags->size(), 3u);
-
-    auto nested = json::memberObject(*obj, "nested");
-    RTX_REQUIRE(nested.has_value());
-    auto nested_fps = json::memberInt(*nested, "fps");
-    RTX_REQUIRE(nested_fps.has_value());
-    RTX_CHECK_EQ(*nested_fps, 60);
-
-    const std::string escaped = json::escapeJson("hello\n\"world\"");
-    RTX_CHECK_EQ(escaped, "hello\\n\\\"world\\\"");
-    RTX_CHECK_EQ(json::jsonQuoted("a"), "\"a\"");
-}
 RTX_TEST(hw_transcode_report_json_escaping) {
     rtx::HwTranscodeReport report;
     report.backend = R"(q"uote\path)";
@@ -327,10 +235,7 @@ RTX_TEST(hw_transcode_report_json_escaping) {
     RTX_CHECK(json.find(R"(\")") != std::string::npos);
     RTX_CHECK(json.find("\\\\") != std::string::npos);
     RTX_CHECK(json.find("\u6d4b\u8bd5") != std::string::npos);
-    std::size_t pos = 0;
-    auto parsed = json::scanObject(json, pos);
-    RTX_REQUIRE(parsed.has_value());
-    auto backend = json::memberString(*parsed, "backend");
-    RTX_REQUIRE(backend.has_value());
-    RTX_CHECK_EQ(*backend, report.backend);
+    const auto parsed = rtx::json::parseJson(json);
+    RTX_REQUIRE(parsed);
+    RTX_CHECK_EQ((*parsed)["backend"].get<std::string>(), report.backend);
 }

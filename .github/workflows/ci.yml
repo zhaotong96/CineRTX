@@ -36,6 +36,9 @@ jobs:
       - name: Audit named types (Std-First <= 35)
         run: cmake -P cmake/AuditTypes.cmake
 
+      - name: Audit mutable global state (Wave 4 No-Singleton)
+        run: cmake -P cmake/AuditGlobals.cmake
+
       - name: Audit Core Engine Pure SLOC (<= 23,000)
         run: cmake -P cmake/AuditSloc.cmake
 

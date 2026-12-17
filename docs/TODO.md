@@ -52,6 +52,12 @@
 | P-7 | CPU 码控：`hevc_cpu` 已删除（schema、WebUI、拒绝用例）；CRF 与 `qp` 范围解耦（`param_schema.h:103`）；NVENC CQ/QP 按编码器绑定范围 | ffprobe 断言编码器与像素格式；参数边界用例通过 | 进行中 |
 | P-8 | 宏与回退盘点：03 号结论已采纳（保留 `RTX_SHIM_STATIC`、`RTX_EMBEDDED_SHIM`、`RTX_HAVE_NGX_SDK`）；清除 `src/shim/loader/nv_func_tables.h:9` 的 `RTX_HAVE_SYSTEM_CUDA_HEADER` 陈旧注释；删除 `RTX_HAVE_NGX_SDK` 静默空桩分支（`src/shim/ngx_bridge/bridge_exports.cpp:42, 392`） | 白名单文档与对应门禁通过 | 待开始 |
 
+## Phase 15 架构纯化
+
+| ID | 任务 | 完成条件 | 状态 |
+|---|---|---|---|
+| P15-1 | 全仓去除 Java-like 的 getter/setter；除非必要，class 一律退化为 struct | 每项移除或退化均有引用检索证据（无调用方或调用方已迁移）；构建与 `--filter` 全量用例通过 | 待开始 |
+
 ## 工程门禁与 CI
 
 | ID | 任务 | 完成条件 | 状态 |
@@ -60,7 +66,7 @@
 | G-2 | 隐私审计缺陷：`cmake/AuditPrivacy.cmake` 每文件仅报 1 处且行号不符（见 ISSUE-013）；修复为逐行完整报告 | 审计结果与独立正则扫描一致 | 待开始 |
 | G-3 | 工程验证：MSVC configure/build、`ctest`、`AuditImports`、`ContractGuard`、`AuditPrivacy`、`AuditSloc`、`AuditSpdx`；记录日志位置 | 全部 PASS 并登记结果 | 进行中：configure/build、ContractGuard、AuditImports、AuditPrivacy、AuditSloc、AuditSpdx 通过；ctest 163/165（见 G-4） |
 | G-4 | RIFE GPU 用例复核：`rife_four_phase_monotonic_progression`（`tests/test_rife.cpp:469`）、`rife_fp16_roundtrip_and_cache_progression`（`tests/test_rife.cpp:731`）在全量 ctest 中失败；单独复跑各 2 次均通过。对照 `docs/HISTORY_SUMMARY.md` 的 P11「11.2-R 治理事故」「11.4 与 11.4-F」历史记录判定是否为 GPU 状态抖动，并在基线构建上取证 | 两项用例的全量与单项结果、基线对照均有记录 | 进行中：全量 164/165（仅 `rife_fp16_roundtrip_and_cache_progression` 失败）；单项复跑 2 次：1 次通过、1 次失败（`tests/test_rife.cpp:731`）；RIFE 源码零改动，失败与本次改动无关 |
-| G-5 | 类型预算压缩（Q1 A）：`cmake/AuditTypes.cmake` 上限 35 已满，既有类型按职责合并或删除，腾出余量后才允许新增类型 | 新增类型前预算有余量；`cmake -P cmake/AuditTypes.cmake` 通过 | 待开始 |
+| G-5 | 类型预算压缩（Q1 A）：`cmake/AuditTypes.cmake` 上限 35 已满，既有类型按职责合并或删除，腾出余量后才允许新增类型 | 新增类型前预算有余量；`cmake -P cmake/AuditTypes.cmake` 通过 | 进行中：Phase 15 已合并 1 对 CUDA 驱动入口表（35→34/35）；文档验收目标 ≤32 仍差 2，逐类型裁决见 Phase 15 Wave 5 报告；门禁当前通过 |
 | G-6 | 引入 nvcc 评估（对应 doc 21 D5）：评估 `enable_language(CUDA)` 或 `CUDAToolkit` + `add_custom_command` 调用 `nvcc -ptx`，判断是否使 CMake 更规范；比较 nvcc 产出 PTX 与手写 PTX 的运行性能（如 `-O3`、`--use_fast_math`、`-arch`），判断是否存在 NVIDIA 专有优化 | 书面对比：构建方案改动、同一内核两种 PTX 的 SASS 与实测耗时；或记录不采用的结论 | 待开始（本机缺 CUDA Toolkit 与 NVRTC，需先安装） |
 | G-7 | 光流杂色块根因复盘：待本轮返工（doc 21 R0–R7，含 R3 删除死副本）全部结束后，复盘根因。若证明是工程师改坏 PTX 或内核，评估引入 nvcc 后能否在编译期拦截（如 `.cu` 作唯一源、构建期生成 PTX 而非手改、编译期检查签名与参数个数）；结论与 G-6 相关 | 复盘报告落盘，写明根因证据（提交、行号、复现步骤）；编译期拦截方案的可行性结论已记录（含采纳与否） | 待开始（依赖 doc 21 R0–R7 全部完成） |
 | H-1 | Phase 14 收尾审计（监督者执行，不分派工程师）：统计 Core Engine SLOC 与类型数，对照 SPEC §4.2 预算（`cmake/AuditTypes.cmake` 35 类型上限）；定位 ISSUE-031 所述膨胀来源并清理无用代码与重复实现 | SLOC 与类型数有实测数字并对照预算；膨胀来源已列出并处理或记录不处理理由；全量测试仍为 0 失败 | 已完成：类型 34/35（AuditTypes 配置输出），Core Engine SLOC 近似 16.7k / 23000（`include`+`src/core`+`src/io`+`src/cli`，去空行与注释；与 doc 12 的 15420 口径不同，待统一）；全量 191 运行 / 0 失败。ISSUE-031 所述"膨胀"未超预算，未发现需清理项，留待按行为死代码扫描 |

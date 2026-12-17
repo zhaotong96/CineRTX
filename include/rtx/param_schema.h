@@ -11,7 +11,7 @@
 //     keys/flags and out-of-range defaults at build time.
 //   - Native JSON schema export (`exportSchemaJson`) and JSON profile ingestion
 //     (`parseProfileFromJson`) power `CineRTX.exe --schema-json` and
-//     `CineRTX.exe --session-stdio` with zero external JSON libraries.
+//     `CineRTX.exe --session-stdio` through the central rtx/json.h boundary.
 
 #pragma once
 
@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,6 +28,7 @@
 #include <utility>
 #include <variant>
 
+#include "rtx/enum_reflection.h"
 #include "rtx/hw_transcode.h"
 #include "rtx/i18n.h"
 #include "rtx/status.h"
@@ -39,6 +41,27 @@ enum class ParamKind : uint8_t {
     Bool = 2,
     Enum = 3,
 };
+
+// Wire names of ParamKind: the --schema-json "type" field. One table drives the
+// lookup, and magic_enum checks at compile time that no enumerator is missing
+// from it.
+inline constexpr std::pair<ParamKind, const char*> kParamKindWireNames[] = {
+    {ParamKind::String, "string"},
+    {ParamKind::Int, "int"},
+    {ParamKind::Bool, "bool"},
+    {ParamKind::Enum, "enum"},
+};
+static_assert(magic_enum::enum_count<ParamKind>() == std::size(kParamKindWireNames),
+              "ParamKind wire-name table must cover every enumerator");
+
+// Unknown kinds fall back to the String wire name, matching the historical
+// schema export.
+[[nodiscard]] constexpr const char* paramKindName(ParamKind kind) noexcept {
+    for (const auto& [value, wire] : kParamKindWireNames) {
+        if (value == kind) return wire;
+    }
+    return "string";
+}
 
 // Phase 12 (Wave 12.2-D): standard tuple alias replaces ParamMeta descriptor wrapper.
 // Layout: (json_key, cli_flag, kind, label_id, min_val, max_val, default_int, default_bool,
@@ -249,8 +272,10 @@ template <class Profile>
 
 // Parses a JSON document (either a direct profile object `{"codec":"av1",...}`
 // or a state.json document `{"profile":{...},"ui":{"autoOutput":true}}`) into
-// `TranscodeProfile` without external dependencies.
-[[nodiscard]] Result<TranscodeProfile> parseProfileFromJson(std::string_view json_text);
+// `TranscodeProfile` through the central rtx/json.h boundary. A `ui.lang` field
+// updates the caller-owned language state.
+[[nodiscard]] Result<TranscodeProfile> parseProfileFromJson(std::string_view json_text,
+                                                           LanguageState& language);
 
 // Serializes a `TranscodeProfile` as a JSON object string.
 [[nodiscard]] std::string profileToJson(const TranscodeProfile& profile);
@@ -265,6 +290,6 @@ template <class Profile>
 
 // Generates the CLI option help block directly from kParamDescriptors + i18n labels
 // so CLI help text never drifts from the SSOT schema contract (Wave 12.2-4).
-[[nodiscard]] std::string formatCliHelp();
+[[nodiscard]] std::string formatCliHelp(const LanguageState& language);
 
 }  // namespace rtx

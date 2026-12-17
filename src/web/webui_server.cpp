@@ -8,8 +8,8 @@
 //
 // Winsock is resolved dynamically through rtx::sys (zero static ws2_32 import,
 // AuditImports red line). One accept thread; one std::jthread per connection.
-// No named types: server state lives in module-level variables and anonymous
-// namespace free functions (16 号立项 §4).
+// All service state lives in one WebUiServer aggregate owned by runWebUiServer
+// (16 号立项 §4); teardown is explicit and deterministic (shutdownServer).
 
 #include "webui_server.h"
 
@@ -48,13 +48,14 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "rtx/hw_transcode.h"
 #include "rtx/io.h"
 #include "rtx/job_queue.h"
-#include "rtx/json_scanner.h"
+#include "rtx/json.h"
 #include "rtx/logger.h"
 #include "rtx/param_schema.h"
 #include "rtx/playback_enhance.h"
@@ -76,16 +77,129 @@ constexpr std::size_t kMaxLogTail = 400;
 constexpr std::size_t kMaxDirectoryEntries = 2000;
 constexpr auto kRuntimePublishInterval = std::chrono::milliseconds(250);
 
-std::atomic<bool> g_shutdown{false};
+// ---------------------------------------------------------------------------
+// Server instance. The service state is one aggregate of standard types owned
+// by runWebUiServer; there are no module-level service variables. Named
+// class/struct declarations are capped by cmake/AuditTypes.cmake, so the
+// subsystems are std::tuple aliases (the same std-first idiom as
+// rtx::gui::DeferredRetirementPool) and the instance is their aggregate.
+// ---------------------------------------------------------------------------
+
+// (mutex, document, path on disk, temp directory)
+using StateDocument =
+    std::tuple<std::mutex, rtx::json::Json, std::filesystem::path, std::filesystem::path>;
+// (mutex, document, last SSE publish time)
+using RuntimeDocument =
+    std::tuple<std::mutex, rtx::json::Json, std::chrono::steady_clock::time_point>;
+// (mutex, wake-up, per-client event queues)
+using EventBus = std::tuple<std::mutex, std::condition_variable,
+                            std::vector<std::shared_ptr<std::deque<std::string>>>>;
+// (mutex, canonical paths a real in-process action allowed)
+using MediaAllowlist = std::tuple<std::mutex, std::vector<std::filesystem::path>>;
+// (control mutex, queue)
+using JobService = std::tuple<std::mutex, std::unique_ptr<EncoderJobQueue>>;
+// (control mutex, state mutex, worker, stop request, running, exit code, has
+//  exit, error, input, gears)
+using PlayerService = std::tuple<std::mutex, std::mutex, std::jthread, std::atomic<bool>,
+                                 std::atomic<bool>, int, bool, std::string, std::string,
+                                 rtx::json::Json>;
+// (mutex, listening socket, accepted client sockets)
+using SocketSet = std::tuple<std::mutex, std::uintptr_t, std::vector<std::uintptr_t>>;
+// (mutex, connection threads)
+using ConnectionSet =
+    std::tuple<std::mutex,
+               std::deque<std::pair<std::jthread, std::shared_ptr<std::atomic<bool>>>>>;
+
+// (shutdown request, state document, runtime document, SSE bus, media
+//  allowlist, job queue, player, sockets, connections, borrowed logger,
+//  borrowed language state)
+using WebUiServer =
+    std::tuple<std::atomic<bool>, StateDocument, RuntimeDocument, EventBus, MediaAllowlist,
+               JobService, PlayerService, SocketSet, ConnectionSet, Logger*, LanguageState*>;
+
+std::atomic<bool>& shutdownFlag(WebUiServer& server) noexcept { return std::get<0>(server); }
+StateDocument& stateOf(WebUiServer& server) noexcept { return std::get<1>(server); }
+RuntimeDocument& runtimeOf(WebUiServer& server) noexcept { return std::get<2>(server); }
+EventBus& busOf(WebUiServer& server) noexcept { return std::get<3>(server); }
+MediaAllowlist& mediaOf(WebUiServer& server) noexcept { return std::get<4>(server); }
+JobService& jobsOf(WebUiServer& server) noexcept { return std::get<5>(server); }
+PlayerService& playerOf(WebUiServer& server) noexcept { return std::get<6>(server); }
+SocketSet& socketsOf(WebUiServer& server) noexcept { return std::get<7>(server); }
+ConnectionSet& connectionsOf(WebUiServer& server) noexcept { return std::get<8>(server); }
+// Borrowed, never owned: points at the composition root's logger for the whole
+// server lifetime.
+Logger& loggerOf(WebUiServer& server) noexcept { return *std::get<9>(server); }
+// Borrowed, never owned: the composition root's language state, shared with the
+// profile ingestion path (ui.lang) and readable from every request thread.
+LanguageState& languageOf(WebUiServer& server) noexcept { return *std::get<10>(server); }
+
+std::mutex& stateMutex(StateDocument& state) noexcept { return std::get<0>(state); }
+rtx::json::Json& stateDocument(StateDocument& state) noexcept { return std::get<1>(state); }
+std::filesystem::path& statePath(StateDocument& state) noexcept { return std::get<2>(state); }
+std::filesystem::path& tempDirectory(StateDocument& state) noexcept { return std::get<3>(state); }
+
+std::mutex& runtimeMutex(RuntimeDocument& runtime) noexcept { return std::get<0>(runtime); }
+rtx::json::Json& runtimeDocument(RuntimeDocument& runtime) noexcept { return std::get<1>(runtime); }
+std::chrono::steady_clock::time_point& lastPublish(RuntimeDocument& runtime) noexcept {
+    return std::get<2>(runtime);
+}
+
+std::mutex& busMutex(EventBus& bus) noexcept { return std::get<0>(bus); }
+std::condition_variable& busCondition(EventBus& bus) noexcept { return std::get<1>(bus); }
+std::vector<std::shared_ptr<std::deque<std::string>>>& busClients(EventBus& bus) noexcept {
+    return std::get<2>(bus);
+}
+
+std::mutex& mediaMutex(MediaAllowlist& media) noexcept { return std::get<0>(media); }
+std::vector<std::filesystem::path>& mediaPaths(MediaAllowlist& media) noexcept {
+    return std::get<1>(media);
+}
+
+std::mutex& jobControlMutex(JobService& jobs) noexcept { return std::get<0>(jobs); }
+std::unique_ptr<EncoderJobQueue>& jobQueue(JobService& jobs) noexcept { return std::get<1>(jobs); }
+
+std::mutex& playerControlMutex(PlayerService& player) noexcept { return std::get<0>(player); }
+std::mutex& playerMutex(PlayerService& player) noexcept { return std::get<1>(player); }
+std::jthread& playerThread(PlayerService& player) noexcept { return std::get<2>(player); }
+std::atomic<bool>& playerStop(PlayerService& player) noexcept { return std::get<3>(player); }
+std::atomic<bool>& playerRunning(PlayerService& player) noexcept { return std::get<4>(player); }
+int& playerExitCode(PlayerService& player) noexcept { return std::get<5>(player); }
+bool& playerHasExit(PlayerService& player) noexcept { return std::get<6>(player); }
+std::string& playerError(PlayerService& player) noexcept { return std::get<7>(player); }
+std::string& playerInput(PlayerService& player) noexcept { return std::get<8>(player); }
+rtx::json::Json& playerGears(PlayerService& player) noexcept { return std::get<9>(player); }
+
+std::mutex& socketMutex(SocketSet& sockets) noexcept { return std::get<0>(sockets); }
+std::uintptr_t& listenSocket(SocketSet& sockets) noexcept { return std::get<1>(sockets); }
+std::vector<std::uintptr_t>& clientSockets(SocketSet& sockets) noexcept {
+    return std::get<2>(sockets);
+}
+
+std::mutex& connectionMutex(ConnectionSet& connections) noexcept {
+    return std::get<0>(connections);
+}
+std::deque<std::pair<std::jthread, std::shared_ptr<std::atomic<bool>>>>& connections(
+    ConnectionSet& set) noexcept {
+    return std::get<1>(set);
+}
+
+// Default-initializes the fields whose zero value is not the service value.
+// Runs before any thread exists.
+void initServer(WebUiServer& server, Logger& logger, LanguageState& language) {
+    std::get<9>(server) = &logger;
+    std::get<10>(server) = &language;
+    shutdownFlag(server).store(false);
+    stateDocument(stateOf(server)) = rtx::json::Json::object();
+    runtimeDocument(runtimeOf(server)) = rtx::json::Json::object();
+    listenSocket(socketsOf(server)) = kInvalidSocket;
+    playerStop(playerOf(server)).store(false);
+    playerRunning(playerOf(server)).store(false);
+    playerGears(playerOf(server)) = rtx::json::Json::object();
+}
 
 // ---------------------------------------------------------------------------
 // State document: single owner, single mutex, atomic replace on disk.
 // ---------------------------------------------------------------------------
-
-std::mutex g_state_mutex;
-std::string g_state_doc;
-std::filesystem::path g_state_path;
-std::filesystem::path g_temp_dir;
 
 std::string readWholeFile(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
@@ -111,24 +225,37 @@ bool writeWholeFile(const std::filesystem::path& path, std::string_view data) {
     return true;
 }
 
-std::string stateSnapshot() {
-    std::lock_guard<std::mutex> lock(g_state_mutex);
-    return g_state_doc;
+rtx::json::Json stateSnapshot(StateDocument& state) {
+    std::lock_guard<std::mutex> lock(stateMutex(state));
+    return stateDocument(state);
 }
 
-bool stateMutate(const std::function<void(std::string&)>& fn, bool persist = true) {
-    std::lock_guard<std::mutex> lock(g_state_mutex);
-    fn(g_state_doc);
-    if (!persist) return true;
-    if (!writeWholeFile(g_state_path, g_state_doc)) {
-        rtx::logError("webui: state document write failed");
+// Transactional update: mutate a copy, persist it atomically, and only swap it
+// into memory when the disk write succeeded. A failed persist keeps the old
+// in-memory document, so memory and disk never diverge.
+bool stateMutate(Logger& logger, StateDocument& state,
+                 std::move_only_function<void(rtx::json::Json&)> fn, bool persist = true) {
+    std::lock_guard<std::mutex> lock(stateMutex(state));
+    rtx::json::Json candidate = stateDocument(state);
+    fn(candidate);
+    if (!persist) {
+        stateDocument(state) = std::move(candidate);
+        return true;
+    }
+    const auto text = rtx::json::dumpJson(candidate);
+    if (!text) {
+        rtx::logError(logger, "webui: state document serialization failed: " + text.error().toString());
         return false;
     }
+    if (!writeWholeFile(statePath(state), *text)) {
+        rtx::logError(logger, "webui: state document write failed");
+        return false;
+    }
+    stateDocument(state) = std::move(candidate);
     return true;
 }
 
-std::filesystem::path tempDirectory() { return g_temp_dir; }
-std::filesystem::path playerOutputPath();
+std::filesystem::path playerOutputPath(StateDocument& state);
 
 std::string timestamp() {
     const std::time_t now = std::time(nullptr);
@@ -149,215 +276,114 @@ std::string clockStamp() {
 }
 
 // ---------------------------------------------------------------------------
-// JSON primitives on top of the existing scanner (no DOM, no new types).
+// JSON accessors over the central DOM boundary (no string surgery).
 // ---------------------------------------------------------------------------
 
-std::optional<std::string_view> jsonMember(std::string_view object, std::string_view key) {
-    std::size_t pos = 0;
-    const auto members = rtx::json::scanObject(object, pos);
-    if (!members) return std::nullopt;
-    const auto* found = rtx::json::findMember(*members, key);
-    if (found == nullptr) return std::nullopt;
-    return found->second;
+const rtx::json::Json* jsonMember(const rtx::json::Json& object, std::string_view key) {
+    if (!object.is_object()) return nullptr;
+    const auto found = object.find(std::string(key));
+    return found == object.end() ? nullptr : &*found;
 }
 
-std::string jsonMemberOr(std::string_view object, std::string_view key, std::string_view fallback) {
-    const auto value = jsonMember(object, key);
-    return value ? std::string(*value) : std::string(fallback);
+// Non-string members come back as their serialized token so callers can reject
+// them instead of silently treating `5` as the text "5".
+std::string jsonStringOr(const rtx::json::Json& object, std::string_view key,
+                         std::string_view fallback = {}) {
+    const rtx::json::Json* value = jsonMember(object, key);
+    if (value == nullptr) return std::string(fallback);
+    if (value->is_string()) return value->get<std::string>();
+    return rtx::json::dumpJson(*value).value_or("null");
 }
 
-// Decodes a JSON string member; non-string members come back raw so callers can
-// reject them instead of silently treating `5` as the text "5".
-std::string jsonStringOr(std::string_view object, std::string_view key, std::string_view fallback = {}) {
-    const auto value = jsonMember(object, key);
-    if (!value) return std::string(fallback);
-    const auto decoded = rtx::json::decodeString(*value);
-    return decoded ? *decoded : std::string(*value);
+bool jsonIsObject(const rtx::json::Json& value) { return value.is_object(); }
+
+// Keeps a JSON array bounded by dropping the oldest entries.
+void trimArray(rtx::json::Json& array, std::size_t max_items) {
+    if (!array.is_array()) return;
+    while (array.size() > max_items) array.erase(array.begin());
 }
 
-bool jsonIsObject(std::string_view text) {
-    const std::string_view trimmed = rtx::str::trimAscii(text);
-    if (trimmed.empty() || trimmed.front() != '{') return false;
-    std::size_t pos = 0;
-    return rtx::json::scanObject(trimmed, pos).has_value();
-}
-
-void jsonSetMember(std::string& object, std::string_view key, std::string_view value) {
-    std::size_t pos = 0;
-    const auto members = rtx::json::scanObject(object, pos);
-    std::string out = "{";
-    bool replaced = false;
-    if (members) {
-        bool first = true;
-        for (const auto& [member_key, member_value] : *members) {
-            if (!first) out += ',';
-            first = false;
-            out += rtx::json::jsonQuoted(member_key);
-            out += ':';
-            if (member_key == key) {
-                out += value;
-                replaced = true;
-            } else {
-                out += member_value;
-            }
-        }
-    }
-    if (!replaced) {
-        if (out.size() > 1) out += ',';
-        out += rtx::json::jsonQuoted(key);
-        out += ':';
-        out += value;
-    }
-    out += '}';
-    object = std::move(out);
-}
-
-void mergeJsonObject(std::string& target, std::string_view patch) {
-    std::size_t pos = 0;
-    const auto members = rtx::json::scanObject(patch, pos);
-    if (!members) return;
-    for (const auto& [key, value] : *members) {
-        jsonSetMember(target, key, value);
-    }
-}
-
-std::string appendJsonArrayItem(std::string_view array, std::string_view item, std::size_t max_items) {
-    std::size_t pos = 0;
-    const auto items = rtx::json::scanArray(array, pos);
-    std::vector<std::string_view> kept;
-    if (items) kept.assign(items->begin(), items->end());
-    kept.push_back(item);
-    if (kept.size() > max_items) {
-        kept.erase(kept.begin(), kept.begin() + static_cast<std::ptrdiff_t>(kept.size() - max_items));
-    }
-    std::string out = "[";
-    for (std::size_t i = 0; i < kept.size(); ++i) {
-        if (i != 0) out += ',';
-        out += kept[i];
-    }
-    out += ']';
-    return out;
-}
-
-std::string jsonNumber(double value) {
-    if (!std::isfinite(value)) return "0";
-    return std::format("{:.2f}", value);
-}
-
-// Collapses whitespace outside JSON strings: SSE payloads must stay on one line.
-std::string compactJson(std::string_view text) {
-    std::string out;
-    out.reserve(text.size());
-    bool in_string = false;
-    bool escaped = false;
-    for (const char c : text) {
-        if (in_string) {
-            out.push_back(c);
-            if (escaped) {
-                escaped = false;
-            } else if (c == '\\') {
-                escaped = true;
-            } else if (c == '"') {
-                in_string = false;
-            }
-            continue;
-        }
-        if (c == '"') {
-            in_string = true;
-            out.push_back(c);
-            continue;
-        }
-        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
-        out.push_back(c);
-    }
-    return out;
-}
+double finiteOrZero(double value) { return std::isfinite(value) ? value : 0.0; }
 
 // ---------------------------------------------------------------------------
 // Runtime document (server-owned) + SSE event bus.
 // ---------------------------------------------------------------------------
 
-std::mutex g_runtime_mutex;
-std::string g_runtime_doc;
-std::chrono::steady_clock::time_point g_last_publish{};
-
-std::mutex g_bus_mutex;
-std::condition_variable g_bus_cv;
-std::vector<std::shared_ptr<std::deque<std::string>>> g_bus_clients;
-
-std::string job0Json() {
-    return "{\"status\":\"idle\",\"startedAt\":null,\"endedAt\":null,\"exitCode\":null,"
-           "\"error\":null,\"progress\":{\"pct\":0.0,\"frames\":0,\"total\":0,\"fps\":0.0},"
-           "\"report\":null,\"logTail\":[]}";
+rtx::json::Json job0Json() {
+    return rtx::json::Json{
+        {"status", "idle"},
+        {"startedAt", nullptr},
+        {"endedAt", nullptr},
+        {"exitCode", nullptr},
+        {"error", nullptr},
+        {"progress", rtx::json::Json{{"pct", 0.0}, {"frames", 0}, {"total", 0}, {"fps", 0.0}}},
+        {"report", nullptr},
+        {"logTail", rtx::json::Json::array()}};
 }
 
-std::string defaultRuntimeJson() {
-    return "{\"probe\":null,\"engine\":{\"found\":false,\"resolved\":\"\",\"version\":\"\"},"
-           "\"job\":" + job0Json() + "}";
+rtx::json::Json defaultRuntimeJson() {
+    return rtx::json::Json{
+        {"probe", nullptr},
+        {"engine", rtx::json::Json{{"found", false}, {"resolved", ""}, {"version", ""}}},
+        {"job", job0Json()}};
 }
 
-std::string runtimeSnapshot() {
-    std::lock_guard<std::mutex> lock(g_runtime_mutex);
-    return g_runtime_doc;
+rtx::json::Json runtimeSnapshot(RuntimeDocument& runtime) {
+    std::lock_guard<std::mutex> lock(runtimeMutex(runtime));
+    return runtimeDocument(runtime);
 }
 
-void publishEvent(std::string event) {
-    event = compactJson(event);
+void publishEvent(EventBus& bus, const rtx::json::Json& event) {
+    const std::string text = rtx::json::dumpJson(event).value_or("{}");
     {
-        std::lock_guard<std::mutex> lock(g_bus_mutex);
-        for (auto& queue : g_bus_clients) {
-            queue->push_back(event);
+        std::lock_guard<std::mutex> lock(busMutex(bus));
+        for (auto& queue : busClients(bus)) {
+            queue->push_back(text);
             if (queue->size() > kMaxEvents) queue->pop_front();
         }
     }
-    g_bus_cv.notify_all();
+    busCondition(bus).notify_all();
 }
 
 // Mirrors the Python bridge's house(): mutate the runtime document, publish at
 // most 4 Hz (unless forced) and optionally persist it into the state document.
-void house(const std::function<void(std::string&)>& fn, bool force = false, bool persist = false) {
-    std::string snapshot;
-    std::string persist_doc;
+// Persistence is transactional: the in-memory state is only replaced when the
+// disk write succeeded.
+void house(WebUiServer& server, std::move_only_function<void(rtx::json::Json&)> fn, bool force = false,
+           bool persist = false) {
+    auto& runtime = runtimeOf(server);
+    rtx::json::Json snapshot;
+    rtx::json::Json persist_doc;
     bool publish = false;
     {
-        std::lock_guard<std::mutex> lock(g_runtime_mutex);
-        fn(g_runtime_doc);
+        std::lock_guard<std::mutex> lock(runtimeMutex(runtime));
+        fn(runtimeDocument(runtime));
         const auto now = std::chrono::steady_clock::now();
-        publish = force || (now - g_last_publish) >= kRuntimePublishInterval;
+        publish = force || (now - lastPublish(runtime)) >= kRuntimePublishInterval;
         if (publish) {
-            g_last_publish = now;
-            snapshot = g_runtime_doc;
+            lastPublish(runtime) = now;
+            snapshot = runtimeDocument(runtime);
         }
-        if (persist) persist_doc = g_runtime_doc;
+        if (persist) persist_doc = runtimeDocument(runtime);
     }
     if (publish) {
-        publishEvent("{\"type\":\"runtime\",\"runtime\":" + snapshot + "}");
+        publishEvent(busOf(server), rtx::json::Json{{"type", "runtime"}, {"runtime", snapshot}});
     }
     if (persist) {
-        std::lock_guard<std::mutex> lock(g_state_mutex);
-        jsonSetMember(g_state_doc, "runtime", persist_doc);
-        (void)writeWholeFile(g_state_path, g_state_doc);
+        stateMutate(loggerOf(server), stateOf(server),
+                    [&persist_doc](rtx::json::Json& candidate) { candidate["runtime"] = persist_doc; });
     }
 }
 
-constexpr std::array<std::string_view, 6> kSections{"ui", "profile", "engine", "queue", "player", "nle"};
+constexpr std::array<std::string_view, 6> kSections{"ui", "profile", "engine", "queue", "player",
+                                                   "nle"};
 
-std::string sectionsJson(std::string_view doc) {
-    std::string out = "{";
-    bool first = true;
+rtx::json::Json sectionsJson(const rtx::json::Json& doc) {
+    rtx::json::Json out = rtx::json::Json::object();
     for (const std::string_view key : kSections) {
-        if (!first) out += ',';
-        first = false;
-        out += rtx::json::jsonQuoted(key);
-        out += ':';
-        const auto value = jsonMember(doc, key);
-        if (value) {
-            out += *value;
-        } else {
-            out += "null";
-        }
+        const rtx::json::Json* value = jsonMember(doc, key);
+        out[std::string(key)] = value != nullptr ? *value : rtx::json::Json(nullptr);
     }
-    out += '}';
     return out;
 }
 
@@ -413,7 +439,10 @@ bool sendJson(std::uintptr_t client, std::string_view body, int status = 200) {
 }
 
 bool sendError(std::uintptr_t client, int status, std::string_view message) {
-    return sendJson(client, "{\"ok\":false,\"error\":" + rtx::json::jsonQuoted(message) + "}", status);
+    const std::string body =
+        rtx::json::dumpJson(rtx::json::Json{{"ok", false}, {"error", std::string(message)}})
+            .value_or("{\"ok\":false,\"error\":\"internal\"}");
+    return sendJson(client, body, status);
 }
 
 std::string headerValue(const std::vector<std::pair<std::string, std::string>>& headers,
@@ -615,30 +644,28 @@ bool pathWithin(const std::filesystem::path& child, const std::filesystem::path&
 // In-process media allowlist: only paths a real user/engine action in this
 // process opened (player start, job enqueue/restore, explicit UI selection) are
 // streamable. The browser-writable state document is not an authority.
-std::mutex g_media_mutex;
-std::vector<std::filesystem::path> g_media_allowed;
-
 std::filesystem::path canonicalMediaPath(const std::filesystem::path& path) {
     std::error_code ec;
     auto canonical = std::filesystem::weakly_canonical(path, ec);
     return ec ? path.lexically_normal() : canonical;
 }
 
-void allowMedia(const std::filesystem::path& path) {
+void allowMedia(MediaAllowlist& media, const std::filesystem::path& path) {
     if (path.empty()) return;
     const std::filesystem::path canonical = canonicalMediaPath(path);
-    std::lock_guard<std::mutex> lock(g_media_mutex);
-    if (std::find(g_media_allowed.begin(), g_media_allowed.end(), canonical) != g_media_allowed.end()) {
+    std::lock_guard<std::mutex> lock(mediaMutex(media));
+    auto& allowed = mediaPaths(media);
+    if (std::find(allowed.begin(), allowed.end(), canonical) != allowed.end()) {
         return;
     }
-    g_media_allowed.push_back(canonical);
-    if (g_media_allowed.size() > 256) g_media_allowed.erase(g_media_allowed.begin());
+    allowed.push_back(canonical);
+    if (allowed.size() > 256) allowed.erase(allowed.begin());
 }
 
-bool mediaAllowed(const std::filesystem::path& canonical) {
-    std::lock_guard<std::mutex> lock(g_media_mutex);
-    return std::find(g_media_allowed.begin(), g_media_allowed.end(), canonical) !=
-           g_media_allowed.end();
+bool mediaAllowed(MediaAllowlist& media, const std::filesystem::path& canonical) {
+    std::lock_guard<std::mutex> lock(mediaMutex(media));
+    const auto& allowed = mediaPaths(media);
+    return std::find(allowed.begin(), allowed.end(), canonical) != allowed.end();
 }
 
 std::optional<std::pair<std::uint64_t, std::uint64_t>> parseByteRange(std::string_view header,
@@ -687,10 +714,6 @@ std::string mediaType(std::string_view path_text) {
     return "application/octet-stream";
 }
 
-// Running flag of the embedded player (defined with the player state below): the live-edge clamp
-// only applies while the file is still being written.
-extern std::atomic<bool> g_player_running;
-
 // End of the last complete top-level box of a file that is still being written (the live fMP4).
 // The player muxer appends fragments continuously; serving up to the current file size would hand
 // the browser half-written fragments and it decodes them into corrupted blocks. Scans from the
@@ -726,14 +749,15 @@ std::uint64_t completeBoxBoundary(const std::filesystem::path& path, std::uint64
     return boundary;
 }
 
-void serveMedia(std::uintptr_t client, std::string_view raw_path,
+void serveMedia(WebUiServer& server, std::uintptr_t client, std::string_view raw_path,
                 const std::vector<std::pair<std::string, std::string>>& headers) {
     std::error_code ec;
     const std::filesystem::path resolved = canonicalMediaPath(rtx::str::utf8ToPath(raw_path));
-    const std::filesystem::path player_output = canonicalMediaPath(playerOutputPath());
+    const std::filesystem::path player_output =
+        canonicalMediaPath(playerOutputPath(stateOf(server)));
     // The player's own output under %TEMP%, plus paths registered by a real
     // action in this process (see allowMedia).
-    const bool allowed = resolved == player_output || mediaAllowed(resolved);
+    const bool allowed = resolved == player_output || mediaAllowed(mediaOf(server), resolved);
     if (!allowed) {
         sendError(client, 403, "media outside the allowed roots: " + std::string(raw_path));
         return;
@@ -747,7 +771,7 @@ void serveMedia(std::uintptr_t client, std::string_view raw_path,
         sendError(client, 500, "media size unavailable: " + std::string(raw_path));
         return;
     }
-    if (resolved == player_output && g_player_running.load()) {
+    if (resolved == player_output && playerRunning(playerOf(server)).load()) {
         // Live fragmented MP4: expose only complete fragments (see completeBoxBoundary).
         size = completeBoxBoundary(resolved, size);
     }
@@ -800,16 +824,15 @@ void serveMedia(std::uintptr_t client, std::string_view raw_path,
 }
 
 Result<std::string> listDirectory(std::string_view raw) {
-    std::string entries = "[";
-    bool first = true;
+    rtx::json::Json entries = rtx::json::Json::array();
     const auto append = [&](std::string_view name, std::string_view path_text, bool is_dir,
                             std::optional<std::uint64_t> size) {
-        if (!first) entries += ',';
-        first = false;
-        entries += std::format(
-            "{{\"name\":{},\"path\":{},\"type\":\"{}\",\"size\":{},\"mtime\":null}}",
-            rtx::json::jsonQuoted(name), rtx::json::jsonQuoted(path_text), is_dir ? "dir" : "file",
-            size ? std::to_string(*size) : std::string("null"));
+        entries.push_back(rtx::json::Json{
+            {"name", std::string(name)},
+            {"path", std::string(path_text)},
+            {"type", is_dir ? "dir" : "file"},
+            {"size", size ? rtx::json::Json(*size) : rtx::json::Json(nullptr)},
+            {"mtime", nullptr}});
     };
     if (raw.empty() || raw == "roots") {
         for (int code = 'A'; code <= 'Z'; ++code) {
@@ -819,8 +842,9 @@ Result<std::string> listDirectory(std::string_view raw) {
                 append(root, root, true, std::nullopt);
             }
         }
-        entries += ']';
-        return std::format("{{\"path\":\"\",\"parent\":null,\"entries\":{}}}", entries);
+        return rtx::json::dumpJson(
+                   rtx::json::Json{{"path", ""}, {"parent", nullptr}, {"entries", entries}})
+            .value_or("");
     }
     std::filesystem::path target = rtx::str::utf8ToPath(raw);
     std::error_code ec;
@@ -863,103 +887,104 @@ Result<std::string> listDirectory(std::string_view raw) {
                is_dir, size);
         ++count;
     }
-    entries += ']';
-    std::string parent = "null";
+    rtx::json::Json parent = nullptr;
     if (target.has_parent_path() && target.parent_path() != target) {
-        parent = rtx::json::jsonQuoted(rtx::str::pathToUtf8(target.parent_path()));
+        parent = rtx::str::pathToUtf8(target.parent_path());
     }
-    return std::format("{{\"path\":{},\"parent\":{},\"entries\":{}}}",
-                       rtx::json::jsonQuoted(rtx::str::pathToUtf8(target)), parent, entries);
+    return rtx::json::dumpJson(rtx::json::Json{{"path", rtx::str::pathToUtf8(target)},
+                                              {"parent", parent},
+                                              {"entries", entries}})
+        .value_or("");
 }
 
 // ---------------------------------------------------------------------------
 // Job queue: EncoderJobQueue is the executor; state.queue is its projection.
 // ---------------------------------------------------------------------------
 
-std::unique_ptr<EncoderJobQueue> g_job_queue;
-std::mutex g_job_control_mutex;
-
-std::string queueEntryJson(const EncoderJob& job) {
+rtx::json::Json queueEntryJson(const EncoderJob& job) {
     const auto& [id, name, inputs, explicit_output, output_dir, profile, status, file_index,
                  file_pct, total_pct, fps, elapsed, error, reports] = job;
     (void)output_dir;
     (void)elapsed;
     (void)reports;
-    std::string input_list = "[";
-    for (std::size_t i = 0; i < inputs.size(); ++i) {
-        if (i != 0) input_list += ',';
-        input_list += rtx::json::jsonQuoted(rtx::str::pathToUtf8(inputs[i]));
-    }
-    input_list += ']';
+    rtx::json::Json input_list = rtx::json::Json::array();
+    for (const auto& input : inputs) input_list.push_back(rtx::str::pathToUtf8(input));
     const std::string first = inputs.empty() ? std::string() : rtx::str::pathToUtf8(inputs.front());
     const std::string output = !explicit_output.empty()
                                    ? rtx::str::pathToUtf8(explicit_output)
                                    : rtx::deriveOutputPath(first, profile.codec);
-    return std::format(
-        "{{\"id\":\"{}\",\"name\":{},\"inputs\":{},\"input\":{},\"output\":{},\"presetName\":{},"
-        "\"codec\":{},\"rateControl\":{},\"qp\":{},\"resolution\":{},\"fpsMode\":{},\"pipelineOrder\":{},"
-        "\"peakNits\":{},\"status\":\"{}\",\"fileCount\":{},\"currentFileIndex\":{},"
-        "\"currentFilePct\":{},\"totalJobPct\":{},\"pct\":{},\"fps\":{},\"error\":{},\"profile\":{}}}",
-        id, rtx::json::jsonQuoted(name), input_list, rtx::json::jsonQuoted(first),
-        rtx::json::jsonQuoted(output), rtx::json::jsonQuoted("当前配置"),
-        rtx::json::jsonQuoted(profile.codec), rtx::json::jsonQuoted(profile.rate_control), profile.qp,
-        rtx::json::jsonQuoted(profile.resolution), rtx::json::jsonQuoted(profile.fps_mode),
-        rtx::json::jsonQuoted(profile.pipeline_order), profile.peak_nits, jobStatusName(status),
-        std::max<std::size_t>(1, inputs.size()), file_index, jsonNumber(file_pct), jsonNumber(total_pct),
-        jsonNumber(total_pct), jsonNumber(fps),
-        error.empty() ? std::string("null") : rtx::json::jsonQuoted(error), profileToJson(profile));
+    const rtx::json::Json profile_doc =
+        rtx::json::parseJson(profileToJson(profile)).value_or(rtx::json::Json::object());
+    return rtx::json::Json{
+        {"id", std::format("{}", id)},
+        {"name", name},
+        {"inputs", input_list},
+        {"input", first},
+        {"output", output},
+        {"presetName", "当前配置"},
+        {"codec", profile.codec},
+        {"rateControl", profile.rate_control},
+        {"qp", profile.qp},
+        {"resolution", profile.resolution},
+        {"fpsMode", profile.fps_mode},
+        {"pipelineOrder", profile.pipeline_order},
+        {"peakNits", profile.peak_nits},
+        {"status", jobStatusName(status)},
+        {"fileCount", std::max<std::size_t>(1, inputs.size())},
+        {"currentFileIndex", file_index},
+        {"currentFilePct", finiteOrZero(file_pct)},
+        {"totalJobPct", finiteOrZero(total_pct)},
+        {"pct", finiteOrZero(total_pct)},
+        {"fps", finiteOrZero(fps)},
+        {"error", error.empty() ? rtx::json::Json(nullptr) : rtx::json::Json(error)},
+        {"profile", profile_doc}};
 }
 
-void syncQueueFromEngine() {
-    const std::vector<EncoderJob> jobs = g_job_queue->snapshotJobs();
-    std::string array = "[";
-    for (std::size_t i = 0; i < jobs.size(); ++i) {
-        if (i != 0) array += ',';
-        array += queueEntryJson(jobs[i]);
-    }
-    array += ']';
-    std::string doc;
-    {
-        std::lock_guard<std::mutex> lock(g_state_mutex);
-        jsonSetMember(g_state_doc, "queue", array);
-        (void)writeWholeFile(g_state_path, g_state_doc);
-        doc = g_state_doc;
-    }
-    publishEvent("{\"type\":\"state-file\",\"state\":" + sectionsJson(doc) + "}");
+void syncQueueFromEngine(WebUiServer& server) {
+    auto& queue = jobQueue(jobsOf(server));
+    const std::vector<EncoderJob> jobs = queue->snapshotJobs();
+    rtx::json::Json array = rtx::json::Json::array();
+    for (const auto& job : jobs) array.push_back(queueEntryJson(job));
+    stateMutate(loggerOf(server), stateOf(server),
+                [&array](rtx::json::Json& candidate) { candidate["queue"] = array; });
+    publishEvent(busOf(server),
+                 rtx::json::Json{{"type", "state-file"},
+                                 {"state", sectionsJson(stateSnapshot(stateOf(server)))}});
 }
 
-void applyJobEvent(const JobQueueEvent& event) {
-    const auto& [kind, event_job_id, job] = event;
-    const auto& [id, name, inputs, explicit_output, output_dir, profile, status, file_index,
-                 file_pct, total_pct, fps, elapsed, error, reports] = job;
-    (void)event_job_id;
-    (void)name;
-    (void)inputs;
-    (void)explicit_output;
-    (void)output_dir;
-    (void)profile;
-    (void)file_index;
-    (void)file_pct;
-    (void)elapsed;
-    (void)reports;
+void applyJobEvent(WebUiServer& server, const JobQueueEvent& event) {
+    const JobQueueEventKind kind = std::get<0>(event);
+    const EncoderJob& job = std::get<2>(event);
+    const auto& id = std::get<0>(job);
+    const auto& status = std::get<6>(job);
+    const auto& total_pct = std::get<9>(job);
+    const auto& fps = std::get<10>(job);
+    const auto& error = std::get<12>(job);
+    const auto& reports = std::get<13>(job);
 
     switch (kind) {
         case JobQueueEventKind::JobStarted: {
-            const std::string started =
-                "{\"status\":\"running\",\"startedAt\":" + rtx::json::jsonQuoted(timestamp()) +
-                ",\"endedAt\":null,\"exitCode\":null,\"error\":null,"
-                "\"progress\":{\"pct\":0.0,\"frames\":0,\"total\":0,\"fps\":0.0},"
-                "\"report\":null,\"logTail\":[]}";
-            house([&](std::string& runtime) { jsonSetMember(runtime, "job", started); }, true, true);
+            const rtx::json::Json started{
+                {"status", "running"},
+                {"startedAt", timestamp()},
+                {"endedAt", nullptr},
+                {"exitCode", nullptr},
+                {"error", nullptr},
+                {"progress",
+                 rtx::json::Json{{"pct", 0.0}, {"frames", 0}, {"total", 0}, {"fps", 0.0}}},
+                {"report", nullptr},
+                {"logTail", rtx::json::Json::array()}};
+            house(server, [&](rtx::json::Json& runtime) { runtime["job"] = started; }, true, true);
             break;
         }
         case JobQueueEventKind::JobProgress: {
-            house([&](std::string& runtime) {
-                std::string job_json = jsonMemberOr(runtime, "job", job0Json());
-                jsonSetMember(job_json, "progress",
-                              std::format("{{\"pct\":{},\"frames\":0,\"total\":0,\"fps\":{}}}",
-                                          jsonNumber(total_pct), jsonNumber(fps)));
-                jsonSetMember(runtime, "job", job_json);
+            house(server, [&](rtx::json::Json& runtime) {
+                rtx::json::Json& job_doc = runtime["job"];
+                if (!job_doc.is_object()) job_doc = job0Json();
+                job_doc["progress"] = rtx::json::Json{{"pct", finiteOrZero(total_pct)},
+                                                     {"frames", 0},
+                                                     {"total", 0},
+                                                     {"fps", finiteOrZero(fps)}};
             });
             break;
         }
@@ -968,33 +993,36 @@ void applyJobEvent(const JobQueueEvent& event) {
             int exit_code = 1;
             if (status == JobStatus::Completed) exit_code = 0;
             if (status == JobStatus::Cancelled) exit_code = 130;
-            std::string report = "null";
+            rtx::json::Json report = nullptr;
             if (!reports.empty()) {
-                report = reports.back().toJson();
-                std::replace(report.begin(), report.end(), '\n', ' ');
-                std::replace(report.begin(), report.end(), '\r', ' ');
+                const auto parsed = rtx::json::parseJson(reports.back().toJson());
+                report = parsed ? *parsed : rtx::json::Json(nullptr);
             }
-            const std::string log_entry = std::format(
-                "{{\"t\":{},\"src\":\"INFO\",\"text\":{}}}", rtx::json::jsonQuoted(clockStamp()),
-                rtx::json::jsonQuoted(std::format("job {} {}", id, status_name)));
+            const rtx::json::Json log_entry{{"t", clockStamp()},
+                                            {"src", "INFO"},
+                                            {"text", std::format("job {} {}", id, status_name)}};
             house(
-                [&](std::string& runtime) {
-                    std::string job_json = jsonMemberOr(runtime, "job", job0Json());
-                    jsonSetMember(job_json, "status", rtx::json::jsonQuoted(status_name));
-                    jsonSetMember(job_json, "exitCode", std::to_string(exit_code));
-                    jsonSetMember(job_json, "error",
-                                  error.empty() ? std::string("null") : rtx::json::jsonQuoted(error));
-                    jsonSetMember(job_json, "report", report);
-                    jsonSetMember(job_json, "endedAt", rtx::json::jsonQuoted(timestamp()));
+                server,
+                [&](rtx::json::Json& runtime) {
+                    rtx::json::Json& job_doc = runtime["job"];
+                    if (!job_doc.is_object()) job_doc = job0Json();
+                    job_doc["status"] = status_name;
+                    job_doc["exitCode"] = exit_code;
+                    job_doc["error"] =
+                        error.empty() ? rtx::json::Json(nullptr) : rtx::json::Json(error);
+                    job_doc["report"] = report;
+                    job_doc["endedAt"] = timestamp();
                     if (status == JobStatus::Completed) {
-                        std::string progress = jsonMemberOr(job_json, "progress", "{}");
-                        jsonSetMember(progress, "pct", "100.0");
-                        jsonSetMember(job_json, "progress", progress);
+                        if (!job_doc.contains("progress") || !job_doc["progress"].is_object()) {
+                            job_doc["progress"] = rtx::json::Json::object();
+                        }
+                        job_doc["progress"]["pct"] = 100.0;
                     }
-                    const std::string tail = jsonMemberOr(job_json, "logTail", "[]");
-                    jsonSetMember(job_json, "logTail",
-                                  appendJsonArrayItem(tail, log_entry, kMaxLogTail));
-                    jsonSetMember(runtime, "job", job_json);
+                    if (!job_doc.contains("logTail") || !job_doc["logTail"].is_array()) {
+                        job_doc["logTail"] = rtx::json::Json::array();
+                    }
+                    job_doc["logTail"].push_back(log_entry);
+                    trimArray(job_doc["logTail"], kMaxLogTail);
                 },
                 true, true);
             break;
@@ -1002,75 +1030,74 @@ void applyJobEvent(const JobQueueEvent& event) {
         default:
             break;
     }
-    syncQueueFromEngine();
+    syncQueueFromEngine(server);
 }
 
-std::optional<std::uint64_t> parseJobId(std::string_view raw) {
-    std::string text;
-    if (!raw.empty() && raw.front() == '"') {
-        const auto decoded = rtx::json::decodeString(raw);
-        if (!decoded) return std::nullopt;
-        text = *decoded;
-    } else {
-        text = std::string(raw);
-    }
+std::optional<std::uint64_t> parseJobId(std::string_view text) {
     const auto parsed = rtx::str::parseInt<std::uint64_t>(text);
     if (!parsed) return std::nullopt;
     return *parsed;
 }
 
-Result<std::vector<std::filesystem::path>> parseInputs(std::string_view raw_array) {
-    std::size_t pos = 0;
-    const auto items = rtx::json::scanArray(raw_array, pos);
-    if (!items) return err(ErrorCode::InvalidArgument, "inputs must be an array");
+Result<std::vector<std::filesystem::path>> parseInputs(const rtx::json::Json& raw_array) {
+    if (!raw_array.is_array()) return err(ErrorCode::InvalidArgument, "inputs must be an array");
     std::vector<std::filesystem::path> inputs;
-    for (const auto item : *items) {
-        const auto decoded = rtx::json::decodeString(item);
-        if (!decoded) return err(ErrorCode::InvalidArgument, "inputs must hold strings");
-        const std::string_view trimmed = rtx::str::trimAscii(*decoded);
+    for (const auto& item : raw_array) {
+        if (!item.is_string()) return err(ErrorCode::InvalidArgument, "inputs must hold strings");
+        const std::string_view trimmed = rtx::str::trimAscii(item.get_ref<const std::string&>());
         if (!trimmed.empty()) inputs.push_back(rtx::str::utf8ToPath(trimmed));
     }
     return inputs;
 }
 
-Result<TranscodeProfile> profileFromMembers(
-    const std::vector<std::pair<std::string, std::string_view>>& members) {
-    if (const auto* raw_profile = rtx::json::findMember(members, "profile")) {
-        if (!jsonIsObject(raw_profile->second)) {
+Result<TranscodeProfile> profileFromMembers(StateDocument& state, const rtx::json::Json& members,
+                                            LanguageState& language) {
+    if (const rtx::json::Json* raw_profile = jsonMember(members, "profile")) {
+        if (!raw_profile->is_object()) {
             return err(ErrorCode::InvalidArgument, "profile must be an object");
         }
-        return parseProfileFromJson(raw_profile->second);
+        return parseProfileFromJson(rtx::json::dumpJson(*raw_profile).value_or("{}"), language);
     }
-    return parseProfileFromJson(stateSnapshot());
+    return parseProfileFromJson(rtx::json::dumpJson(stateSnapshot(state)).value_or("{}"), language);
 }
 
-Result<std::string> jobAction(std::string_view body) {
-    std::size_t pos = 0;
-    const auto members = rtx::json::scanObject(body, pos);
-    if (!members) return err(ErrorCode::InvalidArgument, "job payload must be a JSON object");
-    const auto action_text = rtx::json::memberString(*members, "action", "start");
-    if (!action_text) return err(ErrorCode::InvalidArgument, "action must be a string");
-    const std::string action = *action_text;
-    std::lock_guard<std::mutex> control(g_job_control_mutex);
+Result<rtx::json::Json> jobAction(WebUiServer& server, std::string_view body) {
+    const auto parsed = rtx::json::parseJson(body);
+    if (!parsed || !parsed->is_object()) {
+        return err(ErrorCode::InvalidArgument, "job payload must be a JSON object");
+    }
+    const rtx::json::Json& members = *parsed;
+    std::string action = "start";
+    if (const rtx::json::Json* action_value = jsonMember(members, "action")) {
+        if (!action_value->is_string()) {
+            return err(ErrorCode::InvalidArgument, "action must be a string");
+        }
+        action = action_value->get<std::string>();
+    }
+    const auto job_id_text = [&]() -> Result<std::string> {
+        if (const rtx::json::Json* value = jsonMember(members, "jobId")) {
+            if (!value->is_string()) {
+                return err(ErrorCode::InvalidArgument, "jobId must be a string");
+            }
+            return value->get<std::string>();
+        }
+        return std::string();
+    };
+    std::lock_guard<std::mutex> control(jobControlMutex(jobsOf(server)));
+    auto& queue = jobQueue(jobsOf(server));
+    auto& media = mediaOf(server);
 
     if (action == "enqueue" || action == "update") {
         std::vector<std::filesystem::path> inputs;
-        if (rtx::json::findMember(*members, "inputs") != nullptr) {
-            const auto raw = rtx::json::memberArray(*members, "inputs");
-            if (!raw) return err(ErrorCode::InvalidArgument, "inputs must be an array");
-            std::string array = "[";
-            for (std::size_t i = 0; i < raw->size(); ++i) {
-                if (i != 0) array += ',';
-                array += (*raw)[i];
-            }
-            array += ']';
-            auto parsed = parseInputs(array);
-            if (!parsed) return err(ErrorCode::InvalidArgument, parsed.error().message);
-            inputs = std::move(*parsed);
+        if (const rtx::json::Json* raw = jsonMember(members, "inputs")) {
+            if (!raw->is_array()) return err(ErrorCode::InvalidArgument, "inputs must be an array");
+            auto parsed_inputs = parseInputs(*raw);
+            if (!parsed_inputs) return err(ErrorCode::InvalidArgument, parsed_inputs.error().message);
+            inputs = std::move(*parsed_inputs);
         }
 
         if (action == "enqueue") {
-            auto profile_result = profileFromMembers(*members);
+            auto profile_result = profileFromMembers(stateOf(server), members, languageOf(server));
             if (!profile_result) return std::unexpected(profile_result.error());
             TranscodeProfile profile = std::move(*profile_result);
             if (inputs.empty() && !profile.input.empty()) {
@@ -1095,22 +1122,23 @@ Result<std::string> jobAction(std::string_view body) {
             if (!profile.output.empty()) {
                 output_dir = rtx::str::utf8ToPath(profile.output).parent_path();
             }
-            auto id = g_job_queue->enqueueJob(inputs, profile, output_dir);
+            auto id = queue->enqueueJob(inputs, profile, output_dir);
             if (!id) return std::unexpected(id.error());
-            for (const auto& input : inputs) allowMedia(input);
-            syncQueueFromEngine();
-            return std::format("\"enqueued\":true,\"jobId\":\"{}\"", *id);
+            for (const auto& input : inputs) allowMedia(media, input);
+            syncQueueFromEngine(server);
+            return rtx::json::Json{
+                {"ok", true}, {"enqueued", true}, {"jobId", std::format("{}", *id)}};
         }
 
-        const auto raw_id = rtx::json::memberString(*members, "jobId", "");
-        if (!raw_id) return err(ErrorCode::InvalidArgument, "jobId must be a string");
-        const auto id = parseJobId(*raw_id);
+        const auto job_id = job_id_text();
+        if (!job_id) return std::unexpected(job_id.error());
+        const auto id = parseJobId(*job_id);
         if (!id) return err(ErrorCode::InvalidArgument, "jobId is required for update");
-        const auto existing = g_job_queue->findJob(*id);
+        const auto existing = queue->findJob(*id);
         if (!existing) return err(ErrorCode::NotFound, std::format("job not found: {}", *id));
         TranscodeProfile profile = std::get<TranscodeProfile>(*existing);
-        if (rtx::json::findMember(*members, "profile") != nullptr) {
-            auto profile_result = profileFromMembers(*members);
+        if (jsonMember(members, "profile") != nullptr) {
+            auto profile_result = profileFromMembers(stateOf(server), members, languageOf(server));
             if (!profile_result) return std::unexpected(profile_result.error());
             profile = std::move(*profile_result);
         }
@@ -1122,104 +1150,117 @@ Result<std::string> jobAction(std::string_view body) {
         auto valid = validateAndNormalizeProfile(profile, true);
         if (!valid) return err(ErrorCode::InvalidArgument, valid.error().toString());
         if (new_inputs) {
-            for (const auto& input : *new_inputs) allowMedia(input);
+            for (const auto& input : *new_inputs) allowMedia(media, input);
         }
-        auto updated = g_job_queue->updatePendingJob(*id, profile, new_inputs);
+        auto updated = queue->updatePendingJob(*id, profile, new_inputs);
         if (!updated) return std::unexpected(updated.error());
-        syncQueueFromEngine();
-        return std::format("\"updated\":true,\"jobId\":\"{}\"", *id);
+        syncQueueFromEngine(server);
+        return rtx::json::Json{{"ok", true}, {"updated", true}, {"jobId", std::format("{}", *id)}};
     }
 
     if (action == "remove" || action == "move" || action == "retry") {
-        const auto raw_id = rtx::json::memberString(*members, "jobId", "");
-        if (!raw_id) return err(ErrorCode::InvalidArgument, "jobId must be a string");
-        const auto id = parseJobId(*raw_id);
+        const auto job_id = job_id_text();
+        if (!job_id) return std::unexpected(job_id.error());
+        const auto id = parseJobId(*job_id);
         if (action == "remove") {
             if (!id) return err(ErrorCode::InvalidArgument, "jobId is required for remove");
-            auto removed = g_job_queue->removeJob(*id);
+            auto removed = queue->removeJob(*id);
             if (!removed) return std::unexpected(removed.error());
-            syncQueueFromEngine();
-            return std::format("\"removed\":true,\"jobId\":\"{}\"", *id);
+            syncQueueFromEngine(server);
+            return rtx::json::Json{
+                {"ok", true}, {"removed", true}, {"jobId", std::format("{}", *id)}};
         }
         if (action == "move") {
             if (!id) return err(ErrorCode::InvalidArgument, "jobId is required for move");
-            const auto delta = rtx::json::memberInt(*members, "delta", 0);
-            if (!delta) return err(ErrorCode::InvalidArgument, "delta must be an integer");
-            auto moved = g_job_queue->moveJob(*id, *delta);
+            int delta = 0;
+            if (const rtx::json::Json* value = jsonMember(members, "delta")) {
+                if (!value->is_number_integer()) {
+                    return err(ErrorCode::InvalidArgument, "delta must be an integer");
+                }
+                delta = value->get<int>();
+            }
+            auto moved = queue->moveJob(*id, delta);
             if (!moved) return std::unexpected(moved.error());
-            syncQueueFromEngine();
-            return std::format("\"moved\":true,\"jobId\":\"{}\"", *id);
+            syncQueueFromEngine(server);
+            return rtx::json::Json{
+                {"ok", true}, {"moved", true}, {"jobId", std::format("{}", *id)}};
         }
         std::size_t retried = 0;
         if (id) {
-            auto result = g_job_queue->retryJob(*id);
+            auto result = queue->retryJob(*id);
             if (!result) return std::unexpected(result.error());
             retried = 1;
         } else {
-            for (const auto& queued : g_job_queue->snapshotJobs()) {
+            for (const auto& queued : queue->snapshotJobs()) {
                 const JobStatus queued_status = encoderJobStatus(queued);
                 if (queued_status != JobStatus::Failed && queued_status != JobStatus::Cancelled) {
                     continue;
                 }
-                auto result = g_job_queue->retryJob(encoderJobId(queued));
+                auto result = queue->retryJob(encoderJobId(queued));
                 if (result) ++retried;
             }
         }
-        syncQueueFromEngine();
-        return std::format("\"retried\":{}", retried);
+        syncQueueFromEngine(server);
+        return rtx::json::Json{{"ok", true}, {"retried", retried}};
     }
 
     if (action == "clear") {
-        const auto completed_only = rtx::json::memberBool(*members, "completedOnly", true);
-        if (!completed_only) return err(ErrorCode::InvalidArgument, "completedOnly must be a boolean");
-        g_job_queue->clearNonRunningJobs(*completed_only);
-        syncQueueFromEngine();
-        return "\"cleared\":true";
+        bool completed_only = true;
+        if (const rtx::json::Json* value = jsonMember(members, "completedOnly")) {
+            if (!value->is_boolean()) {
+                return err(ErrorCode::InvalidArgument, "completedOnly must be a boolean");
+            }
+            completed_only = value->get<bool>();
+        }
+        queue->clearNonRunningJobs(completed_only);
+        syncQueueFromEngine(server);
+        return rtx::json::Json{{"ok", true}, {"cleared", true}};
     }
 
     if (action == "skip") {
-        g_job_queue->skipCurrentJob();
-        return "\"skipped\":true";
+        queue->skipCurrentJob();
+        return rtx::json::Json{{"ok", true}, {"skipped", true}};
     }
 
     if (action == "stop" || action == "cancel") {
-        g_job_queue->stopQueue(true);
-        syncQueueFromEngine();
-        return "\"cancelled\":true,\"stopped\":true";
+        queue->stopQueue(true);
+        syncQueueFromEngine(server);
+        return rtx::json::Json{{"ok", true}, {"cancelled", true}, {"stopped", true}};
     }
 
     if (action == "start") {
-        if (g_job_queue->isWorkerRunning()) {
+        if (queue->isWorkerRunning()) {
             return err(ErrorCode::State, "a job is already running");
         }
-        const std::vector<EncoderJob> queued = g_job_queue->snapshotJobs();
+        const std::vector<EncoderJob> queued = queue->snapshotJobs();
         const bool has_pending =
             std::any_of(queued.begin(), queued.end(), [](const EncoderJob& entry) {
                 return encoderJobStatus(entry) == JobStatus::Pending;
             });
         if (!has_pending) {
-            auto profile_result = profileFromMembers(*members);
+            auto profile_result = profileFromMembers(stateOf(server), members, languageOf(server));
             if (!profile_result) return std::unexpected(profile_result.error());
             TranscodeProfile profile = std::move(*profile_result);
-            if (profile.input.empty()) return err(ErrorCode::InvalidArgument, "profile.input is empty");
+            if (profile.input.empty()) {
+                return err(ErrorCode::InvalidArgument, "profile.input is empty");
+            }
             if (profile.output.empty()) {
                 profile.output = deriveOutputPath(profile.input, profile.codec);
                 profile.auto_output = true;
             }
             auto valid = validateAndNormalizeProfile(profile, true);
             if (!valid) return err(ErrorCode::InvalidArgument, valid.error().toString());
-            allowMedia(rtx::str::utf8ToPath(profile.input));
+            allowMedia(media, rtx::str::utf8ToPath(profile.input));
             std::filesystem::path output_dir;
             if (!profile.output.empty()) {
                 output_dir = rtx::str::utf8ToPath(profile.output).parent_path();
             }
-            auto id =
-                g_job_queue->enqueueJob({rtx::str::utf8ToPath(profile.input)}, profile, output_dir);
+            auto id = queue->enqueueJob({rtx::str::utf8ToPath(profile.input)}, profile, output_dir);
             if (!id) return std::unexpected(id.error());
         }
-        g_job_queue->startWorker();
-        syncQueueFromEngine();
-        return "\"started\":true";
+        queue->startWorker();
+        syncQueueFromEngine(server);
+        return rtx::json::Json{{"ok", true}, {"started", true}};
     }
 
     return err(ErrorCode::InvalidArgument,
@@ -1230,23 +1271,14 @@ Result<std::string> jobAction(std::string_view body) {
 // In-process player: PlaybackPipeline + MediaPlaybackSession in a jthread.
 // ---------------------------------------------------------------------------
 
-std::mutex g_player_control_mutex;
-std::mutex g_player_mutex;
-std::jthread g_player_thread;
-std::atomic<bool> g_player_stop{false};
-std::atomic<bool> g_player_running{false};
-int g_player_exit_code = 0;
-bool g_player_has_exit = false;
-std::string g_player_error;
-std::string g_player_input;
-std::string g_player_gears = "{}";
-
 constexpr const char* kPlayerOutputName = "cinertx_player_out.mp4";
 
-std::filesystem::path playerOutputPath() { return tempDirectory() / kPlayerOutputName; }
+std::filesystem::path playerOutputPath(StateDocument& state) {
+    return tempDirectory(state) / kPlayerOutputName;
+}
 
-void removePlayerOutput() {
-    const std::filesystem::path path = playerOutputPath();
+void removePlayerOutput(StateDocument& state) {
+    const std::filesystem::path path = playerOutputPath(state);
     std::error_code ec;
     std::filesystem::remove(path, ec);
     if (!ec) return;
@@ -1255,24 +1287,27 @@ void removePlayerOutput() {
     std::ofstream truncated(path, std::ios::binary | std::ios::trunc);
 }
 
-std::string playerStatusJson() {
-    std::lock_guard<std::mutex> lock(g_player_mutex);
-    const bool running = g_player_running.load();
-    const std::string exit_code =
-        (running || !g_player_has_exit) ? std::string("null") : std::to_string(g_player_exit_code);
-    const std::filesystem::path output = playerOutputPath();
+rtx::json::Json playerStatusJson(WebUiServer& server) {
+    auto& player = playerOf(server);
+    std::lock_guard<std::mutex> lock(playerMutex(player));
+    const bool running = playerRunning(player).load();
+    const bool has_exit = !running && playerHasExit(player);
+    const std::filesystem::path output = playerOutputPath(stateOf(server));
     std::error_code ec;
     const bool playable = std::filesystem::is_regular_file(output, ec) &&
                           std::filesystem::file_size(output, ec) > 0 && !ec;
-    return std::format(
-        "{{\"running\":{},\"exitCode\":{},\"error\":{},\"input\":{},\"gears\":{},\"output\":{}}}",
-        running ? "true" : "false", exit_code, rtx::json::jsonQuoted(g_player_error),
-        rtx::json::jsonQuoted(g_player_input), g_player_gears,
-        playable ? rtx::json::jsonQuoted(rtx::str::pathToUtf8(output)) : std::string("\"\""));
+    return rtx::json::Json{
+        {"running", running},
+        {"exitCode", has_exit ? rtx::json::Json(playerExitCode(player)) : rtx::json::Json(nullptr)},
+        {"error", playerError(player)},
+        {"input", playerInput(player)},
+        {"gears", playerGears(player)},
+        {"output", playable ? rtx::str::pathToUtf8(output) : std::string()}};
 }
 
-void playerWorker(std::filesystem::path media, PlayerEnhancement gears, std::string output_path) {
-    g_player_running.store(true);
+void playerWorker(PlayerService& player, Logger& logger, std::filesystem::path media,
+                  PlayerEnhancement gears, std::string output_path) {
+    playerRunning(player).store(true);
     int exit_code = 0;
     std::string error;
     [&] {
@@ -1288,7 +1323,7 @@ void playerWorker(std::filesystem::path media, PlayerEnhancement gears, std::str
             error = "demuxer open failed: " + info.error().toString();
             return;
         }
-        auto pipeline_result = PlaybackPipeline::create(info.value(), {}, gears, /*headless=*/true);
+        auto pipeline_result = PlaybackPipeline::create(logger, info.value(), {}, gears, /*headless=*/true);
         if (!pipeline_result) {
             exit_code = 1;
             error = "playback pipeline unavailable: " + pipeline_result.error().toString();
@@ -1297,25 +1332,20 @@ void playerWorker(std::filesystem::path media, PlayerEnhancement gears, std::str
         auto pipeline = std::move(pipeline_result.value());
         pipeline->setOutput(std::filesystem::path(output_path));
         PlaybackOptions options = defaultPlaybackOptions();
-        auto& [option_fps, option_speed, option_ahead, option_device, option_audio, option_null,
-               option_gain] = options;
-        (void)option_speed;
-        (void)option_ahead;
-        (void)option_device;
-        (void)option_null;
-        (void)option_gain;
         if (info.value().frame_rate.valid() && info.value().frame_rate.num > 0) {
-            option_fps = info.value().frame_rate;
+            std::get<0>(options) = info.value().frame_rate;
         }
-        option_audio = false;
+        std::get<4>(options) = false;
         auto session =
-            MediaPlaybackSession::create(std::move(demuxer), info.value(), pipeline->sink(), options);
+            MediaPlaybackSession::create(logger, std::move(demuxer), info.value(), pipeline->sink(), options);
         if (!session) {
             exit_code = 1;
             error = "session create failed: " + session.error().toString();
             return;
         }
-        pipeline->setHold([player = session.value().get()](bool on) { player->hold(on); });
+        pipeline->setHold([player_session = session.value().get()](bool on) {
+            player_session->hold(on);
+        });
         const uint32_t factor = PlaybackPipeline::interpolationFactor(gears, info.value());
         if (factor > 1u) {
             session.value()->setFrameInterpolation(factor, pipeline->interpolator());
@@ -1325,7 +1355,7 @@ void playerWorker(std::filesystem::path media, PlayerEnhancement gears, std::str
             exit_code = 1;
             error = "play failed: " + played.error().toString();
         }
-        while (exit_code == 0 && !g_player_stop.load()) {
+        while (exit_code == 0 && !playerStop(player).load()) {
             const Error session_error = session.value()->lastError();
             if (session_error.code != ErrorCode::Ok) {
                 exit_code = 1;
@@ -1352,106 +1382,122 @@ void playerWorker(std::filesystem::path media, PlayerEnhancement gears, std::str
         }
     }();
     {
-        std::lock_guard<std::mutex> lock(g_player_mutex);
-        g_player_exit_code = exit_code;
-        g_player_has_exit = true;
-        g_player_error = error;
-        g_player_running.store(false);
+        std::lock_guard<std::mutex> lock(playerMutex(player));
+        playerExitCode(player) = exit_code;
+        playerHasExit(player) = true;
+        playerError(player) = error;
+        playerRunning(player).store(false);
     }
 }
 
-void stopPlayerLocked() {
-    g_player_stop.store(true);
-    std::jthread old = std::move(g_player_thread);
+void stopPlayerLocked(PlayerService& player) {
+    playerStop(player).store(true);
+    std::jthread old = std::move(playerThread(player));
     // `old` joins at the end of this scope, outside the player state mutex.
 }
 
-void stopPlayer() {
-    std::lock_guard<std::mutex> lock(g_player_control_mutex);
-    stopPlayerLocked();
+void stopPlayer(PlayerService& player) {
+    std::lock_guard<std::mutex> lock(playerControlMutex(player));
+    stopPlayerLocked(player);
 }
 
-Result<PlayerEnhancement> parsePlayerGears(std::string_view requested_json) {
-    const std::string schema = exportPlayerSchemaJson();
-    std::size_t pos = 0;
-    const auto schema_members = rtx::json::scanObject(schema, pos);
-    if (!schema_members) return err(ErrorCode::State, "player schema malformed");
-    const auto* params_raw = rtx::json::findMember(*schema_members, "params");
-    if (params_raw == nullptr) return err(ErrorCode::State, "player schema lacks params");
-    std::size_t params_pos = 0;
-    const auto params = rtx::json::scanArray(params_raw->second, params_pos);
-    if (!params) return err(ErrorCode::State, "player schema params malformed");
-    const std::string defaults = jsonMemberOr(schema, "defaults", "{}");
+std::optional<int> intMemberOr(const rtx::json::Json& object, std::string_view key, int fallback) {
+    const rtx::json::Json* value = jsonMember(object, key);
+    if (value == nullptr) return fallback;
+    if (!value->is_number_integer()) return std::nullopt;
+    return value->get<int>();
+}
 
-    std::vector<std::pair<std::string, std::string_view>> requested;
-    if (!requested_json.empty() && requested_json != "null") {
-        std::size_t request_pos = 0;
-        const auto object = rtx::json::scanObject(requested_json, request_pos);
-        if (!object) return err(ErrorCode::InvalidArgument, "gears must be a JSON object");
-        requested = *object;
+Result<PlayerEnhancement> parsePlayerGears(const rtx::json::Json& requested_raw) {
+    const auto schema_parsed = rtx::json::parseJson(exportPlayerSchemaJson());
+    if (!schema_parsed || !schema_parsed->is_object()) {
+        return err(ErrorCode::State, "player schema malformed");
+    }
+    const rtx::json::Json& schema = *schema_parsed;
+    const rtx::json::Json* params = jsonMember(schema, "params");
+    if (params == nullptr || !params->is_array()) {
+        return err(ErrorCode::State, "player schema lacks params");
+    }
+    const rtx::json::Json* defaults_ptr = jsonMember(schema, "defaults");
+    const rtx::json::Json defaults =
+        defaults_ptr != nullptr ? *defaults_ptr : rtx::json::Json::object();
+
+    rtx::json::Json requested = rtx::json::Json::object();
+    if (!requested_raw.is_null()) {
+        if (!requested_raw.is_object()) {
+            return err(ErrorCode::InvalidArgument, "gears must be a JSON object");
+        }
+        requested = requested_raw;
     }
 
     std::vector<std::string> known;
-    for (const auto item : *params) {
-        std::size_t item_pos = 0;
-        const auto meta = rtx::json::scanObject(item, item_pos);
-        if (!meta) return err(ErrorCode::State, "player schema param malformed");
-        const auto key = rtx::json::memberString(*meta, "key", "");
-        if (!key) return err(ErrorCode::State, "player schema param lacks key");
-        known.push_back(*key);
+    for (const auto& meta : *params) {
+        if (!meta.is_object()) return err(ErrorCode::State, "player schema param malformed");
+        const rtx::json::Json* key = jsonMember(meta, "key");
+        if (key == nullptr || !key->is_string()) {
+            return err(ErrorCode::State, "player schema param lacks key");
+        }
+        known.push_back(key->get<std::string>());
     }
-    for (const auto& [key, value] : requested) {
-        (void)value;
-        if (std::find(known.begin(), known.end(), key) == known.end()) {
-            return err(ErrorCode::InvalidArgument, "unknown player gears: " + key);
+    for (auto it = requested.begin(); it != requested.end(); ++it) {
+        if (std::find(known.begin(), known.end(), it.key()) == known.end()) {
+            return err(ErrorCode::InvalidArgument, "unknown player gears: " + it.key());
         }
     }
-    for (const auto item : *params) {
-        std::size_t item_pos = 0;
-        const auto meta = rtx::json::scanObject(item, item_pos);
-        if (!meta) return err(ErrorCode::State, "player schema param malformed");
-        const auto key = rtx::json::memberString(*meta, "key", "");
-        const auto kind = rtx::json::memberString(*meta, "type", "");
-        if (!key || !kind) return err(ErrorCode::State, "player schema param incomplete");
-        std::string raw = jsonMemberOr(defaults, *key, "null");
-        if (const auto* found = rtx::json::findMember(requested, *key)) raw = std::string(found->second);
-        if (*kind == "enum") {
-            const auto decoded = rtx::json::decodeString(raw);
-            if (!decoded) return err(ErrorCode::InvalidArgument, *key + " must be a string");
-            const auto options = rtx::json::memberArray(*meta, "options");
-            if (!options) return err(ErrorCode::State, "player schema options malformed");
+    for (const auto& meta : *params) {
+        const rtx::json::Json* key_value = jsonMember(meta, "key");
+        const rtx::json::Json* kind_value = jsonMember(meta, "type");
+        if (key_value == nullptr || kind_value == nullptr || !key_value->is_string() ||
+            !kind_value->is_string()) {
+            return err(ErrorCode::State, "player schema param incomplete");
+        }
+        const std::string key = key_value->get<std::string>();
+        const std::string kind = kind_value->get<std::string>();
+        rtx::json::Json raw = nullptr;
+        if (const rtx::json::Json* def = jsonMember(defaults, key)) raw = *def;
+        if (const rtx::json::Json* found = jsonMember(requested, key)) raw = *found;
+        if (kind == "enum") {
+            if (!raw.is_string()) {
+                return err(ErrorCode::InvalidArgument, key + " must be a string");
+            }
+            const std::string decoded = raw.get<std::string>();
+            const rtx::json::Json* options = jsonMember(meta, "options");
+            if (options == nullptr || !options->is_array()) {
+                return err(ErrorCode::State, "player schema options malformed");
+            }
             std::string allowed_list;
             bool allowed = false;
-            for (const auto option : *options) {
-                const auto text = rtx::json::decodeString(option);
-                if (!text) continue;
+            for (const auto& option : *options) {
+                if (!option.is_string()) continue;
+                const std::string text = option.get<std::string>();
                 if (!allowed_list.empty()) allowed_list += ", ";
-                allowed_list += *text;
-                if (*text == *decoded) allowed = true;
+                allowed_list += text;
+                if (text == decoded) allowed = true;
             }
             if (!allowed) {
-                return err(ErrorCode::InvalidArgument, *key + " must be one of: " + allowed_list);
+                return err(ErrorCode::InvalidArgument, key + " must be one of: " + allowed_list);
             }
-        } else if (*kind == "int") {
-            const auto number = rtx::str::parseInt<int>(raw);
-            if (!number) return err(ErrorCode::InvalidArgument, *key + " must be an integer");
-            const auto minimum = rtx::json::memberInt(*meta, "min", 0);
-            const auto maximum = rtx::json::memberInt(*meta, "max", 0);
+        } else if (kind == "int") {
+            const std::string raw_text = rtx::json::dumpJson(raw).value_or("null");
+            const auto number = rtx::str::parseInt<int>(raw_text);
+            if (!number) return err(ErrorCode::InvalidArgument, key + " must be an integer");
+            const auto minimum = intMemberOr(meta, "min", 0);
+            const auto maximum = intMemberOr(meta, "max", 0);
             if (!minimum || !maximum) return err(ErrorCode::State, "player schema range malformed");
             if (*number < *minimum || *number > *maximum) {
                 return err(ErrorCode::InvalidArgument,
-                           std::format("{} must be within {}..{}", *key, *minimum, *maximum));
+                           std::format("{} must be within {}..{}", key, *minimum, *maximum));
             }
         }
     }
 
     const auto value_for = [&](std::string_view key) -> std::string {
-        if (const auto* found = rtx::json::findMember(requested, key)) {
-            if (const auto decoded = rtx::json::decodeString(found->second)) return *decoded;
-            return std::string(found->second);
+        if (const rtx::json::Json* found = jsonMember(requested, key)) {
+            if (found->is_string()) return found->get<std::string>();
+            return rtx::json::dumpJson(*found).value_or("");
         }
-        if (const auto decoded = rtx::json::decodeString(jsonMemberOr(defaults, key, "\"\""))) {
-            return *decoded;
+        if (const rtx::json::Json* def = jsonMember(defaults, key)) {
+            if (def->is_string()) return def->get<std::string>();
         }
         return {};
     };
@@ -1468,42 +1514,51 @@ Result<PlayerEnhancement> parsePlayerGears(std::string_view requested_json) {
     return gears;
 }
 
-Result<void> playerStart(std::string_view body) {
-    std::size_t pos = 0;
-    const auto members = rtx::json::scanObject(body, pos);
-    if (!members) return err(ErrorCode::InvalidArgument, "player payload must be a JSON object");
-    const auto input = rtx::json::memberString(*members, "input", "");
-    if (!input) return err(ErrorCode::InvalidArgument, "input must be a string");
-    if (input->empty() || !std::filesystem::is_regular_file(rtx::str::utf8ToPath(*input))) {
-        return err(ErrorCode::NotFound, "input not found: " + *input);
+Result<void> playerStart(WebUiServer& server, std::string_view body) {
+    const auto parsed = rtx::json::parseJson(body);
+    if (!parsed || !parsed->is_object()) {
+        return err(ErrorCode::InvalidArgument, "player payload must be a JSON object");
     }
-    allowMedia(rtx::str::utf8ToPath(*input));
-    std::string gears_json = "{}";
-    if (const auto* raw_gears = rtx::json::findMember(*members, "gears")) {
-        gears_json = std::string(raw_gears->second);
+    const rtx::json::Json& members = *parsed;
+    std::string input;
+    if (const rtx::json::Json* value = jsonMember(members, "input")) {
+        if (!value->is_string()) return err(ErrorCode::InvalidArgument, "input must be a string");
+        input = value->get<std::string>();
+    }
+    if (input.empty() || !std::filesystem::is_regular_file(rtx::str::utf8ToPath(input))) {
+        return err(ErrorCode::NotFound, "input not found: " + input);
+    }
+    allowMedia(mediaOf(server), rtx::str::utf8ToPath(input));
+    rtx::json::Json gears_json = nullptr;
+    if (const rtx::json::Json* raw_gears = jsonMember(members, "gears")) {
+        gears_json = *raw_gears;
     }
     auto gears = parsePlayerGears(gears_json);
     if (!gears) return std::unexpected(gears.error());
 
-    std::lock_guard<std::mutex> control(g_player_control_mutex);
-    stopPlayerLocked();
-    removePlayerOutput();
+    auto& player = playerOf(server);
+    std::lock_guard<std::mutex> control(playerControlMutex(player));
+    stopPlayerLocked(player);
+    removePlayerOutput(stateOf(server));
     {
-        std::lock_guard<std::mutex> lock(g_player_mutex);
-        g_player_stop.store(false);
-        g_player_exit_code = 0;
-        g_player_has_exit = false;
-        g_player_error.clear();
-        g_player_input = *input;
-        g_player_gears = std::format(
-            "{{\"interp\":\"{}\",\"interpFactor\":\"{}\",\"rifeEngine\":{}}}",
-            playerInterpToken(gears->interp), gears->interp_factor,
-            rtx::json::jsonQuoted(rtx::str::pathToUtf8(gears->rife_engine)));
+        std::lock_guard<std::mutex> lock(playerMutex(player));
+        playerStop(player).store(false);
+        playerExitCode(player) = 0;
+        playerHasExit(player) = false;
+        playerError(player).clear();
+        playerInput(player) = input;
+        playerGears(player) = rtx::json::Json{
+            {"interp", playerInterpToken(gears->interp)},
+            {"interpFactor", std::format("{}", gears->interp_factor)},
+            {"rifeEngine", rtx::str::pathToUtf8(gears->rife_engine)}};
     }
-    const std::filesystem::path media = rtx::str::utf8ToPath(*input);
-    const std::string output = rtx::str::pathToUtf8(playerOutputPath());
-    g_player_thread =
-        std::jthread([media, gears = *gears, output] { playerWorker(media, gears, output); });
+    const std::filesystem::path media = rtx::str::utf8ToPath(input);
+    const std::string output = rtx::str::pathToUtf8(playerOutputPath(stateOf(server)));
+    Logger& logger = loggerOf(server);
+    playerThread(player) =
+        std::jthread([&player, &logger, media, gears = *gears, output] {
+            playerWorker(player, logger, media, gears, output);
+        });
     return {};
 }
 
@@ -1511,33 +1566,31 @@ Result<void> playerStart(std::string_view body) {
 // Probe: the same document `--probe --json` prints, computed in-process.
 // ---------------------------------------------------------------------------
 
-void handleProbe(std::uintptr_t client) {
+void handleProbe(WebUiServer& server, std::uintptr_t client) {
     bool available = false;
     std::string detail;
     std::string probe_text;
     {
         const cli::ShimProbeResult probe = cli::probeShim();
-        const auto& [loaded, path, error, abi_version, result, diagnostics] = probe;
-        (void)path;
-        (void)abi_version;
-        (void)diagnostics;
-        if (loaded && result == RTX_OK) {
+        if (std::get<0>(probe) && std::get<4>(probe) == RTX_OK) {
             available = true;
             probe_text = cli::formatCombinedProbeJson(probe);
         } else {
-            detail = std::format("--probe exit {}: {}", loaded ? 5 : 4, error);
+            detail = std::format("--probe exit {}: {}", std::get<0>(probe) ? 5 : 4, std::get<2>(probe));
         }
     }
-    std::string result_json;
+    rtx::json::Json result_json;
     if (available) {
-        result_json = "{\"available\":true,\"exitCode\":0,\"probe\":" +
-                      std::string(rtx::str::trimAscii(probe_text)) + "}";
+        const auto probe_doc = rtx::json::parseJson(rtx::str::trimAscii(probe_text));
+        result_json = rtx::json::Json{{"available", true},
+                                      {"exitCode", 0},
+                                      {"probe", probe_doc ? *probe_doc : rtx::json::Json(nullptr)}};
     } else {
-        result_json =
-            std::format("{{\"available\":false,\"error\":{}}}", rtx::json::jsonQuoted(detail));
+        result_json = rtx::json::Json{{"available", false}, {"error", detail}};
     }
-    house([&](std::string& runtime) { jsonSetMember(runtime, "probe", result_json); }, true, true);
-    sendJson(client, "{\"ok\":true,\"result\":" + result_json + "}");
+    house(server, [&](rtx::json::Json& runtime) { runtime["probe"] = result_json; }, true, true);
+    sendJson(client, rtx::json::dumpJson(rtx::json::Json{{"ok", true}, {"result", result_json}})
+                       .value_or("{}"));
 }
 
 // ---------------------------------------------------------------------------
@@ -1548,15 +1601,16 @@ bool sendSseEvent(std::uintptr_t client, std::string_view event) {
     return sendAll(client, "data: " + std::string(event) + "\n\n");
 }
 
-void serveEvents(std::uintptr_t client) {
+void serveEvents(WebUiServer& server, std::uintptr_t client) {
+    auto& bus = busOf(server);
     auto queue = std::make_shared<std::deque<std::string>>();
     {
-        std::lock_guard<std::mutex> lock(g_bus_mutex);
-        g_bus_clients.push_back(queue);
+        std::lock_guard<std::mutex> lock(busMutex(bus));
+        busClients(bus).push_back(queue);
     }
-    const auto unregister = [&] {
-        std::lock_guard<std::mutex> lock(g_bus_mutex);
-        std::erase(g_bus_clients, queue);
+    const auto unregister = [&bus, &queue] {
+        std::lock_guard<std::mutex> lock(busMutex(bus));
+        std::erase(busClients(bus), queue);
     };
     const std::string head =
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\n"
@@ -1565,21 +1619,23 @@ void serveEvents(std::uintptr_t client) {
         unregister();
         return;
     }
-    const std::string hello = compactJson(
-        "{\"type\":\"hello\",\"state\":" + sectionsJson(stateSnapshot()) +
-        ",\"runtime\":" + runtimeSnapshot() + "}");
+    const std::string hello =
+        rtx::json::dumpJson(rtx::json::Json{{"type", "hello"},
+                                            {"state", sectionsJson(stateSnapshot(stateOf(server)))},
+                                            {"runtime", runtimeSnapshot(runtimeOf(server))}})
+            .value_or("{}");
     if (!sendSseEvent(client, hello)) {
         unregister();
         return;
     }
     bool active = true;
-    while (active && !g_shutdown.load()) {
+    while (active && !shutdownFlag(server).load()) {
         std::deque<std::string> pending;
         {
-            std::unique_lock<std::mutex> lock(g_bus_mutex);
-            g_bus_cv.wait_for(lock, std::chrono::milliseconds(250),
-                              [&] { return !queue->empty() || g_shutdown.load(); });
-            if (g_shutdown.load()) break;
+            std::unique_lock<std::mutex> lock(busMutex(bus));
+            busCondition(bus).wait_for(lock, std::chrono::milliseconds(250),
+                                       [&] { return !queue->empty() || shutdownFlag(server).load(); });
+            if (shutdownFlag(server).load()) break;
             pending.swap(*queue);
         }
         for (const auto& event : pending) {
@@ -1596,20 +1652,15 @@ void serveEvents(std::uintptr_t client) {
 // Connection handling.
 // ---------------------------------------------------------------------------
 
-std::mutex g_socket_mutex;
-std::uintptr_t g_listen_socket = kInvalidSocket;
-std::vector<std::uintptr_t> g_client_sockets;
-std::mutex g_connection_mutex;
-std::deque<std::pair<std::jthread, std::shared_ptr<std::atomic<bool>>>> g_connections;
-
-void unregisterSocket(std::uintptr_t client) {
-    std::lock_guard<std::mutex> lock(g_socket_mutex);
-    const auto found = std::find(g_client_sockets.begin(), g_client_sockets.end(), client);
-    if (found != g_client_sockets.end()) g_client_sockets.erase(found);
+void unregisterSocket(SocketSet& sockets, std::uintptr_t client) {
+    std::lock_guard<std::mutex> lock(socketMutex(sockets));
+    auto& clients = clientSockets(sockets);
+    const auto found = std::find(clients.begin(), clients.end(), client);
+    if (found != clients.end()) clients.erase(found);
 }
 
-void servePreview(std::uintptr_t client) {
-    const std::filesystem::path temp = tempDirectory();
+void servePreview(WebUiServer& server, std::uintptr_t client) {
+    const std::filesystem::path temp = tempDirectory(stateOf(server));
     const std::array<std::pair<std::string_view, std::string_view>, 2> candidates{{
         {"cinertx_latest_preview.jpg", "image/jpeg"},
         {"cinertx_latest_preview.bmp", "image/bmp"},
@@ -1628,32 +1679,31 @@ void servePreview(std::uintptr_t client) {
     (void)sendHeaders(client, 204, "text/plain", 0, {{"Cache-Control", "no-store"}});
 }
 
-void handlePutState(std::uintptr_t client, std::string_view body) {
-    std::size_t pos = 0;
-    const auto members = rtx::json::scanObject(body, pos);
-    if (!members) {
+void handlePutState(WebUiServer& server, std::uintptr_t client, std::string_view body) {
+    const auto parsed = rtx::json::parseJson(body);
+    if (!parsed || !parsed->is_object()) {
         sendError(client, 400, "state payload must be a JSON object");
         return;
     }
-    for (const auto& [key, value] : *members) {
-        (void)value;
-        if (key == "queue" || key == "runtime") {
-            sendError(client, 400, "section '" + key + "' is server-owned");
+    const rtx::json::Json& members = *parsed;
+    for (auto it = members.begin(); it != members.end(); ++it) {
+        if (it.key() == "queue" || it.key() == "runtime") {
+            sendError(client, 400, "section '" + it.key() + "' is server-owned");
             return;
         }
     }
     constexpr std::array<std::string_view, 5> kOwned{"ui", "profile", "engine", "player", "nle"};
     for (const std::string_view section : kOwned) {
-        const auto* member = rtx::json::findMember(*members, section);
-        if (member != nullptr && !jsonIsObject(member->second)) {
+        const rtx::json::Json* member = jsonMember(members, section);
+        if (member != nullptr && !jsonIsObject(*member)) {
             sendError(client, 400, std::format("section '{}' must be an object", section));
             return;
         }
     }
-    const bool saved = stateMutate([&](std::string& doc) {
+    const bool saved = stateMutate(loggerOf(server), stateOf(server), [&](rtx::json::Json& doc) {
         for (const std::string_view section : kOwned) {
-            if (const auto* member = rtx::json::findMember(*members, section)) {
-                jsonSetMember(doc, section, member->second);
+            if (const rtx::json::Json* member = jsonMember(members, section)) {
+                doc[std::string(section)] = *member;
             }
         }
     });
@@ -1664,47 +1714,51 @@ void handlePutState(std::uintptr_t client, std::string_view body) {
     sendJson(client, "{\"ok\":true}");
 }
 
-void handleJob(std::uintptr_t client, std::string_view body) {
-    auto result = jobAction(body);
+void handleJob(WebUiServer& server, std::uintptr_t client, std::string_view body) {
+    auto result = jobAction(server, body);
     if (!result) {
         sendError(client, httpStatusFor(result.error().code), result.error().message);
         return;
     }
-    sendJson(client, "{\"ok\":true," + *result + "}");
+    sendJson(client, rtx::json::dumpJson(*result).value_or("{\"ok\":false}"));
 }
 
-void handlePlayerStart(std::uintptr_t client, std::string_view body) {
-    auto result = playerStart(body);
+void handlePlayerStart(WebUiServer& server, std::uintptr_t client, std::string_view body) {
+    auto result = playerStart(server, body);
     if (!result) {
         sendError(client, httpStatusFor(result.error().code), result.error().message);
         return;
     }
-    sendJson(client, "{\"ok\":true," + playerStatusJson().substr(1));
+    rtx::json::Json response = playerStatusJson(server);
+    response["ok"] = true;
+    sendJson(client, rtx::json::dumpJson(response).value_or("{\"ok\":false}"));
 }
 
-void handleAuthorizeMedia(std::uintptr_t client, std::string_view body) {
-    std::size_t pos = 0;
-    const auto members = rtx::json::scanObject(body, pos);
-    if (!members) {
+void handleAuthorizeMedia(WebUiServer& server, std::uintptr_t client, std::string_view body) {
+    const auto parsed = rtx::json::parseJson(body);
+    if (!parsed || !parsed->is_object()) {
         sendError(client, 400, "media payload must be a JSON object");
         return;
     }
-    const auto raw = rtx::json::memberString(*members, "path", "");
-    if (!raw) {
-        sendError(client, 400, "path must be a string");
-        return;
+    std::string raw;
+    if (const rtx::json::Json* value = jsonMember(*parsed, "path")) {
+        if (!value->is_string()) {
+            sendError(client, 400, "path must be a string");
+            return;
+        }
+        raw = value->get<std::string>();
     }
     std::error_code ec;
-    const std::filesystem::path path = rtx::str::utf8ToPath(*raw);
-    if (raw->empty() || !std::filesystem::is_regular_file(path, ec)) {
-        sendError(client, 404, "media not found: " + *raw);
+    const std::filesystem::path path = rtx::str::utf8ToPath(raw);
+    if (raw.empty() || !std::filesystem::is_regular_file(path, ec)) {
+        sendError(client, 404, "media not found: " + raw);
         return;
     }
-    allowMedia(path);
+    allowMedia(mediaOf(server), path);
     sendJson(client, "{\"ok\":true}");
 }
 
-void handleConnection(std::uintptr_t client) {
+void handleConnection(WebUiServer& server, std::uintptr_t client) {
     std::string method;
     std::string target;
     std::vector<std::pair<std::string, std::string>> headers;
@@ -1723,18 +1777,19 @@ void handleConnection(std::uintptr_t client) {
                 (void)sendAll(client, asset);
             }
         } else if (method == "GET" && route == "/state.json") {
-            sendJson(client, stateSnapshot());
+            sendJson(client, rtx::json::dumpJson(stateSnapshot(stateOf(server))).value_or("{}"));
         } else if (method == "GET" && route == "/api/state") {
-            std::string doc = stateSnapshot();
-            jsonSetMember(doc, "runtime", runtimeSnapshot());
-            sendJson(client, "{\"ok\":true,\"state\":" + doc + "}");
+            rtx::json::Json doc = stateSnapshot(stateOf(server));
+            doc["runtime"] = runtimeSnapshot(runtimeOf(server));
+            sendJson(client, rtx::json::dumpJson(rtx::json::Json{{"ok", true}, {"state", doc}})
+                               .value_or("{}"));
         } else if (method == "PUT" && route == "/api/state") {
-            handlePutState(client, body);
+            handlePutState(server, client, body);
         } else if (method == "GET" && route == "/api/schema") {
             const std::string schema = exportSchemaJson();
             sendJson(client, "{\"ok\":true," + schema.substr(schema.find('{') + 1));
         } else if (method == "GET" && route == "/api/events") {
-            serveEvents(client);
+            serveEvents(server, client);
         } else if (method == "GET" && route == "/api/fs") {
             auto listing = listDirectory(queryValue(target, "path"));
             if (!listing) {
@@ -1743,116 +1798,102 @@ void handleConnection(std::uintptr_t client) {
                 sendJson(client, "{\"ok\":true," + listing->substr(1));
             }
         } else if (method == "GET" && route == "/api/media") {
-            serveMedia(client, queryValue(target, "path"), headers);
+            serveMedia(server, client, queryValue(target, "path"), headers);
         } else if (method == "POST" && route == "/api/media/authorize") {
-            handleAuthorizeMedia(client, body);
+            handleAuthorizeMedia(server, client, body);
         } else if (method == "GET" &&
                    route == "/api/v1/stream/latest_frame.jpg") {
-            servePreview(client);
+            servePreview(server, client);
         } else if (method == "GET" && route == "/api/player/status") {
-            sendJson(client, "{\"ok\":true," + playerStatusJson().substr(1));
+            rtx::json::Json response = playerStatusJson(server);
+            response["ok"] = true;
+            sendJson(client, rtx::json::dumpJson(response).value_or("{}"));
         } else if (method == "POST" && route == "/api/player/start") {
-            handlePlayerStart(client, body);
+            handlePlayerStart(server, client, body);
         } else if (method == "POST" && route == "/api/player/stop") {
-            stopPlayer();
-            removePlayerOutput();
-            sendJson(client, "{\"ok\":true," + playerStatusJson().substr(1));
+            stopPlayer(playerOf(server));
+            removePlayerOutput(stateOf(server));
+            rtx::json::Json response = playerStatusJson(server);
+            response["ok"] = true;
+            sendJson(client, rtx::json::dumpJson(response).value_or("{}"));
         } else if (method == "POST" && route == "/api/probe") {
-            handleProbe(client);
+            handleProbe(server, client);
         } else if (method == "POST" && route == "/api/job") {
-            handleJob(client, body);
+            handleJob(server, client, body);
         } else {
             sendError(client, 404, "unknown route " + route);
         }
     }
-    unregisterSocket(client);
+    unregisterSocket(socketsOf(server), client);
     (void)rtx::sys::wsClosesocket(client);
 }
 
-BOOL WINAPI consoleCtrlHandler(DWORD event) {
-    if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) return FALSE;
-    g_shutdown.store(true);
-    {
-        std::lock_guard<std::mutex> lock(g_socket_mutex);
-        if (g_listen_socket != kInvalidSocket) {
-            (void)rtx::sys::wsClosesocket(g_listen_socket);
-            g_listen_socket = kInvalidSocket;
-        }
-        for (const auto client : g_client_sockets) {
-            (void)rtx::sys::wsShutdown(client, SD_BOTH);
-        }
-    }
-    g_bus_cv.notify_all();
-    return TRUE;
-}
-
 bool validateWebSchema(std::string& problem) {
-    const std::string schema = exportSchemaJson();
-    std::size_t pos = 0;
-    const auto members = rtx::json::scanObject(schema, pos);
-    if (!members) {
+    const auto parsed = rtx::json::parseJson(exportSchemaJson());
+    if (!parsed || !parsed->is_object()) {
         problem = "schema is not a JSON object";
         return false;
     }
-    const auto* params = rtx::json::findMember(*members, "params");
-    if (params == nullptr || params->second.empty() || params->second == "[]") {
+    const rtx::json::Json& members = *parsed;
+    const rtx::json::Json* params = jsonMember(members, "params");
+    if (params == nullptr || !params->is_array() || params->empty()) {
         problem = "schema lacks params";
         return false;
     }
-    if (rtx::json::findMember(*members, "i18n") == nullptr) {
+    if (jsonMember(members, "i18n") == nullptr) {
         problem = "schema lacks i18n";
         return false;
     }
-    const auto* player = rtx::json::findMember(*members, "player");
+    const rtx::json::Json* player = jsonMember(members, "player");
     if (player == nullptr) {
         problem = "schema lacks player params";
         return false;
     }
-    std::size_t player_pos = 0;
-    const auto player_members = rtx::json::scanObject(player->second, player_pos);
-    if (!player_members) {
+    if (!player->is_object()) {
         problem = "schema player is not an object";
         return false;
     }
-    const auto* player_params = rtx::json::findMember(*player_members, "params");
-    if (player_params == nullptr || player_params->second.empty()) {
+    const rtx::json::Json* player_params = jsonMember(*player, "params");
+    if (player_params == nullptr) {
         problem = "schema lacks player params";
         return false;
     }
     return true;
 }
 
-void seedRuntime() {
-    std::string runtime = defaultRuntimeJson();
-    const std::string doc = stateSnapshot();
-    if (const auto stored = jsonMember(doc, "runtime")) {
-        if (jsonIsObject(*stored)) {
-            for (const std::string_view key : {"probe", "engine", "job"}) {
-                const auto patch = jsonMember(*stored, key);
-                if (!patch) continue;
-                const auto base = jsonMember(runtime, key);
-                if (base && jsonIsObject(*base) && jsonIsObject(*patch)) {
-                    std::string nested(*base);
-                    mergeJsonObject(nested, *patch);
-                    jsonSetMember(runtime, key, nested);
-                } else {
-                    jsonSetMember(runtime, key, *patch);
+void seedRuntime(WebUiServer& server) {
+    rtx::json::Json runtime = defaultRuntimeJson();
+    const rtx::json::Json doc = stateSnapshot(stateOf(server));
+    if (const rtx::json::Json* stored = jsonMember(doc, "runtime");
+        stored != nullptr && stored->is_object()) {
+        for (const std::string_view key : {"probe", "engine", "job"}) {
+            const rtx::json::Json* patch = jsonMember(*stored, key);
+            if (patch == nullptr) continue;
+            const rtx::json::Json* base = jsonMember(runtime, key);
+            if (base != nullptr && base->is_object() && patch->is_object()) {
+                rtx::json::Json nested = *base;
+                for (auto it = patch->begin(); it != patch->end(); ++it) {
+                    nested[it.key()] = it.value();
                 }
+                runtime[std::string(key)] = nested;
+            } else {
+                runtime[std::string(key)] = *patch;
             }
         }
     }
     // A "running" job cannot survive a process restart: the queue is empty at
     // startup, and the UI disables its start button while the status says running.
-    if (jsonStringOr(jsonMemberOr(runtime, "job", job0Json()), "status") == "running") {
-        jsonSetMember(runtime, "job", job0Json());
+    if (jsonStringOr(runtime["job"], "status") == "running") {
+        runtime["job"] = job0Json();
     }
     {
-        std::lock_guard<std::mutex> lock(g_runtime_mutex);
-        g_runtime_doc = runtime;
+        auto& runtime_state = runtimeOf(server);
+        std::lock_guard<std::mutex> lock(runtimeMutex(runtime_state));
+        runtimeDocument(runtime_state) = runtime;
     }
 }
 
-void seedEngineInfo() {
+void seedEngineInfo(WebUiServer& server) {
     std::wstring buffer(MAX_PATH, L'\0');
     DWORD length = 0;
     for (;;) {
@@ -1862,24 +1903,20 @@ void seedEngineInfo() {
     }
     const std::string exe =
         length > 0 ? rtx::str::wideToUtf8(std::wstring_view(buffer.data(), length)) : std::string();
-    const std::string engine =
-        std::format("{{\"found\":true,\"resolved\":{},\"version\":{}}}",
-                    rtx::json::jsonQuoted(exe),
-                    rtx::json::jsonQuoted(std::format("CineRTX {}", RTX_VERSION_STRING)));
-    house([&](std::string& runtime) { jsonSetMember(runtime, "engine", engine); });
+    const rtx::json::Json engine{{"found", true},
+                                 {"resolved", exe},
+                                 {"version", std::format("CineRTX {}", RTX_VERSION_STRING)}};
+    house(server, [&](rtx::json::Json& runtime) { runtime["engine"] = engine; });
 }
 
-void restorePendingJobs() {
-    const std::string doc = stateSnapshot();
-    const auto queue = jsonMember(doc, "queue");
-    if (!queue) return;
-    std::size_t pos = 0;
-    const auto items = rtx::json::scanArray(*queue, pos);
-    if (!items) return;
-    for (const auto item : *items) {
+void restorePendingJobs(WebUiServer& server) {
+    const rtx::json::Json doc = stateSnapshot(stateOf(server));
+    const rtx::json::Json* queue = jsonMember(doc, "queue");
+    if (queue == nullptr || !queue->is_array()) return;
+    for (const auto& item : *queue) {
         if (jsonStringOr(item, "status") != "pending") continue;
         std::vector<std::filesystem::path> inputs;
-        if (const auto raw = jsonMember(item, "inputs")) {
+        if (const rtx::json::Json* raw = jsonMember(item, "inputs")) {
             auto parsed = parseInputs(*raw);
             if (parsed) inputs = std::move(*parsed);
         }
@@ -1889,10 +1926,10 @@ void restorePendingJobs() {
         }
         if (inputs.empty()) continue;
         TranscodeProfile profile{};
-        if (const auto raw_profile = jsonMember(item, "profile")) {
-            auto parsed = parseProfileFromJson(*raw_profile);
+        if (const rtx::json::Json* raw_profile = jsonMember(item, "profile")) {
+            auto parsed = parseProfileFromJson(rtx::json::dumpJson(*raw_profile).value_or("{}"), languageOf(server));
             if (!parsed) {
-                rtx::logWarn("webui: dropping pending job with invalid profile: " +
+                rtx::logWarn(loggerOf(server), "webui: dropping pending job with invalid profile: " +
                              parsed.error().toString());
                 continue;
             }
@@ -1902,38 +1939,108 @@ void restorePendingJobs() {
         if (profile.output.empty()) profile.output = deriveOutputPath(profile.input, profile.codec);
         const auto valid = validateAndNormalizeProfile(profile, true);
         if (!valid) {
-            rtx::logWarn("webui: dropping pending job with invalid profile: " +
+            rtx::logWarn(loggerOf(server), "webui: dropping pending job with invalid profile: " +
                          valid.error().toString());
             continue;
         }
         const std::filesystem::path output_dir = rtx::str::utf8ToPath(profile.output).parent_path();
-        (void)g_job_queue->enqueueJob(inputs, profile, output_dir);
-        for (const auto& input : inputs) allowMedia(input);
+        (void)jobQueue(jobsOf(server))->enqueueJob(inputs, profile, output_dir);
+        for (const auto& input : inputs) allowMedia(mediaOf(server), input);
     }
-    syncQueueFromEngine();
+    syncQueueFromEngine(server);
+}
+
+// ---------------------------------------------------------------------------
+// OS callback boundary: Win32 console control handlers receive no user data,
+// so the running server is reachable through one process-wide pointer. This is
+// not a service locator: the pointer is non-owning, guarded by g_console_mutex,
+// set once while the accept loop runs and nulled before the server is torn down.
+// It is the only mutable static in this translation unit.
+// ---------------------------------------------------------------------------
+
+std::mutex g_console_mutex;
+WebUiServer* g_console_server = nullptr;
+
+// Unblocks every I/O wait: closes the listening socket and shuts clients down.
+void closeSockets(SocketSet& sockets) {
+    std::lock_guard<std::mutex> lock(socketMutex(sockets));
+    if (listenSocket(sockets) != kInvalidSocket) {
+        (void)rtx::sys::wsClosesocket(listenSocket(sockets));
+        listenSocket(sockets) = kInvalidSocket;
+    }
+    for (const auto client : clientSockets(sockets)) {
+        (void)rtx::sys::wsShutdown(client, SD_BOTH);
+    }
+}
+
+// The Win32 callback path: request shutdown and break blocking waits.
+void requestStopFromConsole(WebUiServer& server) {
+    shutdownFlag(server).store(true);
+    closeSockets(socketsOf(server));
+    busCondition(busOf(server)).notify_all();
+}
+
+BOOL WINAPI consoleCtrlHandler(DWORD event) {
+    if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) return FALSE;
+    std::lock_guard<std::mutex> lock(g_console_mutex);
+    if (g_console_server != nullptr) requestStopFromConsole(*g_console_server);
+    return TRUE;
+}
+
+// Deterministic teardown, idempotent: detach the console callback, stop the
+// services, break every blocking wait, join connections, release the queue.
+void shutdownServer(WebUiServer& server) {
+    {
+        std::lock_guard<std::mutex> lock(g_console_mutex);
+        if (g_console_server != nullptr) {
+            ::SetConsoleCtrlHandler(consoleCtrlHandler, FALSE);
+            g_console_server = nullptr;
+        }
+    }
+    shutdownFlag(server).store(true);
+    {
+        std::lock_guard<std::mutex> lock(jobControlMutex(jobsOf(server)));
+        if (jobQueue(jobsOf(server)) != nullptr) jobQueue(jobsOf(server))->stopQueue(true);
+    }
+    stopPlayer(playerOf(server));
+    closeSockets(socketsOf(server));
+    busCondition(busOf(server)).notify_all();
+    {
+        std::lock_guard<std::mutex> lock(connectionMutex(connectionsOf(server)));
+        connections(connectionsOf(server)).clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(jobControlMutex(jobsOf(server)));
+        jobQueue(jobsOf(server)).reset();
+    }
 }
 
 }  // namespace
 
-int runWebUiServer(int port, const std::filesystem::path& state_path) {
+int runWebUiServer(int port, const std::filesystem::path& state_path, Logger& logger,
+                   LanguageState& language) {
+    WebUiServer server{};
+    initServer(server, logger, language);
+
     std::error_code ec;
-    g_state_path = std::filesystem::absolute(state_path, ec);
-    if (ec) g_state_path = state_path;
+    statePath(stateOf(server)) = std::filesystem::absolute(state_path, ec);
+    if (ec) statePath(stateOf(server)) = state_path;
     {
-        std::ifstream probe(g_state_path);
+        std::ifstream probe(statePath(stateOf(server)));
         if (!probe) {
             std::cerr << "FATAL: state document not found at "
-                      << rtx::str::pathToUtf8(g_state_path) << "\n";
+                      << rtx::str::pathToUtf8(statePath(stateOf(server))) << "\n";
             return 2;
         }
     }
-    g_state_doc = readWholeFile(g_state_path);
-    if (!jsonIsObject(g_state_doc)) {
+    const auto parsed_state = rtx::json::parseJson(readWholeFile(statePath(stateOf(server))));
+    if (!parsed_state || !parsed_state->is_object()) {
         std::cerr << "FATAL: state document must hold a JSON object\n";
         return 2;
     }
+    stateDocument(stateOf(server)) = std::move(*parsed_state);
     try {
-        g_temp_dir = std::filesystem::temp_directory_path();
+        tempDirectory(stateOf(server)) = std::filesystem::temp_directory_path();
     } catch (const std::exception& error) {
         std::cerr << "FATAL: temp directory unavailable: " << error.what() << "\n";
         return 2;
@@ -1944,21 +2051,24 @@ int runWebUiServer(int port, const std::filesystem::path& state_path) {
         std::cerr << "FATAL: engine schema unavailable: " << schema_problem << "\n";
         return 2;
     }
-    seedRuntime();
-    seedEngineInfo();
+    seedRuntime(server);
+    seedEngineInfo(server);
 
-    g_job_queue = std::make_unique<EncoderJobQueue>();
-    g_job_queue->setEventCallback(applyJobEvent);
-    restorePendingJobs();
+    auto& queue = jobQueue(jobsOf(server));
+    queue = std::make_unique<EncoderJobQueue>(logger);
+    queue->setEventCallback([&server](const JobQueueEvent& event) { applyJobEvent(server, event); });
+    restorePendingJobs(server);
 
     WSADATA wsa{};
     if (rtx::sys::wsaStartup(MAKEWORD(2, 2), &wsa) != 0) {
         std::cerr << "FATAL: Winsock startup failed\n";
+        shutdownServer(server);
         return 2;
     }
     const std::uintptr_t listen_socket = rtx::sys::wsSocket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (listen_socket == kInvalidSocket) {
         std::cerr << "FATAL: socket creation failed\n";
+        shutdownServer(server);
         (void)rtx::sys::wsaCleanup();
         return 2;
     }
@@ -1970,66 +2080,52 @@ int runWebUiServer(int port, const std::filesystem::path& state_path) {
     if (rtx::sys::wsBind(listen_socket, &address, static_cast<int>(sizeof address)) != 0) {
         std::cerr << std::format("FATAL: bind 127.0.0.1:{} failed\n", port);
         (void)rtx::sys::wsClosesocket(listen_socket);
+        shutdownServer(server);
         (void)rtx::sys::wsaCleanup();
         return 2;
     }
     if (rtx::sys::wsListen(listen_socket, SOMAXCONN) != 0) {
         std::cerr << std::format("FATAL: listen 127.0.0.1:{} failed\n", port);
         (void)rtx::sys::wsClosesocket(listen_socket);
+        shutdownServer(server);
         (void)rtx::sys::wsaCleanup();
         return 2;
     }
     {
-        std::lock_guard<std::mutex> lock(g_socket_mutex);
-        g_listen_socket = listen_socket;
+        std::lock_guard<std::mutex> lock(socketMutex(socketsOf(server)));
+        listenSocket(socketsOf(server)) = listen_socket;
     }
-    ::SetConsoleCtrlHandler(consoleCtrlHandler, TRUE);
+    {
+        std::lock_guard<std::mutex> lock(g_console_mutex);
+        g_console_server = &server;
+        ::SetConsoleCtrlHandler(consoleCtrlHandler, TRUE);
+    }
     std::cout << std::format("CineRTX WebUI -> http://127.0.0.1:{}/  state={}\n", port,
-                            rtx::str::pathToUtf8(g_state_path))
+                            rtx::str::pathToUtf8(statePath(stateOf(server))))
               << std::flush;
 
     for (;;) {
         const std::uintptr_t client = rtx::sys::wsAccept(listen_socket, nullptr, nullptr);
-        if (g_shutdown.load()) break;
+        if (shutdownFlag(server).load()) break;
         if (client == kInvalidSocket) break;
         {
-            std::lock_guard<std::mutex> lock(g_socket_mutex);
-            g_client_sockets.push_back(client);
+            std::lock_guard<std::mutex> lock(socketMutex(socketsOf(server)));
+            clientSockets(socketsOf(server)).push_back(client);
         }
         auto done = std::make_shared<std::atomic<bool>>(false);
-        std::jthread worker([client, done] {
-            handleConnection(client);
+        std::jthread worker([&server, client, done] {
+            handleConnection(server, client);
             done->store(true);
         });
         {
-            std::lock_guard<std::mutex> lock(g_connection_mutex);
-            std::erase_if(g_connections, [](const auto& entry) { return entry.second->load(); });
-            g_connections.emplace_back(std::move(worker), std::move(done));
+            std::lock_guard<std::mutex> lock(connectionMutex(connectionsOf(server)));
+            auto& pending = connections(connectionsOf(server));
+            std::erase_if(pending, [](const auto& entry) { return entry.second->load(); });
+            pending.emplace_back(std::move(worker), std::move(done));
         }
     }
 
-    g_shutdown.store(true);
-    {
-        std::lock_guard<std::mutex> lock(g_job_control_mutex);
-        g_job_queue->stopQueue(true);
-    }
-    stopPlayer();
-    {
-        std::lock_guard<std::mutex> lock(g_socket_mutex);
-        if (g_listen_socket != kInvalidSocket) {
-            (void)rtx::sys::wsClosesocket(g_listen_socket);
-            g_listen_socket = kInvalidSocket;
-        }
-        for (const auto client : g_client_sockets) {
-            (void)rtx::sys::wsShutdown(client, SD_BOTH);
-        }
-    }
-    g_bus_cv.notify_all();
-    {
-        std::lock_guard<std::mutex> lock(g_connection_mutex);
-        g_connections.clear();
-    }
-    g_job_queue.reset();
+    shutdownServer(server);
     (void)rtx::sys::wsaCleanup();
     return 0;
 }
