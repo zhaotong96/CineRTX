@@ -432,6 +432,7 @@ void EncoderJobQueue::workerLoop() {
                 std::unique_lock<std::mutex> wait_lock(mutex_);
                 cv_.wait_for(wait_lock, std::chrono::milliseconds(100),
                              [this] { return stop_all_requested_.load(); });
+                wait_lock.unlock();
                 res = runner_(opts);
             }
             if (!res.has_value()) {
@@ -497,93 +498,10 @@ void EncoderJobQueue::workerLoop() {
     cv_.notify_all();
 }
 
-
-Result<void> EncoderJobQueue::setJobOutputMode(uint64_t job_id, JobOutputMode mode) {
-    EncoderJob snap{};
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = std::find_if(jobs_.begin(), jobs_.end(),
-            [job_id](const EncoderJob& j) { return encoderJobId(j) == job_id; });
-        if (it == jobs_.end()) return err(ErrorCode::NotFound, "job not found");
-        if (encoderJobStatus(*it) != JobStatus::Pending) {
-            return err(ErrorCode::State, "only Pending jobs can change output mode");
-        }
-        job_modes_[job_id] = mode;
-        snap = *it;
-    }
-    emit(JobQueueEventKind::JobUpdated, snap);
-    return {};
-}
-
 JobOutputMode EncoderJobQueue::jobOutputMode(uint64_t job_id) const {
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = job_modes_.find(job_id);
     return (it != job_modes_.end()) ? it->second : JobOutputMode::BatchSeparate;
-}
-
-Result<void> EncoderJobQueue::addJobInputs(uint64_t job_id, std::vector<std::filesystem::path> extra_inputs) {
-    if (extra_inputs.empty()) return {};
-    EncoderJob snap{};
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = std::find_if(jobs_.begin(), jobs_.end(),
-            [job_id](const EncoderJob& j) { return encoderJobId(j) == job_id; });
-        if (it == jobs_.end()) return err(ErrorCode::NotFound, "job not found");
-        if (encoderJobStatus(*it) != JobStatus::Pending) {
-            return err(ErrorCode::State, "only Pending jobs can add inputs");
-        }
-        auto& inputs = std::get<2>(*it);
-        for (auto& p : extra_inputs) {
-            if (!p.empty()) inputs.push_back(std::move(p));
-        }
-        snap = *it;
-    }
-    emit(JobQueueEventKind::JobUpdated, snap);
-    return {};
-}
-
-Result<void> EncoderJobQueue::removeJobInput(uint64_t job_id, size_t index) {
-    EncoderJob snap{};
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = std::find_if(jobs_.begin(), jobs_.end(),
-            [job_id](const EncoderJob& j) { return encoderJobId(j) == job_id; });
-        if (it == jobs_.end()) return err(ErrorCode::NotFound, "job not found");
-        if (encoderJobStatus(*it) != JobStatus::Pending) {
-            return err(ErrorCode::State, "only Pending jobs can remove inputs");
-        }
-        auto& inputs = std::get<2>(*it);
-        if (index >= inputs.size()) return err(ErrorCode::InvalidArgument, "input index out of range");
-        inputs.erase(inputs.begin() + static_cast<std::ptrdiff_t>(index));
-        snap = *it;
-    }
-    emit(JobQueueEventKind::JobUpdated, snap);
-    return {};
-}
-
-Result<void> EncoderJobQueue::moveJobInput(uint64_t job_id, size_t from_index, size_t to_index) {
-    EncoderJob snap{};
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto it = std::find_if(jobs_.begin(), jobs_.end(),
-            [job_id](const EncoderJob& j) { return encoderJobId(j) == job_id; });
-        if (it == jobs_.end()) return err(ErrorCode::NotFound, "job not found");
-        if (encoderJobStatus(*it) != JobStatus::Pending) {
-            return err(ErrorCode::State, "only Pending jobs can reorder inputs");
-        }
-        auto& inputs = std::get<2>(*it);
-        if (from_index >= inputs.size() || to_index >= inputs.size()) {
-            return err(ErrorCode::InvalidArgument, "input index out of range");
-        }
-        if (from_index != to_index) {
-            auto moved = std::move(inputs[from_index]);
-            inputs.erase(inputs.begin() + static_cast<std::ptrdiff_t>(from_index));
-            inputs.insert(inputs.begin() + static_cast<std::ptrdiff_t>(to_index), std::move(moved));
-        }
-        snap = *it;
-    }
-    emit(JobQueueEventKind::JobUpdated, snap);
-    return {};
 }
 
 }  // namespace rtx

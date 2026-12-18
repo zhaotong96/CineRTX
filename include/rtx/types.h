@@ -74,21 +74,6 @@ static_assert(magic_enum::enum_count<VideoCodec>() == std::size(kVideoCodecWireN
     }
     return "unknown";
 }
-[[nodiscard]] inline VideoCodec videoCodecFromName(std::string_view name) noexcept {
-    for (const auto& [value, wire] : kVideoCodecWireNames) {
-        if (name == wire) return value;
-    }
-    if (name == "avc" || name == "avc1") {
-        return VideoCodec::H264;
-    }
-    if (name == "h265" || name == "hvc1" || name == "hev1") {
-        return VideoCodec::HEVC;
-    }
-    if (name == "av01") {
-        return VideoCodec::AV1;
-    }
-    return VideoCodec::Unknown;
-}
 [[nodiscard]] constexpr const char* pixelFormatName(PixelFormat format) noexcept {
     if (format == PixelFormat::Unknown) return "UNKNOWN";
     const std::string_view name = magic_enum::enum_name(format);

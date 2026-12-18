@@ -57,7 +57,6 @@ public:
     void releaseBridge(RtxNgxBridge* bridge) const;
     RtxResult remaster(RtxNgxBridge* bridge, const RtxNgxRemasterInput* input,
                        RtxNgxRemasterOutput* output, RtxNgxRemasterStats* stats) const;
-    RtxResult getRemasterStats(RtxNgxBridge* bridge, RtxNgxRemasterStats* stats) const;
     RtxResult setLut3d(RtxNgxBridge* bridge, const uint16_t* lut_half4_data,
                        int32_t grid_size) const;
     RtxResult previewBuffer(RtxNgxBridge* bridge, uint32_t slot, uint64_t* device_ptr,
@@ -101,7 +100,6 @@ public:
                                              PreviewSlotFlags* out_flags,
                                              std::shared_ptr<void>* out_keepalive);
     [[nodiscard]] static std::uint32_t latestPreviewSlot(ActivePreviewMonitor& monitor);
-    [[nodiscard]] static std::uint64_t latestPreviewGeneration(ActivePreviewMonitor& monitor) noexcept;
     [[nodiscard]] static PreviewSlotFlags previewSlotFlags(ActivePreviewMonitor& monitor);
     RtxResult uploadFrame(RtxNgxBridge* bridge, const void* y_plane, const void* uv_plane,
                           uint32_t y_pitch, uint32_t uv_pitch, int32_t width, int32_t height,
@@ -125,7 +123,6 @@ public:
                                 int32_t temporal_hints, int32_t scene_max_sample_val) const;
     uint64_t getInterpBuffer(RtxNgxBridge* bridge, uint32_t width, uint32_t height) const;
     uint64_t getInterpSlot(RtxNgxBridge* bridge, uint32_t slot, uint32_t pitch, uint32_t height) const;
-    bool hasInterpSlotApi() const noexcept { return get_interp_slot_ != nullptr; }
     int32_t initRife(RtxNgxBridge* bridge, const char* engine_path, uint32_t width, uint32_t height) const;
     int32_t initRifeEx(RtxNgxBridge* bridge, const char* engine_path,
                        const RtxRifeInitConfig* config, uint64_t* out_trt_peak_bytes) const;
@@ -158,7 +155,6 @@ private:
     void(RTX_SHIM_CALL* destroy_)(RtxNgxBridge*) = nullptr;
     RtxResult(RTX_SHIM_CALL* remaster_)(RtxNgxBridge*, const RtxNgxRemasterInput*,
                                         RtxNgxRemasterOutput*, RtxNgxRemasterStats*) = nullptr;
-    RtxResult(RTX_SHIM_CALL* get_remaster_stats_)(RtxNgxBridge*, RtxNgxRemasterStats*) = nullptr;
     const char*(RTX_SHIM_CALL* last_error_)(RtxNgxBridge*) = nullptr;
     RtxResult(RTX_SHIM_CALL* set_lut3d_)(RtxNgxBridge*, const uint16_t*, int32_t) = nullptr;
     RtxResult(RTX_SHIM_CALL* preview_buffer_)(RtxNgxBridge*, uint32_t, uint64_t*,

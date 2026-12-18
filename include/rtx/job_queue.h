@@ -125,14 +125,9 @@ public:
     [[nodiscard]] Result<void> retryJob(uint64_t job_id);
 
     // Phase 13 (Wave 3-B): Thread-safe Pending-only input mutation & output mode (0 new named types)
-    [[nodiscard]] Result<void> setJobOutputMode(uint64_t job_id, JobOutputMode mode);
     [[nodiscard]] JobOutputMode jobOutputMode(uint64_t job_id) const;
-    [[nodiscard]] Result<void> addJobInputs(uint64_t job_id, std::vector<std::filesystem::path> extra_inputs);
-    [[nodiscard]] Result<void> removeJobInput(uint64_t job_id, size_t index);
-    [[nodiscard]] Result<void> moveJobInput(uint64_t job_id, size_t from_index, size_t to_index);
 
     // Phase 13 (Wave 4-B): Transcode preview compute gate (bypass preview readback when disabled)
-    void setPreviewEnabled(bool enabled) noexcept { preview_enabled_.store(enabled, std::memory_order_relaxed); }
     [[nodiscard]] bool isPreviewEnabled() const noexcept { return preview_enabled_.load(std::memory_order_relaxed); }
 
     // Hands the active-preview rendezvous to every transcode run; the caller owns the monitor
@@ -151,8 +146,6 @@ public:
     void setMaxConcurrentJobs(std::uint32_t max_jobs) noexcept;
     [[nodiscard]] std::uint32_t maxConcurrentJobs() const noexcept;
 
-    void start() { startWorker(); }
-    void cancelCurrent() { skipCurrentJob(); }
     void clearCompleted() { clearNonRunningJobs(true); }
 
     [[nodiscard]] bool isWorkerRunning() const noexcept;
@@ -160,17 +153,6 @@ public:
     [[nodiscard]] std::vector<EncoderJob> snapshot() const { return snapshotJobs(); }
     [[nodiscard]] std::optional<EncoderJob> findJob(uint64_t job_id) const;
 
-    [[nodiscard]] Result<uint64_t> enqueue(const TranscodeProfile& profile) {
-        std::vector<std::filesystem::path> inputs;
-        if (!profile.input.empty()) {
-            inputs.push_back(std::filesystem::path(profile.input));
-        }
-        std::filesystem::path out_dir;
-        if (!profile.output.empty()) {
-            out_dir = std::filesystem::path(profile.output).parent_path();
-        }
-        return enqueueJob(std::move(inputs), profile, std::move(out_dir));
-    }
 private:
     void workerLoop();
     void emit(JobQueueEventKind kind, const EncoderJob& job);

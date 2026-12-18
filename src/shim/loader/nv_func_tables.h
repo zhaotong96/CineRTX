@@ -269,8 +269,6 @@ private:
     bool module_api_loaded_ = false;
 };
 
-const char* resultName(CUresult result);
-
 }  // namespace rtx_shim::cuda
 
 namespace rtx_shim::nvenc {

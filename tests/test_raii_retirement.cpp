@@ -554,7 +554,7 @@ RTX_TEST(preview_viewport_100x_create_destroy_zero_leak) {
     }
     const bool gpu_path = gpu.ok && static_cast<bool>(shared);
     if (!gpu_path) {
-        std::printf("[SKIP-GPU] headless D3D12 preview source unavailable; HWND-only cycles\n");
+        RTX_SKIP("[SKIP-GPU] headless D3D12 preview source unavailable; HWND-only cycles\n");
     }
     rtx::gui::DeferredRetirementPool deferred_pool{};
     rtx::Logger logger = rtx::makeLogger();
@@ -648,7 +648,7 @@ RTX_TEST(preview_viewport_invalid_argument_injection_is_leak_free) {
 RTX_TEST(preview_tone_map_compute_matches_reference_pixels) {
     HeadlessGpu gpu = makeHeadlessGpu();
     if (!gpu.ok) {
-        std::printf("[SKIP-GPU] no headless D3D12 device for the tone-map dispatch\n");
+        RTX_SKIP("[SKIP-GPU] no headless D3D12 device for the tone-map dispatch\n");
         return;
     }
     std::fprintf(stderr, "[TM-DBG] making shared buffer\n");

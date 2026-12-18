@@ -203,30 +203,30 @@
 
 ## ISSUE-026 播放中切换 VSR/TrueHDR/RIFE 时画面冻结
 
-- **meta_type**：缺陷（P-3a 引入，代码修复完成，待负责人 Win32 实测）
+- **meta_type**：缺陷（P-3a 引入，代码修复完成，待负责人 Win32 实测；Phase 16 A5 已修复 (a)）
 - **phase**：P-3a
 - **summary**：播放中切换 VSR 挡位、TrueHDR 或 RIFE 时，画面冻结约 2.2 s，音频继续。
 - **impact**：播放器必备的运行中切换不可用，违背“切换不卡死”的验收要求。
 - **root_cause**：`presentFrame` → `applyRequest` → `rebuildBridge` → `loader_->create()`（NGX 特征创建约 2.2 s）在视频线程同步执行；RIFE 启用走 `ensureRife` → `initRifeEx`，同样同步阻塞。视频线程停顿即画面冻结，音频时钟不停。元根因：可变重建耗时与呈现路径耦合。
-- **solutions_tried**：`PlaybackPipeline` 改为后台构建。`startBuild` 以 `std::async` 在工作线程执行 `buildBridge`（含 RIFE 初始化与明文回退）；视频线程只做 `wait_for(0)` 轮询与 `adoptBuild`，在视频线程内替换 `bridge_` 并旧桥接体入 `retired_bridge_`；构建期间旧桥接体继续呈现；构建失败保持旧桥接体且不置脏，避免每帧重试。`create()` 首次构建仍同步完成，保证音频时钟启动前预热完成。`rtx_tests --filter playback` 14/14、`--filter gui` 15/15，CLI 无头 `--player-vsr-scale 2x --player-vsr-quality 2` 74 呈现 / 0 失败，`hdr_sample.mp4` + `2x` 73 呈现 / 0 失败。残留风险：(a) `lastError(nullptr)` 读取全局错误，依赖同一时刻仅一次构建；(b) 工作线程 `create` 与旧桥接体 `remaster` 并发的安全性未在 Win32 验证；(c) 旧桥接体在视频线程释放可能有一次停顿；(d) NVOFA 首次 `interpolateNv12` 惰性初始化仍在视频线程。状态：代码完成，待负责人 Win32 实测（播放中切换 VSR、TrueHDR、RIFE 均不冻结）。
+- **solutions_tried**：`PlaybackPipeline` 改为后台构建。`startBuild` 以 `std::async` 在工作线程执行 `buildBridge`（含 RIFE 初始化与明文回退）；视频线程只做 `wait_for(0)` 轮询与 `adoptBuild`，在视频线程内替换 `bridge_` 并旧桥接体入 `retired_bridge_`；构建期间旧桥接体继续呈现；构建失败保持旧桥接体且不置脏，避免每帧重试。`create()` 首次构建仍同步完成，保证音频时钟启动前预热完成。`rtx_tests --filter playback` 14/14、`--filter gui` 15/15，CLI 无头 `--player-vsr-scale 2x --player-vsr-quality 2` 74 呈现 / 0 失败，`hdr_sample.mp4` + `2x` 73 呈现 / 0 失败。残留风险：(a) `lastError(nullptr)` 读取全局错误，依赖同一时刻仅一次构建；(b) 工作线程 `create` 与旧桥接体 `remaster` 并发的安全性未在 Win32 验证；(c) 旧桥接体在视频线程释放可能有一次停顿；(d) NVOFA 首次 `interpolateNv12` 惰性初始化仍在视频线程。状态：代码完成，待负责人 Win32 实测（播放中切换 VSR、TrueHDR、RIFE 均不冻结）。Phase 16 A5 更新 (a)：`g_last_bridge_create_error` 读写已加 `g_bridge_error_mutex`，`rtx_ngx_bridge_last_error(nullptr)` 返回每线程副本（`src/shim/ngx_bridge/bridge_exports.cpp:563-568,848-852,864-872`；`cmake/AuditGlobals.cmake:72-73`）。(b) 负责人选加锁策略 A（现有实现方向），待施工；(c) 退役线程见 TODO W-7；(d) `warmBridge` 已覆盖首过，仅剩暂停单步边界。P-3r 现行实现已是同步重建，不再使用 `std::async`。
 
 ## ISSUE-027 无超分原始分辨率 + HDR 画面呈块状，需 4x 超分才正常
 
-- **meta_type**：缺陷（待定位，根因未证实）
+- **meta_type**：缺陷（Phase 16 更新：DPI 根因已在基线修复并实测证实；待负责人 HDR 主观验收）
 - **phase**：P-3a
 - **summary**：无 VSR 时原始分辨率 HDR 播放呈块状（像素感）；仅 4x VSR 时勉强正常。负责人怀疑画布分辨率取值为原始 DPI（3840×2160）还是受 Windows 缩放影响后的逻辑像素。
 - **impact**：增强关闭时的画质不可接受；画布尺寸与显示尺寸可能不一致。
-- **root_cause**（已证实的部分）：进程无 DPI 感知声明。`CineRTX.exe` 无应用清单（仓库内无 `*.manifest`，`*.rc` 仅属 `third_party/ffmpeg`），代码中无 `SetProcessDpiAwareness*` 调用（`include/rtx/sys_dynload.h:889` 仅为动态加载符号定义）。因此 `GetClientRect` 与 `getDpiForWindow` 返回 96 DPI 逻辑像素（`src/gui/rtx_gui.cpp:107`、`rtx_gui.cpp:340`），合成交换链与视口按逻辑像素创建，由 DWM 放大至物理分辨率。（未证实的部分）播放路径呈现的帧尺寸由桥接体输出决定；无 VSR 时为源尺寸，合成呈现的采样方式是否导致块状尚未测量。另有固定 960×540 预览环（`src/shim/ngx_bridge/bridge_exports.cpp:262`，TODO P-1）。
+- **root_cause**（Phase 16 更新）：原结论“进程无 DPI 感知声明”已过时。`SetProcessDpiAwarenessContext(Per-Monitor V2)` 自 `2c9b29d`（Phase 14）已在 `src/gui/rtx_gui.cpp:1421-1424` 于首个窗口创建前调用；A3 在 225% 缩放下 A/B 实测：正常进程交换链 2560×1600（物理像素），强制 unaware 对照为 1138×711（逻辑像素，由 DWM 放大）。同画面亮度梯度能量 2.133 vs 1.754。缩放链路未发现最近邻/逻辑像素残留。转码/WebUI 预览路径的固定 960 包络仍属 TODO P-1 范围；无超分 HDR 的块状感剩余部分待负责人主观验收。
 - **solutions_tried**：仅代码勘查，未改动。待办：(1) 在启动时声明 Per-Monitor DPI Aware V2（清单或 `SetProcessDpiAwarenessContext`），使画布取物理像素；(2) 增加日志输出交换链尺寸、呈现帧尺寸与 DPI，在 Win32 上核对 3840×2160 与缩放后的差异；(3) 据日志决定是否还需修改采样路径。状态：待定位，已登记 TODO（P-3h）。
 
 ## ISSUE-028 10 位源自动挡位降档目标误计插帧倍率
 
-- **meta_type**：缺陷（P-3b 引入，已修复，待负责人 Win32 实测）
+- **meta_type**：缺陷（P-3b 引入；Phase 16 更新：NVOFA 10 位插帧已在基线生效，门控已删；RIFE 10 位见 TODO W-4）
 - **phase**：P-3b
 - **summary**：HDR 样本（10 位 PQ，23.97 fps）开启自动挡位（目标 60）时，`interpolated` 为 0，超分被逐级降至 1.5x，画面与帧率无插帧收益。
 - **impact**：自动模式在 10 位源上以错误目标降档，浪费超分质量并无法达到目标帧率。
 - **root_cause**：`interpolateFrames` 只接受 8 位 NV12（`src/core/playback_pipeline.cpp` ~441–473），10 位 P010 源运行时不插帧；但 `resolvePlayerGears`、`playerGoalFps` 与静态 `interpolationFactor` 仍假定插帧可用，降档目标按倍率 3 计算，实测帧率永远达不到目标。元根因：插帧能力判定只在运行时发生，未进入挡位解析的前置条件。
-- **solutions_tried**：`PlaybackPipeline` 新增 `interp_capable_`（`info.bit_depth <= 8`）；`applyRequest` 在 10 位源上将插帧强制为 Off 后再计算 `goal_fps_`；`interpolationFactor` 对 `bit_depth > 8` 返回 1；`publishApplied` 追加“10-bit source: interpolation not applied”。`--filter playback` 17/17（新增 `playback_interpolation_factor_requires_8bit_source`）。无头复测：HDR 自动挡位 VSR 4x 稳定、measuredFps 24.92、interpolated 0；SDR `gemini_generated_video_6eaef4a7.mp4` 自动挡位 NVOFA 仍生效（interpolated 476，measuredFps 71.87）。状态：代码完成，待负责人 Win32 实测；10 位插帧能力见 TODO P-3i。
+- **solutions_tried**：`PlaybackPipeline` 新增 `interp_capable_`（`info.bit_depth <= 8`）；`applyRequest` 在 10 位源上将插帧强制为 Off 后再计算 `goal_fps_`；`interpolationFactor` 对 `bit_depth > 8` 返回 1；`publishApplied` 追加“10-bit source: interpolation not applied”。`--filter playback` 17/17（新增 `playback_interpolation_factor_requires_8bit_source`）。无头复测：HDR 自动挡位 VSR 4x 稳定、measuredFps 24.92、interpolated 0；SDR `gemini_generated_video_6eaef4a7.mp4` 自动挡位 NVOFA 仍生效（interpolated 476，measuredFps 71.87）。状态：NVOFA 路径已在基线生效。Phase 16 A2 更新：`interp_capable_` 与状态文本已在 `41344bc`（Phase 15）删除；10 位 NVOFA 实测自动挡 8 s presented 572 / interpolated 378 / failed 0（69.94 fps），手动 ×4 284/213/0（95.70 fps）。RIFE 10 位仍阻塞（NV12 8 位 PTX，需 CUDA Toolkit），见 TODO W-4。
 
 ## ISSUE-029 播放中切换 VSR 或插帧后 TrueHDR 效果消失
 
@@ -256,4 +256,23 @@
 - **impact**：项目健康度已显著下降；超出 SPEC §4.2 代码规模与类型预算的风险。
 - **root_cause**：待核实。负责人判断为执行时未遵循 AGENTS.md 的最简机制与 KISS 规则；膨胀来源尚未统计。
 - **solutions_tried**：负责人决断，Phase 14 收尾改由监督者完成，不再分派工程师（见 SPEC §7）。待办：SLOC 与类型数审计（TODO H-1）。
+
+## ISSUE-032 `gui_job_queue_concurrent_pool_and_vram_retry_gate` 间歇失败（约 62 s）；VRAM 重试路径持队列锁执行任务
+
+- **meta_type**：缺陷（测试时序假设 + 产品锁持有范围，已修复）
+- **phase**：Phase 16 返工（W-13）
+- **summary**：全量套件中该用例偶发失败，耗时约 62.7 s；断言 `!queue.isWorkerRunning()` 与 `Completed` 失败。
+- **impact**：`build.bat` 退出码非 0，阻断验收门禁。
+- **root_cause**：(1) 测试 runner 以 `sleep_for(1ms)` 轮询等待第二个 worker 进入。Windows 计时器粒度约 15.6 ms，4000 次轮询实测 62.4 s（`Thread.Sleep(1)` × 4000 = 62,351 ms），与失败耗时吻合；对端窗口短于一个轮询周期时可永远观察不到并发，且主线程在未持 `seen_mutex` 时读取 `seen`。(2) 产品侧：`EncoderJobQueue::workerLoop` 在持有 `mutex_` 的作用域内调用 `runner_`，长时间转码期间阻塞同队列的 `isWorkerRunning`/`snapshot`/入队。基线 `a14991b` 同源码 20+6+10 次未复现，故本机失败为间歇性而非确定性回归。
+- **solutions_tried**：(a) 测试改为条件变量事件握手，断言保持不变（`tests/test_gui_workstation.cpp:640-770`）；(b) `src/core/job_queue.cpp:435` 调用 `runner_` 前 `wait_lock.unlock()`。验证：单项 50/50 空闲、20/20 32 忙循环负载；全量 3 次 198/0/1；修复后 15/15。
+
+## ISSUE-033 桥接创建失败的真实原因被替换为“RTX Video SDK 不可用”文案
+
+- **meta_type**：诊断缺陷（错误信息被掩盖）
+- **phase**：Phase 16 验收（E2E 转码）
+- **summary**：`--resolution fhd` 转 4K 源时，`rtx_ngx_bridge_create` 因 `validConfig` 要求输出不小于输入而返回 `RTX_ERR_INVALID_ARGUMENT`，CLI 却打印 “Reach RTX Video SDK is not available”。
+- **impact**：误导定位（本次验收先被误判为 SDK 缺失）；SDK 缺失与参数非法不可区分。
+- **root_cause**：`src/shim/ngx_bridge/bridge_exports.cpp` 中，`validConfig` 失败、以及 `interop->create` 失败时仅写 `impl->error`，未写入 `g_last_bridge_create_error`；`rtx_ngx_bridge_last_error(nullptr)`（约 `bridge_exports.cpp:862-870`）于是回退到 `kSdkMissingDiagnostic`（约 `bridge_exports.cpp:570-572`）。
+- **solutions_tried**：未修复。修复方向：每次 create 失败时将 `impl->error` 复制到 `g_last_bridge_create_error`（约 `bridge_exports.cpp:811-830`），并为 `validConfig` 失败补充测试。验收中以 `--resolution 4k`（输出=输入）绕过，转码通过。
+
 

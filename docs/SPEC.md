@@ -46,15 +46,15 @@ README 与文档索引提供项目介绍和导航。任何长期架构约束变�
 - 提交由项目负责人授权后在本地执行，不推送。文档、引擎、CI 与本地化改动为一批提交；WebUI 改动在运行时验证通过后单独提交。
 - 文本文件在版本库中以 LF 存储（<code>.gitattributes</code> 的 <code>text=auto</code>）；子模块 <code>third_party/ffmpeg</code> 仅有 LF/CRLF 差异时不纳入提交，保持原状。
 - 含开发机路径的个人协作指令文件 <code>AGENTS.md</code> 不纳入版本库。
-- 仓库脚本文件白名单：<code>build.bat</code>、<code>cmake/*.cmake</code>、<code>webui/app.js</code>；不得新增其他脚本文件。<code>webui/server.py</code> 不在白名单内，随 WebUI C++ 迁移移除（见 TODO D-3）。
+- 仓库脚本文件白名单：<code>build.bat</code>、<code>cmake/*.cmake</code>、<code>webui/app.js</code>；不得新增其他脚本文件。WebUI 已迁移为 C++ 内嵌服务，<code>webui/server.py</code> 已删除（见 §3.1）。
 
 ## 3. 产品边界与架构契约
 
 ### 3.1 产品形态
 
 - 主程序入口为 CineRTX，包含 Win32 工作站和无头命令行模式。
-- WebUI 由浏览器前端（<code>webui/app.js</code>）和本地 Python 服务（<code>webui/server.py</code>，提供 HTTP JSON 与 SSE）组成；服务端经 <code>CineRTX --session-stdio</code> 的 JSONL 协议调用共享媒体引擎处理作业。WebUI 的目标形态为 CineRTX 单一 C++ 可执行体内嵌的 HTTP/SSE 服务，迁移作为独立立项推进；迁移完成前 <code>webui/server.py</code> 为现行实现，迁移完成后移除 Python 服务及其运行时依赖。
-- 脚本文件白名单见 §2.1；<code>webui/server.py</code> 迁移完成前只做必要修复，不扩展其功能。
+- WebUI 由浏览器前端（<code>webui/app.js</code>）与内嵌于 CineRTX 单一可执行体的 C++ HTTP/SSE 服务（<code>src/web/webui_server.cpp</code>）组成；服务端直接调用共享媒体引擎处理作业。原 <code>webui/server.py</code> 已删除，不存在 Python 运行时依赖（TODO D-3 已完成）。
+- 脚本文件白名单见 §2.1；WebUI 前端脚本仅 <code>webui/app.js</code>。
 - Windows 上的 NVIDIA 专有 NGX 实现由独立加载的 bridge 模块承载，并通过受控 C ABI 与 GPL 核心交互。
 - Win32、CLI、WebUI 共用参数 schema 和作业规则；媒体语义由核心契约统一定义。
 - 播放器（Win32 工作区 2 与 WebUI 播放面板）为单画面监看：不显示转码对比分割线；超分、HDR、插帧的显示状态须与实际生效的播放链路一致，链路未接入时显示为未接入，不得显示为已启用（ISSUE-016、ISSUE-017）。
@@ -84,7 +84,7 @@ CLI headless 路径按命令需求初始化 CLI 能力和媒体资源。WebUI �
 - 播放器的唯一自动指标为目标帧率 <code>player_target_fps</code>（默认 60）。自动模式下引擎以目标帧率为目标选择超分与插帧组合，实际运行中按实测帧率动态降档，直到满足目标帧率或已无可降档位；不预设硬件性能上限，因运行机器不固定。用户手动指定超分或插帧后退出自动模式，目标帧率显示为 N/A。
 - 自动超分：参考高度取输出目标高度 2160（默认全屏 3840×2160）。源高度低于 2160 的 90%（1944）时必须启用超分，否则超分关闭。超分挡位表共 6 档（0：4x q4；1：4x q2；2：3x q2；3：2x q2；4：1.5x q1；5：超分关闭）。起始档为首个输出高度（源高度 × 倍率）不超过 2160 的档；无档满足时取档 4（1.5x q1，输出超过画布时呈现缩小）。示例：1080→3，720→2，540→0，1440→4，1600→4，2000 及以上→5。
 - 自动插帧：goal = min(目标帧率, 源帧率 × 倍率)。源帧率不低于目标帧率的 98% 时插帧关闭；否则起始方法为 RIFE（画质优先），RIFE 模型不可用时为 NVOFA，生效方法与倍率显示于挡位下拉框。起始倍率取使“源帧率 × 倍率 ≥ 目标帧率”的最小值（集合 {2, 3, 4}，均不满足时取 4）。
-- 自动降档器：2 s 窗口统计实测呈现帧率（含插帧帧）；窗口实测低于 goal 的 95% 时触发一次动作，每次只执行首个可用动作，依序为：(a) RIFE 尚未切换，且超分已离开起始档或起始即关闭时，超分恢复起始档、插帧由 RIFE 切换为 NVOFA（一次性；这是自动模式中唯一的超分升档，经负责人批准，为“仅降不升”的例外）；(b) 超分未关闭时超分降一档；(c) 超分关闭后插帧倍率降一档（不低于 2），仅当降后 goal 下降时执行。无可用动作时停止。每次动作后重开窗口；相邻呈现间隔超过 1 s（暂停、seek）时重开窗口；目标帧率变化时起始档与倍率按新目标重算。
+- 自动降档器：2 s 窗口统计实测呈现帧率（含插帧帧）；窗口实测低于 goal 的 95% 时触发一次动作，每次只执行首个可用动作，依序为：(a) RIFE 尚未切换，且超分已离开起始档或起始即关闭时，超分恢复起始档、插帧由 RIFE 切换为 NVOFA（一次性；这是自动模式中唯一的超分升档，经负责人批准，为“仅降不升”的例外）；(b) 超分未关闭时超分降一档；(c) 超分关闭后插帧倍率降一档（不低于 2），仅当降后 goal 下降时执行。无可用动作时停止。每次动作后重开窗口；相邻呈现间隔超过 1 s（暂停、seek）时重开窗口；目标帧率变化时起始档与倍率按新目标重算。注记（负责人 D-1 裁决，Phase 16）：自动挡位统计窗口按媒体时间钳制；上述“相邻呈现间隔超过 1 s”以媒体时间解释，维持现状。
 - 自动模式的峰值亮度 <code>player_peak_nits</code> 由显示器检测（DXGI 输出描述）；检测失败时使用默认 1000 并记录日志。
 - 播放器打开视频的默认状态：全屏、输出目标 3840×2160@60、TrueHDR 开启；超分倍率依据源高度（而非宽度）推算，横屏与竖屏规则一致。
 - 未显式指定 RIFE 引擎路径（空值）时，引擎按源的实际宽高比例（超宽、宽、方、竖）选择对应 RIFE 引擎；显式路径按原样使用。选择在运行时以真实源尺寸完成，不在参数校验阶段写死。
@@ -92,7 +92,7 @@ CLI headless 路径按命令需求初始化 CLI 能力和媒体资源。WebUI �
 - 10 位（P010）源同样支持插帧（P-3i），不设界面提示，不保留按位深判定的临时门控。RIFE 模型文件缺失时，手动选择 RIFE 挡位须报告失败，不得静默改用 NVOFA；自动模式仅在可用方法中选择起始插帧方法，生效方法显示于挡位下拉框。
 - 暂停态单步：插帧关闭时，向前单步呈现下一源帧。插帧开启时，向前单步依次呈现当前源帧与下一源帧之间的 <code>factor − 1</code> 个插帧帧，再呈现下一源帧；seek 后的目标源帧按插帧开启状态入队区间插帧。若当前源帧在插帧开启前已退役，首次向前单步直接呈现下一源帧，不补生成区间插帧。向后单步恒为源帧，不生成插帧。源帧栅栏未完成时，单步等待其退役后再呈现下一源帧，不得无效果返回；等待上限 5 s，超时以 `Timeout` 报告给调用方，不得无限挂起。暂停态不做期限判定（时钟静止）。插帧挡位在暂停态变更后于下一次 seek 或单步生效。
 - 播放链的时域记忆（NGX 超分与 TrueHDR、插帧参考帧）在 seek、单步、断流、挡位变化及源几何变化后复位；播放时间戳跳变超过一帧间隔也视为不连续。
-- 播放中挡位变化（超分、TrueHDR、插帧方式与倍率、目标帧率）采用同步状态机，全部在视频线程执行：暂停，按新参数同步重建所需资源，恢复播放。界面线程只投递请求，不等待重建；加载耗时不是界面无响应的理由。超分与 NVOFA 挡位构建失败时保留旧挡位并报告；RIFE 构建失败为严重错误，与 TrueHDR 同级，不静默降级。降档器触发的挡位变化与手动变化走同一同步路径。TrueHDR 构建失败为严重错误：不得静默降级，不得以无 TrueHDR 的桥接体重试，播放停止并报告错误。无可呈现桥接体时（首次创建或 TrueHDR 同步重建），任一构建失败同为严重错误，不得静默丢帧。播放器创建失败原因、播放中的严重错误与挡位说明均在状态栏显示，不以模态对话框打断播放。插帧方式或倍率变化清空已排队的合成帧。切换超分或插帧时，已开启的 TrueHDR 必须保持生效（ISSUE-029）。
+- 播放中挡位变化（超分、TrueHDR、插帧方式与倍率、目标帧率）采用同步状态机，全部在视频线程执行：暂停，按新参数同步重建所需资源，恢复播放。界面线程只投递请求，不等待重建；加载耗时不是界面无响应的理由。超分与 NVOFA 挡位构建失败时保留旧挡位并报告；例外（负责人 D-2 裁决，以实现为准）：TrueHDR 生效时受 NGX TrueHDR 进程级单实例约束，超分构建失败无法保留旧挡位，按严重错误停止并报告。RIFE 构建失败为严重错误，与 TrueHDR 同级，不静默降级。降档器触发的挡位变化与手动变化走同一同步路径。TrueHDR 构建失败为严重错误：不得静默降级，不得以无 TrueHDR 的桥接体重试，播放停止并报告错误。无可呈现桥接体时（首次创建或 TrueHDR 同步重建），任一构建失败同为严重错误，不得静默丢帧。播放器创建失败原因、播放中的严重错误与挡位说明均在状态栏显示，不以模态对话框打断播放。插帧方式或倍率变化清空已排队的合成帧。切换超分或插帧时，已开启的 TrueHDR 必须保持生效（ISSUE-029）。
 
 ### 3.4 跨模块数据契约
 
@@ -110,6 +110,7 @@ CLI headless 路径按命令需求初始化 CLI 能力和媒体资源。WebUI �
 - UI 显示的处理顺序必须与真正执行的算子顺序一致。
 - 生成计划前校验算子能力、输入/输出像素格式、尺寸、帧率、色彩域与资源需求；界面展示校验结果、能力状态和可选拓扑，并为每项状态提供明确原因。
 - 各后端通过顺序验证后，再开放对应的拖动交互并显示实际执行顺序。
+- 注记（负责人 D-11 裁决，Phase 16）：管线卡片顺序的调整在播放中同步生效（B4 按字面解释）。当前播放链尚未消费该顺序，实现差距由 TODO W-8 跟踪。
 
 **Frame Descriptor**：
 
@@ -188,13 +189,13 @@ ABI 版本、布局与导出以当前 shim 头文件为准；源文件、loader�
 ### 5.2 参数与 WebUI
 
 - WebUI 配色由 <code>data-theme</code>（位于 <code>html</code> 元素）选择，取值为 graphite（默认）、cinema、daylight、midnight；选择存于本地存储键 <code>cinertx.webui.theme</code>；名称与标签经 schema i18n（<code>WuiTheme*</code>）输出。
-- 前端经 <code>webui/server.py</code> 的 <code>/api/schema</code>（内部调用 <code>CineRTX --schema-json</code>）读取由 <code>kParamDescriptors</code> 导出的字段名、默认值、类型、范围和 CLI flag。
+- 前端经 C++ 内嵌服务的 <code>/api/schema</code>（内部调用 <code>CineRTX --schema-json</code>）读取由 <code>kParamDescriptors</code> 导出的字段名、默认值、类型、范围和 CLI flag。
 - 前端不内置静态文案或默认值副本：界面文本与默认值只来自 schema 导出的 <code>i18n</code> 与默认值数据，不回退到静态文案。WebUI 服务启动时以 <code>--schema-json</code> 校验引擎 schema（须含 <code>params</code> 与 <code>i18n</code>），校验失败则拒绝启动。浏览器端 schema 加载完成前界面主体保持隐藏；加载失败时仅显示错误横幅，不显示键名。
 - <code>CineRTX --schema-json</code> 是 CLI/WebUI 当前 schema 与默认值的机器接口；接口演进时，同一交付同步更新 JSON 键、枚举值、状态 token 和全部消费者。
-- WebUI 浏览器通过 <code>webui/server.py</code> 提供的 HTTP API（<code>/api/schema</code>、<code>/api/state</code>）与 SSE 事件消费引擎导出的契约；Profile 校验、Job 状态机和媒体默认值统一由核心实现。
+- WebUI 浏览器通过内嵌 C++ 服务（<code>src/web/webui_server.cpp</code>）提供的 HTTP API（<code>/api/schema</code>、<code>/api/state</code>）与 SSE 事件消费引擎导出的契约；Profile 校验、Job 状态机和媒体默认值统一由核心实现。
 - 状态 JSON 的所有权按 <code>webui/README.md</code> 中的 API 划分；单字段变更经对应 API 处理，状态写入由单一所有者串行协调。
 - 播放增强挡位不列入 <code>kParamDescriptors</code>：默认值、枚举与标签由 <code>include/rtx/playback_enhance.h</code> 的 <code>exportPlayerSchemaJson()</code> 导出为 <code>--schema-json</code> 的 <code>player</code> 对象，与转码 Profile 字段分离；转码作业忽略这些字段。WebUI 播放面板的挡位控件只读 schema 中的枚举与标签。
-- WebUI 播放器只提供插帧挡位（<code>player_interp</code>、<code>player_interp_factor</code>）。VSR 与 TrueHDR 不在 WebUI 实现，由 Chrome 播放器的 RTX 功能承担，WebUI 不写相关逻辑。当前 WebUI 仍以 <code>/api/player/frame</code> 的 BMP 轮询（约 4 fps）呈现，与该目标不符，改造待 TODO P-3c 立项。
+- WebUI 播放器只提供插帧挡位（<code>player_interp</code>、<code>player_interp_factor</code>）。VSR 与 TrueHDR 不在 WebUI 实现，由 Chrome 播放器的 RTX 功能承担，WebUI 不写相关逻辑。画面通过 <code>GET /api/v1/stream/latest_frame.jpg</code> 提供 JPEG 帧（<code>src/web/webui_server.cpp</code>、<code>webui/app.js</code>）；TODO P-3c 的其余改造范围见该条目。
 ## 6. 构建与验收规约
 
 - 构建、测试、静态审计与发布检查按当前 CMake、Preset 和 CI 配置执行；适用阈值、脚本参数、目标名与平台矩阵由这些配置维护，阶段施工清单记录任务需要的执行命令和快照。

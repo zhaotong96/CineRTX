@@ -558,20 +558,26 @@ int runSessionStdio(Logger& logger, LanguageState& language) {
             logLevelName(level), cli::escapeJson(std::string(msg))) << std::flush;
     });
 
-    std::mutex in_mutex;
-    std::condition_variable in_cv;
-    std::vector<std::string> job_lines;
-    std::atomic<bool> cancel_flag{false};
-    std::atomic<bool> stdin_eof{false};
+    // The stdin reader is detached and may outlive this frame, so it holds shared ownership of its state.
+    auto in_mutex_p = std::make_shared<std::mutex>();
+    auto in_cv_p = std::make_shared<std::condition_variable>();
+    auto job_lines_p = std::make_shared<std::vector<std::string>>();
+    auto cancel_flag_p = std::make_shared<std::atomic<bool>>(false);
+    auto stdin_eof_p = std::make_shared<std::atomic<bool>>(false);
+    std::atomic<bool>& cancel_flag = *cancel_flag_p;
 
-    std::thread stdin_reader([&]() {
+    std::thread stdin_reader([in_mutex_p, in_cv_p, job_lines_p, cancel_flag_p, stdin_eof_p, &logger]() {
+        auto& in_mutex = *in_mutex_p;
+        auto& in_cv = *in_cv_p;
+        auto& job_lines = *job_lines_p;
+        auto& stdin_eof = *stdin_eof_p;
         std::string line;
         while (std::getline(std::cin, line)) {
             std::string trimmed = std::string(rtx::str::trimAscii(line));
             if (trimmed.empty()) continue;
             if (trimmed == "cancel" || trimmed == "stop" ||
                 (trimmed.find("\"action\"") != std::string::npos && trimmed.find("cancel") != std::string::npos)) {
-                cancel_flag.store(true, std::memory_order_release);
+                cancel_flag_p->store(true, std::memory_order_release);
                 logInfo(logger, "Received cooperative cancel signal over session-stdio");
                 continue;
             }
@@ -586,6 +592,10 @@ int runSessionStdio(Logger& logger, LanguageState& language) {
     });
     stdin_reader.detach();
 
+    auto& in_mutex = *in_mutex_p;
+    auto& in_cv = *in_cv_p;
+    auto& job_lines = *job_lines_p;
+    auto& stdin_eof = *stdin_eof_p;
     int last_exit_code = 0;
     for (;;) {
         std::string payload_line;

@@ -2,15 +2,14 @@
 
 - 发布人：监督者（主管工程师）
 - 执行人：工程师
-- 性质：只调研，不改产品代码，不提交，不推送
-- 交付：`docs/phase16/02_Phase16_调研结果.md`（见第 5 节格式）
+- 性质：按 `docs/phase16/02_从现代 C++ 改造走向可持续的架构健康度.md` §15.1 的顺序 A1→A6 施工。允许修改产品代码，每步须构建与测试验证。不提交，不推送
+- 交付：每步一份报告 `docs/phase16/16_Phase16_A{n}_施工报告.md`（格式见第 5 节，"调研结果"改为"施工结果"）
 
 ## 1. 背景与目的
 
-Phase 15 已接受（`origin/main@41344bc`）。Phase 16 的范围中，有一批任务的实现路径尚未确定（根因未知、可行性未知、或需要先取证）。本任务单要求先做调研，监督者据调研结果决定施工方案，再分派实现。
+Phase 15 已接受（`origin/main@41344bc`）。Phase 16 的范围中，有一批任务的实现路径尚未确定。本任务单按 02 号 §15.1 的 A1→A6 顺序推进：先取证或核实，再施工。A0 已完成（R9、R10 改为残留核验）。
 
 本阶段不做以下事情：
-- 修改 `src/`、`include/`、`cmake/`、`tests/`、`webui/`、`locales/` 中的任何文件。
 - 执行 `git` 写操作（`add`、`commit`、`checkout`、`reset`、`stash`、`push`、`tag`）。`git` 只读命令（`log`、`show`、`diff`、`status`、`ls-tree`）允许。
 - 新增脚本文件。SPEC §2.1 只允许 `build.bat`、`cmake/*.cmake`、`webui/app.js`。
 - 新增 C++ 类型。`cmake/AuditTypes.cmake` 当前为 34/35，只剩 1 个余量，调研阶段不得占用。
@@ -71,17 +70,20 @@ Phase 15 已接受（`origin/main@41344bc`）。Phase 16 的范围中，有一�
 - 要做的：逐条核对 TODO P-9 中列出的缺陷（路径与行号），确认仍然存在或已修复；对 P-10 中的死代码候选做引用检索。
 - 完成判据：每条给出"存在 / 已修复 / 不成立"，附证据。
 
-### R9 — D-3 WebUI 迁移到单一 C++ 可执行体的方案选型
-- 问题：`webui/server.py` 不在脚本白名单内，需要迁移（TODO D-3）。
+### R9 — D-3 WebUI 残留核验（A0 修订：原"迁移方案选型"已作废）
+- 背景：`webui/server.py` 已删除，HTTP/SSE 桥由 `src/web/webui_server.cpp` / `.h` 与 `CineRTX.exe --webui` 提供（`webui/README.md` 有记载）。原选型任务不再适用。
 - 要做的：
-  1. 列出 `webui/server.py` 的全部路由、SSE 事件与状态文件（`webui/state.json`）读写点。
-  2. 评估 C++ 内嵌 HTTP 方案：候选不超过 3 个。每个候选写清：许可证、是否符合 SPEC §2.2 依赖规则、新增依赖的体积、是否需要新的 submodule。
-- 完成判据：路由清单、候选对比表、推荐一个方案并写明理由（但不实施）。
+  1. 核实 `webui/server.py` 不存在，`src/web/` 下是 C++ 实现。
+  2. 列出 `webui/` 与 `src/web/` 中残留的 Python 引用（脚本、文档、CI、`docs/SPEC.md` §3.1、§5.2）。
+  3. 核对 `webui/state.json` 的读写点（C++ 侧）。
+- 完成判据：残留清单（路径:行号），以及 SPEC §3.1、§5.2 与代码不一致的条目列表。不做选型，不改代码。
 
-### R10 — P-11 Linux 代码与 CMake 清理清单
-- 问题：仓库内仍有 Linux 分支与 CI 作业（TODO P-11）。
-- 要做的：列出所有 Linux 专用源码文件、`CMakeLists.txt` 与 `cmake/` 中的 Linux 分支、`.github/workflows/ci.yml` 中的 Linux 作业；给出每处的行号。
-- 完成判据：清单完整，并附"删除后是否影响 Windows 构建"的判断依据。
+### R10 — P-11 Linux 残留核验（A0 修订：原"清理清单"已作废）
+- 背景：当前 CI 仅 Windows（MSVC 与 Zig），`CMakePresets.json` 仅 Windows 预设；Phase 14 执行报告记录 P-11 已完成。
+- 要做的：
+  1. 在 `src/`、`include/`、`cmake/`、`tests/`、`CMakeLists.txt`、`.github/workflows/` 中检索 `__linux__`、`if(UNIX)`、`posix`、`unistd` 等，列出命中。
+  2. 区分 CineRTX 自身代码与 `third_party/` 中的第三方头文件（第三方命中不计入）。
+- 完成判据：若 CineRTX 自身无命中，结论为"P-11 已完成"；若有命中，逐条列出行号。
 
 ### R11 — G-6 nvcc 评估（纯文献与配置调研）
 - 问题：是否引入 nvcc 构建 PTX（TODO G-6）。

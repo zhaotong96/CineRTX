@@ -560,7 +560,12 @@ bool nvofRun(RtxNgxBridge& bridge, void* stream, uint64_t* out_fwd_flow, uint64_
 
 namespace {
 
+// Bridge creation can run on several threads at once (GUI playback, job workers, WebUI
+// playback), and the RTX Video SDK reports its last create error process-wide. The text is
+// guarded, and the C ABI's const char* points at a per-thread copy.
+std::mutex g_bridge_error_mutex;
 std::string g_last_bridge_create_error;
+thread_local std::string g_bridge_error_text;
 
 constexpr const char* kSdkMissingDiagnostic =
     "rtx_ngx_bridge: the RTX Video SDK (linked nvsdk_ngx_s.lib plus "
@@ -841,7 +846,10 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_create(const RtxNgxBridgeCon
     std::string ngx_error;
     if (!impl->ngx->create(*impl->interop, *config, &ngx_error)) {
         impl->error = "rtx_ngx_bridge: NGX evaluator creation failed: " + ngx_error;
-        g_last_bridge_create_error = impl->error;
+        {
+            std::lock_guard<std::mutex> lock(g_bridge_error_mutex);
+            g_last_bridge_create_error = impl->error;
+        }
         return impl->interop->pollDeviceLost(nullptr) ? RTX_ERR_DEVICE_LOST : RTX_ERR_NGX;
     }
 #endif
@@ -855,7 +863,10 @@ RTX_SHIM_API void RTX_SHIM_CALL rtx_ngx_bridge_destroy(RtxNgxBridge* bridge) { d
 
 RTX_SHIM_API const char* RTX_SHIM_CALL rtx_ngx_bridge_last_error(RtxNgxBridge* bridge) {
     if (!bridge) {
-        return g_last_bridge_create_error.empty() ? kSdkMissingDiagnostic : g_last_bridge_create_error.c_str();
+        std::lock_guard<std::mutex> lock(g_bridge_error_mutex);
+        g_bridge_error_text =
+            g_last_bridge_create_error.empty() ? kSdkMissingDiagnostic : g_last_bridge_create_error;
+        return g_bridge_error_text.c_str();
     }
     return bridge->error.c_str();
 }

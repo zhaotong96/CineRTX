@@ -236,7 +236,7 @@ RTX_TEST(rife_four_phase_monotonic_progression) {
     rtx_ngx::nv_cuda::NvCudaDriver driver{};
     driver.load();
     if (!rtx_ngx::isRifePackAvailable(driver)) {
-        std::printf("[SKIP-GPU] rife_four_phase_monotonic_progression: no sm_70+ CUDA device (JIT unavailable)\n");
+        RTX_SKIP("[SKIP-GPU] rife_four_phase_monotonic_progression: no sm_70+ CUDA device (JIT unavailable)\n");
         return;
     }
 
@@ -510,7 +510,7 @@ RTX_TEST(rife_fp16_roundtrip_and_cache_progression) {
     rtx_ngx::nv_cuda::NvCudaDriver driver{};
     driver.load();
     if (!rtx_ngx::isRifePackAvailable(driver)) {
-        std::printf("[SKIP-GPU] rife_fp16_roundtrip_and_cache_progression: no sm_70+ CUDA device (JIT unavailable)\n");
+        RTX_SKIP("[SKIP-GPU] rife_fp16_roundtrip_and_cache_progression: no sm_70+ CUDA device (JIT unavailable)\n");
         return;
     }
 
@@ -810,14 +810,14 @@ RTX_TEST(rife_real_engine_1080p_fg_first_to_4k_120fps) {
     }
     TestCudaDriver cuda{};
     if (engine_path.empty() || !cuda.load() || cuda.init(0) != 0) {
-        std::printf("[SKIP-GPU] rife_real_engine_1080p_fg_first_to_4k_120fps: real wide engine or CUDA unavailable\n");
+        RTX_SKIP("[SKIP-GPU] rife_real_engine_1080p_fg_first_to_4k_120fps: real wide engine or CUDA unavailable\n");
         return;
     }
     int device = 0;
     char luid[8] = {};
     unsigned int node_mask = 0;
     if (cuda.device_get(&device, 0) != 0 || cuda.device_get_luid(luid, &node_mask, device) != 0) {
-        std::printf("[SKIP-GPU] rife_real_engine_1080p_fg_first_to_4k_120fps: CUDA device LUID unavailable\n");
+        RTX_SKIP("[SKIP-GPU] rife_real_engine_1080p_fg_first_to_4k_120fps: CUDA device LUID unavailable\n");
         return;
     }
 
@@ -857,7 +857,7 @@ RTX_TEST(rife_real_engine_1080p_fg_first_to_4k_120fps) {
         cfg.reserved[0] = 1u;
 
         if (bridge.create(&cfg, &raw_bridge) != RTX_OK || raw_bridge == nullptr) {
-            std::printf("[SKIP-GPU] rife_real_engine_1080p_fg_first_to_4k_120fps: bridge.create skipped (%s)\n",
+            RTX_SKIP("[SKIP-GPU] rife_real_engine_1080p_fg_first_to_4k_120fps: bridge.create skipped (%s)\n",
                         bridge.lastError(nullptr));
             break;
         }
@@ -873,7 +873,7 @@ RTX_TEST(rife_real_engine_1080p_fg_first_to_4k_120fps) {
         const int32_t init_rc = bridge.initRifeEx(
             raw_bridge, engine_path.string().c_str(), &rife_cfg, &trt_peak_bytes);
         if (init_rc != RTX_OK) {
-            std::printf("[SKIP-GPU] rife_real_engine_1080p_fg_first_to_4k_120fps: initRifeEx skipped (%s)\n",
+            RTX_SKIP("[SKIP-GPU] rife_real_engine_1080p_fg_first_to_4k_120fps: initRifeEx skipped (%s)\n",
                         bridge.lastError(raw_bridge));
             break;
         }
@@ -987,14 +987,14 @@ RTX_TEST(rife_no_preview_ring_stream_isolation_soak) {
     rtx_ngx::nv_cuda::NvCudaDriver driver{};
     driver.load();
     if (!rtx_ngx::isRifePackAvailable(driver) || !cuda.load() || cuda.init(0) != 0) {
-        std::printf("[SKIP-GPU] rife_no_preview_ring_stream_isolation_soak: CUDA/PTX unavailable\n");
+        RTX_SKIP("[SKIP-GPU] rife_no_preview_ring_stream_isolation_soak: CUDA/PTX unavailable\n");
         return;
     }
     int device = 0;
     char luid[8] = {};
     unsigned int node_mask = 0;
     if (cuda.device_get(&device, 0) != 0 || cuda.device_get_luid(luid, &node_mask, device) != 0) {
-        std::printf("[SKIP-GPU] rife_no_preview_ring_stream_isolation_soak: LUID unavailable\n");
+        RTX_SKIP("[SKIP-GPU] rife_no_preview_ring_stream_isolation_soak: LUID unavailable\n");
         return;
     }
 

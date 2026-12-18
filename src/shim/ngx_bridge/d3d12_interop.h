@@ -46,7 +46,6 @@ public:
 
     bool import_fence_semaphore(std::string* error);
     bool semaphore_ready() const noexcept { return external_semaphore_ != nullptr; }
-    void* fence_shared_handle() const noexcept { return fence_shared_handle_; }
 
     bool fence_signal_cuda(void* cuda_stream, uint64_t value, std::string* error);
     bool fence_wait_cuda(void* cuda_stream, uint64_t value, std::string* error);
@@ -60,11 +59,9 @@ public:
                               std::string* error);
     bool deviceLost() const noexcept { return device_lost_; }
     bool pollDeviceLost(std::string* error);
-    bool adapterRemovalDeclared() const noexcept { return adapter_removal_declared_; }
 
     bool create_pack_stream(std::string* error);
     void* pack_stream() const noexcept { return pack_stream_; }
-    bool packStreamHighPriority() const noexcept { return pack_stream_high_priority_; }
 
     bool alloc_pitched(uint64_t* device_ptr, size_t* pitch, size_t width_bytes, size_t rows,
                        std::string* error);

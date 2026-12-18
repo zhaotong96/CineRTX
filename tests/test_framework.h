@@ -8,6 +8,8 @@
 #pragma once
 
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <exception>
 #include <iostream>
 #include <sstream>
@@ -23,6 +25,27 @@ struct Context {
 };
 
 using TestFunction = void (*)(Context&);
+
+// Skips are recorded in a runner-visible log instead of silently returning.
+// A skipped test is reported as SKIPPED, never as PASS, and does not fail.
+inline std::vector<std::string>& skipLog() {
+    static std::vector<std::string> log;
+    return log;
+}
+
+inline void skipf(const char* format, ...) {
+    char buffer[1024];
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(buffer, sizeof buffer, format, args);
+    va_end(args);
+    std::string text(buffer);
+    while (!text.empty() && text.back() == '\n') {
+        text.pop_back();
+    }
+    std::cout << text << '\n';
+    skipLog().push_back(text);
+}
 
 struct TestCase {
     std::string name;
@@ -106,6 +129,8 @@ inline void checkNear(Context& context, const char* file, int line, const char* 
     static void name(::rtx::test::Context& rtx_test_context);                       \
     static ::rtx::test::Registrar name##_registrar(#name, &name);                   \
     static void name(::rtx::test::Context& rtx_test_context)
+
+#define RTX_SKIP(...) ::rtx::test::skipf(__VA_ARGS__)
 
 #define RTX_CHECK(expression)                                                       \
     do {                                                                            \

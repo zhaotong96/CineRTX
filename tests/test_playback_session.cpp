@@ -423,7 +423,7 @@ RTX_TEST(playback_gear_change_rebuilds_under_hold) {
     rtx::Logger logger = rtx::makeLogger();
     Result<std::shared_ptr<PlaybackPipeline>> created = PlaybackPipeline::create(logger, opened.value(), {}, gears, false);
     if (!created.has_value()) {
-        std::printf("[SKIP-GPU] gear_change_under_hold: pipeline unavailable (%s)\n",
+        RTX_SKIP("[SKIP-GPU] gear_change_under_hold: pipeline unavailable (%s)\n",
                     created.error().message.c_str());
         return;
     }
@@ -432,7 +432,7 @@ RTX_TEST(playback_gear_change_rebuilds_under_hold) {
     Result<std::unique_ptr<MediaPlaybackSession>> session_result =
         MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), pipeline->sink(), options);
     if (!session_result.has_value()) {
-        std::printf("[SKIP-GPU] gear_change_under_hold: NVDEC session unavailable (%s)\n",
+        RTX_SKIP("[SKIP-GPU] gear_change_under_hold: NVDEC session unavailable (%s)\n",
                     session_result.error().message.c_str());
         return;
     }
@@ -544,13 +544,13 @@ RTX_TEST(playback_p010_interpolation_keeps_ten_bits) {
     std::string shim_err;
     RtxDiagnostics diag{};
     if (!shim.open(&shim_err) || shim.probe(&diag) != RTX_OK) {
-        std::printf("[SKIP-GPU] p010_interpolation: rtx_shim unavailable\n");
+        RTX_SKIP("[SKIP-GPU] p010_interpolation: rtx_shim unavailable\n");
         return;
     }
     NgxRemasterBridge loader;
     std::string bridge_err;
     if (!loader.open(&bridge_err) || !loader.hasPlaybackPackApi() || !loader.hasInterpP010ExApi()) {
-        std::printf("[SKIP-GPU] p010_interpolation: rtx_ngx_bridge P010 interpolation ABI unavailable\n");
+        RTX_SKIP("[SKIP-GPU] p010_interpolation: rtx_ngx_bridge P010 interpolation ABI unavailable\n");
         return;
     }
     RtxNgxBridgeConfig cfg{};
@@ -563,7 +563,7 @@ RTX_TEST(playback_p010_interpolation_keeps_ten_bits) {
     cfg.reserved[0] = 1u;
     RtxNgxBridge* bridge = nullptr;
     if (loader.create(&cfg, &bridge) != RTX_OK || bridge == nullptr) {
-        std::printf("[SKIP-GPU] p010_interpolation: headless bridge create unavailable\n");
+        RTX_SKIP("[SKIP-GPU] p010_interpolation: headless bridge create unavailable\n");
         return;
     }
     constexpr uint32_t kW = 64u;
@@ -591,7 +591,7 @@ RTX_TEST(playback_p010_interpolation_keeps_ten_bits) {
     };
     std::uint64_t y_first = 0, uv_first = 0;
     if (!upload(341u, 682u, &y_first, &uv_first)) {
-        std::printf("[SKIP-GPU] p010_interpolation: uploadFrame unavailable\n");
+        RTX_SKIP("[SKIP-GPU] p010_interpolation: uploadFrame unavailable\n");
         loader.releaseBridge(bridge);
         return;
     }
@@ -634,14 +634,14 @@ RTX_TEST(playback_p010_warp_follows_texture) {
     std::string shim_err;
     RtxDiagnostics diag{};
     if (!shim.open(&shim_err) || shim.probe(&diag) != RTX_OK) {
-        std::printf("[SKIP-GPU] p010_warp_texture: rtx_shim unavailable\n");
+        RTX_SKIP("[SKIP-GPU] p010_warp_texture: rtx_shim unavailable\n");
         return;
     }
     NgxRemasterBridge loader;
     std::string bridge_err;
     if (!loader.open(&bridge_err) || !loader.hasPlaybackPackApi() || !loader.hasInterpP010ExApi() ||
         !loader.hasBlockSadApi()) {
-        std::printf("[SKIP-GPU] p010_warp_texture: rtx_ngx_bridge P010 interpolation ABI unavailable\n");
+        RTX_SKIP("[SKIP-GPU] p010_warp_texture: rtx_ngx_bridge P010 interpolation ABI unavailable\n");
         return;
     }
     RtxNgxBridgeConfig cfg{};
@@ -654,7 +654,7 @@ RTX_TEST(playback_p010_warp_follows_texture) {
     cfg.reserved[0] = 1u;
     RtxNgxBridge* bridge = nullptr;
     if (loader.create(&cfg, &bridge) != RTX_OK || bridge == nullptr) {
-        std::printf("[SKIP-GPU] p010_warp_texture: headless bridge create unavailable\n");
+        RTX_SKIP("[SKIP-GPU] p010_warp_texture: headless bridge create unavailable\n");
         return;
     }
     constexpr std::uint32_t kW = 64u;
@@ -961,7 +961,7 @@ RTX_TEST(playback_wasapi_shared_mode_master_clock) {
 #if defined(_WIN32)
     Result<std::unique_ptr<WasapiAudioOutput>> created = WasapiAudioOutput::create();
     if (!created.has_value()) {
-        std::printf("[SKIP-AUDIO] playback_wasapi_shared_mode_master_clock: no render endpoint (%s)\n",
+        RTX_SKIP("[SKIP-AUDIO] playback_wasapi_shared_mode_master_clock: no render endpoint (%s)\n",
                     created.error().message.c_str());
         return;
     }
@@ -1033,7 +1033,7 @@ RTX_TEST(playback_wasapi_shared_mode_master_clock) {
         RTX_CHECK(!audio->write(ragged).has_value());
     }
 #else
-    std::printf("[SKIP-AUDIO] playback_wasapi_shared_mode_master_clock: WASAPI is Windows-only\n");
+    RTX_SKIP("[SKIP-AUDIO] playback_wasapi_shared_mode_master_clock: WASAPI is Windows-only\n");
 #endif
 }
 RTX_TEST(playback_session_native_decode_h264_hevc_av1) {
@@ -1060,7 +1060,7 @@ RTX_TEST(playback_session_native_decode_h264_hevc_av1) {
         Result<std::unique_ptr<MediaPlaybackSession>> created =
             MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), sink.asSink(), options);
         if (!created.has_value()) {
-            std::printf("[SKIP-GPU] %s: NVDEC session unavailable (%s)\n", names[index],
+            RTX_SKIP("[SKIP-GPU] %s: NVDEC session unavailable (%s)\n", names[index],
                         created.error().message.c_str());
             continue;
         }
@@ -1181,7 +1181,7 @@ RTX_TEST(playback_session_native_decode_h264_hevc_av1) {
     Result<std::unique_ptr<MediaPlaybackSession>> corrupt_session = MediaPlaybackSession::create(
         logger, std::move(corrupt_demuxer), corrupt_opened.value(), corrupt_sink.asSink(), corrupt_options);
     if (!corrupt_session.has_value()) {
-        std::printf("[SKIP-GPU] corruption injection: NVDEC session unavailable (%s)\n",
+        RTX_SKIP("[SKIP-GPU] corruption injection: NVDEC session unavailable (%s)\n",
                     corrupt_session.error().message.c_str());
         return;
     }
@@ -1193,7 +1193,7 @@ RTX_TEST(playback_session_native_decode_h264_hevc_av1) {
                 corrupt_session.value()->state() == PlaybackState::Ended ? 1 : 0);
 
     if (!any_ran) {
-        std::printf("[SKIP-GPU] playback_session_native_decode_h264_hevc_av1: no NVDEC host\n");
+        RTX_SKIP("[SKIP-GPU] playback_session_native_decode_h264_hevc_av1: no NVDEC host\n");
     }
 }
 RTX_TEST(playback_session_fence_gated_slot_retirement) {
@@ -1210,7 +1210,7 @@ RTX_TEST(playback_session_fence_gated_slot_retirement) {
     Result<std::unique_ptr<MediaPlaybackSession>> created =
         MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), sink.asSink(), options);
     if (!created.has_value()) {
-        std::printf("[SKIP-GPU] fence retirement: NVDEC session unavailable (%s)\n",
+        RTX_SKIP("[SKIP-GPU] fence retirement: NVDEC session unavailable (%s)\n",
                     created.error().message.c_str());
         return;
     }
@@ -1260,7 +1260,7 @@ RTX_TEST(playback_session_paused_step_waits_for_fence) {
     Result<std::unique_ptr<MediaPlaybackSession>> created =
         MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), sink.asSink(), options);
     if (!created.has_value()) {
-        std::printf("[SKIP-GPU] paused step fence wait: NVDEC session unavailable (%s)\n",
+        RTX_SKIP("[SKIP-GPU] paused step fence wait: NVDEC session unavailable (%s)\n",
                     created.error().message.c_str());
         return;
     }
@@ -1302,13 +1302,13 @@ RTX_TEST(playback_session_2d_preview_ring_integrity) {
     std::string shim_err;
     RtxDiagnostics diag{};
     if (!shim.open(&shim_err) || shim.probe(&diag) != RTX_OK) {
-        std::printf("[SKIP-GPU] 2d_preview_ring_integrity: rtx_shim unavailable\n");
+        RTX_SKIP("[SKIP-GPU] 2d_preview_ring_integrity: rtx_shim unavailable\n");
         return;
     }
     NgxRemasterBridge loader;
     std::string bridge_err;
     if (!loader.open(&bridge_err) || !loader.hasPlaybackPackApi() || !loader.hasBorrowPreviewApi()) {
-        std::printf("[SKIP-GPU] 2d_preview_ring_integrity: rtx_ngx_bridge unavailable\n");
+        RTX_SKIP("[SKIP-GPU] 2d_preview_ring_integrity: rtx_ngx_bridge unavailable\n");
         return;
     }
     // Start with small 64x64 ring to verify Doc 47 Invariant 1 dynamic reallocation on 1920x1080 pack.
@@ -1322,7 +1322,7 @@ RTX_TEST(playback_session_2d_preview_ring_integrity) {
     cfg.reserved[0] = 1u;
     RtxNgxBridge* bridge = nullptr;
     if (loader.create(&cfg, &bridge) != RTX_OK || bridge == nullptr) {
-        std::printf("[SKIP-GPU] 2d_preview_ring_integrity: headless bridge create unavailable\n");
+        RTX_SKIP("[SKIP-GPU] 2d_preview_ring_integrity: headless bridge create unavailable\n");
         return;
     }
     constexpr uint32_t kW = 1920u;
@@ -1335,7 +1335,7 @@ RTX_TEST(playback_session_2d_preview_ring_integrity) {
                                             &y_dev, &uv_dev);
     if (up != RTX_OK) {
         loader.releaseBridge(bridge);
-        std::printf("[SKIP-GPU] 2d_preview_ring_integrity: uploadFrame unavailable\n");
+        RTX_SKIP("[SKIP-GPU] 2d_preview_ring_integrity: uploadFrame unavailable\n");
         return;
     }
     const int32_t packed = loader.playbackPack(bridge, y_dev, uv_dev, kW, kW, kW, kH,
@@ -1391,7 +1391,7 @@ RTX_TEST(playback_session_2d_preview_ring_integrity) {
     // primary-context reference, so a successor bridge must still pack with the cached kernels.
     RtxNgxBridge* successor = nullptr;
     if (loader.create(&cfg, &successor) != RTX_OK || successor == nullptr) {
-        std::printf("[SKIP-GPU] 2d_preview_ring_integrity: successor bridge create unavailable\n");
+        RTX_SKIP("[SKIP-GPU] 2d_preview_ring_integrity: successor bridge create unavailable\n");
         return;
     }
     uint64_t y_again = 0, uv_again = 0;
@@ -1456,7 +1456,7 @@ RTX_TEST(playback_output_records_fragmented_mp4) {
     Result<std::shared_ptr<PlaybackPipeline>> created =
         PlaybackPipeline::create(logger, opened.value(), {}, gears, false);
     if (!created.has_value()) {
-        std::printf("[SKIP-GPU] play_output: pipeline unavailable (%s)\n", created.error().message.c_str());
+        RTX_SKIP("[SKIP-GPU] play_output: pipeline unavailable (%s)\n", created.error().message.c_str());
         return;
     }
     std::shared_ptr<PlaybackPipeline> pipeline = std::move(created.value());
@@ -1468,7 +1468,7 @@ RTX_TEST(playback_output_records_fragmented_mp4) {
     Result<std::unique_ptr<MediaPlaybackSession>> session_result =
         MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), pipeline->sink(), options);
     if (!session_result.has_value()) {
-        std::printf("[SKIP-GPU] play_output: NVDEC session unavailable (%s)\n",
+        RTX_SKIP("[SKIP-GPU] play_output: NVDEC session unavailable (%s)\n",
                     session_result.error().message.c_str());
         return;
     }
@@ -1528,7 +1528,7 @@ RTX_TEST(playback_pause_resume_does_not_trip_the_governor) {
     rtx::Logger logger = rtx::makeLogger();
     Result<std::shared_ptr<PlaybackPipeline>> created = PlaybackPipeline::create(logger, opened.value(), {}, gears, false);
     if (!created.has_value()) {
-        std::printf("[SKIP-GPU] pause_resume_governor: pipeline unavailable (%s)\n",
+        RTX_SKIP("[SKIP-GPU] pause_resume_governor: pipeline unavailable (%s)\n",
                     created.error().message.c_str());
         return;
     }
@@ -1537,7 +1537,7 @@ RTX_TEST(playback_pause_resume_does_not_trip_the_governor) {
     Result<std::unique_ptr<MediaPlaybackSession>> session_result =
         MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), pipeline->sink(), options);
     if (!session_result.has_value()) {
-        std::printf("[SKIP-GPU] pause_resume_governor: NVDEC session unavailable (%s)\n",
+        RTX_SKIP("[SKIP-GPU] pause_resume_governor: NVDEC session unavailable (%s)\n",
                     session_result.error().message.c_str());
         return;
     }

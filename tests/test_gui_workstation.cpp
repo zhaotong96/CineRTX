@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -431,7 +432,7 @@ RTX_TEST(gui_preview_viewport_composition_swapchain_live) {
         RTX_CHECK(!vp_res->deviceLost());
         if (vp_res->lastPresentSkipped()) {
             // Session 0 / no DWM: CreateSwapChainForComposition is unavailable in this environment.
-            std::printf("[SKIP-ENV] composition swap chain unavailable in this session; present assertions skipped\n");
+            RTX_SKIP("[SKIP-ENV] composition swap chain unavailable in this session; present assertions skipped\n");
         } else {
             RTX_CHECK(vp_res->waitForGpuIdle(2000).has_value());
             RTX_CHECK_EQ((*flags)[0].load(std::memory_order_acquire), 0u);
@@ -645,21 +646,45 @@ RTX_TEST(gui_job_queue_concurrent_pool_and_vram_retry_gate) {
     std::atomic<int> active{0};
     std::atomic<int> peak{0};
     std::atomic<int> calls{0};
+    // Deterministic handshake: no polling sleeps.  Windows rounds sleep_for(1ms)
+    // up to the ~15.6ms timer tick, which made the old spin last ~62s and miss
+    // the peer's short runner window.
+    std::mutex gate_mutex;
+    std::condition_variable gate_cv;
+    int ever_entered = 0;
+    bool oom_returned = false;
+    bool retry_entered = false;
+    auto wait_gate = [&](auto predicate, std::chrono::milliseconds bound) {
+        std::unique_lock<std::mutex> lock(gate_mutex);
+        gate_cv.wait_for(lock, bound, predicate);
+    };
     auto runner = [&](const rtx::HwTranscodeOptions& opts) -> rtx::Result<rtx::HwTranscodeReport> {
         const int call = calls.fetch_add(1);
         const int now = active.fetch_add(1) + 1;
         int prior = peak.load();
         while (now > prior && !peak.compare_exchange_weak(prior, now)) {
         }
+        {
+            std::lock_guard<std::mutex> lock(gate_mutex);
+            ++ever_entered;
+        }
+        gate_cv.notify_all();
         if (call == 0) {
-            // Hold the first job until the second worker entered, so the simulated
-            // OOM below always has a running peer: the retry gate is deterministic.
-            for (int spin = 0; spin < 4000 && active.load() < 2; ++spin) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
-            // Keep the peer alive past the OOM decision.
-            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            // Hold the first job until the peer entered, the simulated OOM was
+            // returned and the retry entered: the retry gate therefore always
+            // observes a running peer.  The bounds are liveness guards only;
+            // the assertions below still decide pass/fail.
+            wait_gate([&] { return ever_entered >= 2; }, std::chrono::seconds(5));
+            wait_gate([&] { return oom_returned; }, std::chrono::seconds(5));
+            wait_gate([&] { return retry_entered; }, std::chrono::seconds(5));
         } else {
+            if (call == 2) {
+                {
+                    std::lock_guard<std::mutex> lock(gate_mutex);
+                    retry_entered = true;
+                }
+                gate_cv.notify_all();
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
         {
@@ -668,6 +693,11 @@ RTX_TEST(gui_job_queue_concurrent_pool_and_vram_retry_gate) {
         }
         active.fetch_sub(1);
         if (call == 1) {
+            {
+                std::lock_guard<std::mutex> lock(gate_mutex);
+                oom_returned = true;
+            }
+            gate_cv.notify_all();
             return std::unexpected(rtx::err(rtx::ErrorCode::OutOfMemory, "simulated vram exhaustion"));
         }
         return rtx::HwTranscodeReport{};
@@ -686,7 +716,8 @@ RTX_TEST(gui_job_queue_concurrent_pool_and_vram_retry_gate) {
     RTX_REQUIRE(queue.enqueueJob({std::filesystem::path("clipA.mp4")}, profile_a).has_value());
     RTX_REQUIRE(queue.enqueueJob({std::filesystem::path("clipB.mp4")}, profile_b).has_value());
     queue.startWorker();
-    for (int spin = 0; spin < 2000 && queue.isWorkerRunning(); ++spin) {
+    const auto queue_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (queue.isWorkerRunning() && std::chrono::steady_clock::now() < queue_deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     RTX_CHECK(!queue.isWorkerRunning());
@@ -699,10 +730,15 @@ RTX_TEST(gui_job_queue_concurrent_pool_and_vram_retry_gate) {
     }
     // Each job ran with its own snapshot; exactly one job was retried after the
     // simulated out-of-memory result, and no profile crossed over.
+    std::vector<std::pair<std::string, int>> seen_snapshot;
+    {
+        std::lock_guard<std::mutex> lock(seen_mutex);
+        seen_snapshot = seen;
+    }
     int runs_a = 0;
     int runs_b = 0;
     bool mixed = false;
-    for (const auto& [input, fps] : seen) {
+    for (const auto& [input, fps] : seen_snapshot) {
         if (input == "clipA.mp4") {
             ++runs_a;
             mixed = mixed || fps != 120;
@@ -726,7 +762,8 @@ RTX_TEST(gui_job_queue_concurrent_pool_and_vram_retry_gate) {
     RTX_REQUIRE(serial.enqueueJob({std::filesystem::path("clipC.mp4")}, profile_a).has_value());
     RTX_REQUIRE(serial.enqueueJob({std::filesystem::path("clipD.mp4")}, profile_b).has_value());
     serial.startWorker();
-    for (int spin = 0; spin < 2000 && serial.isWorkerRunning(); ++spin) {
+    const auto serial_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (serial.isWorkerRunning() && std::chrono::steady_clock::now() < serial_deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     RTX_CHECK(!serial.isWorkerRunning());

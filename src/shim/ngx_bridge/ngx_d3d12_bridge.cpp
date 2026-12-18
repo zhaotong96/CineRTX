@@ -299,8 +299,6 @@ bool NgxD3D12Bridge::create(D3D12Interop& interop, const RtxNgxBridgeConfig& con
     if (!interop.flush_queue(&flush_error)) {
         return fail("NGX feature creation submission failed: " + flush_error);
     }
-    const std::string text = std::format("NGX ready: {}x{} -> {}x{}, VSR quality {}, TrueHDR {}, mid texture {}", input_width_, input_height_, output_width_, output_height_, vsr_quality_, needs_truehdr_ ? "on" : "off", needs_mid_ ? "RGBA8 4K" : "unused");
-    diagnostics_ = text;
     initialized_ = true;
     return true;
 }

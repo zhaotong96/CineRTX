@@ -57,6 +57,7 @@ int main(int argc, char** argv) {
 
     size_t run = 0;
     size_t failed = 0;
+    size_t skipped = 0;
     const auto start = std::chrono::steady_clock::now();
     for (const auto& test : cases) {
         if (!filter_text.empty()) {
@@ -69,6 +70,7 @@ int main(int argc, char** argv) {
         }
         ++run;
         rtx::test::Context context;
+        rtx::test::skipLog().clear();
         std::cout << "[ RUN      ] " << test.name << std::endl;
         try {
             test.function(context);
@@ -77,7 +79,11 @@ int main(int argc, char** argv) {
         } catch (...) {
             context.failures.push_back("uncaught unknown exception");
         }
-        if (context.failures.empty()) {
+        if (context.failures.empty() && !rtx::test::skipLog().empty()) {
+            ++skipped;
+            std::cout << "[  SKIPPED ] " << test.name << " (" << rtx::test::skipLog().size()
+                      << " skip(s))" << std::endl;
+        } else if (context.failures.empty()) {
             std::cout << "[       OK ] " << test.name << std::endl;
         } else {
             ++failed;
@@ -90,8 +96,8 @@ int main(int argc, char** argv) {
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                              std::chrono::steady_clock::now() - start)
                              .count();
-    std::cout << "[==========] " << run << " test(s) run, " << failed << " failed ("
-              << elapsed << " ms)\n";
+    std::cout << "[==========] " << run << " test(s) run, " << failed << " failed, " << skipped
+              << " skipped (" << elapsed << " ms)\n";
     if (run == 0) {
         std::cout << "[  FAILED  ] no tests matched";
         if (!filter.empty()) {

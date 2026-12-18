@@ -122,12 +122,12 @@ RTX_TEST(webui_server_serves_http_contract) {
     const std::filesystem::path engine =
         std::filesystem::path(std::wstring_view(exe_buf, length)).parent_path() / "CineRTX.exe";
     if (!std::filesystem::exists(engine)) {
-        std::printf("[SKIP-ENV] webui_server: CineRTX.exe not deployed beside rtx_tests\n");
+        RTX_SKIP("[SKIP-ENV] webui_server: CineRTX.exe not deployed beside rtx_tests\n");
         return;
     }
     WSADATA wsa{};
     if (rtx::sys::wsaStartup(MAKEWORD(2, 2), &wsa) != 0) {
-        std::printf("[SKIP-ENV] webui_server: winsock unavailable\n");
+        RTX_SKIP("[SKIP-ENV] webui_server: winsock unavailable\n");
         return;
     }
     const std::filesystem::path dir =

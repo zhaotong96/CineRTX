@@ -91,11 +91,6 @@ std::uint32_t NgxRemasterBridge::latestPreviewSlot(ActivePreviewMonitor& monitor
     NgxRemasterBridge* loader = monitorLoader(monitor).load(std::memory_order_acquire);
     return loader != nullptr ? loader->latestPublishedSlot() : 0;
 }
-std::uint64_t NgxRemasterBridge::latestPreviewGeneration(ActivePreviewMonitor& monitor) noexcept {
-    std::lock_guard<std::mutex> lock(monitorMutex(monitor));
-    NgxRemasterBridge* loader = monitorLoader(monitor).load(std::memory_order_acquire);
-    return loader != nullptr ? loader->previewGeneration() : 0u;
-}
 PreviewSlotFlags NgxRemasterBridge::previewSlotFlags(ActivePreviewMonitor& monitor) {
     std::lock_guard<std::mutex> lock(monitorMutex(monitor));
     NgxRemasterBridge* loader = monitorLoader(monitor).load(std::memory_order_acquire);
@@ -216,7 +211,6 @@ bool NgxRemasterBridge::open(std::string* error) {
         bindSym(handle_, create_, "rtx_ngx_bridge_create") &&
         bindSym(handle_, destroy_, "rtx_ngx_bridge_destroy") &&
         bindSym(handle_, remaster_, "rtx_ngx_bridge_remaster") &&
-        bindSym(handle_, get_remaster_stats_, "rtx_ngx_bridge_get_remaster_stats") &&
         bindSym(handle_, last_error_, "rtx_ngx_bridge_last_error");
     if (!core_ok) {
         error_ = "rtx_ngx_bridge is missing required C ABI exports (" + chosen_path + ")";
@@ -261,7 +255,6 @@ void NgxRemasterBridge::close() {
     create_ = nullptr;
     destroy_ = nullptr;
     remaster_ = nullptr;
-    get_remaster_stats_ = nullptr;
     last_error_ = nullptr;
     set_lut3d_ = nullptr;
     preview_buffer_ = nullptr;
@@ -297,11 +290,6 @@ RtxResult NgxRemasterBridge::remaster(RtxNgxBridge* bridge, const RtxNgxRemaster
                                       RtxNgxRemasterOutput* output,
                                       RtxNgxRemasterStats* stats) const {
     return remaster_ != nullptr ? remaster_(bridge, input, output, stats) : RTX_ERR_DLL_MISSING;
-}
-RtxResult NgxRemasterBridge::getRemasterStats(RtxNgxBridge* bridge,
-                                              RtxNgxRemasterStats* stats) const {
-    return get_remaster_stats_ != nullptr ? get_remaster_stats_(bridge, stats)
-                                          : RTX_ERR_DLL_MISSING;
 }
 RtxResult NgxRemasterBridge::setLut3d(RtxNgxBridge* bridge, const uint16_t* lut_half4_data,
                                       int32_t grid_size) const {

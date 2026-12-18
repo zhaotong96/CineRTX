@@ -121,7 +121,7 @@ RTX_TEST(rife_trt_throughput_dual_engine_gate) {
     const auto wide_path = findEngine(rtx::rifeBucketEngineFilename(rtx::RifeAspectBucket::Wide));
     const auto tall_path = findEngine(rtx::rifeBucketEngineFilename(rtx::RifeAspectBucket::Tall));
     if (wide_path.empty() || tall_path.empty()) {
-        std::fprintf(stderr,
+        RTX_SKIP(
                      "[RIFE-GATE-SKIP] wide/tall engines not present on this runner; GPU timing not executed\n");
         return;
     }
@@ -136,7 +136,7 @@ RTX_TEST(rife_trt_throughput_dual_engine_gate) {
     rtx::NgxRemasterBridge loader;
     std::string load_err;
     if (!loader.open(&load_err) || !loader.hasRifeExApi()) {
-        std::fprintf(stderr, "[RIFE-GATE-SKIP] rtx_ngx_bridge.dll unavailable: %s\n", load_err.c_str());
+        RTX_SKIP("[RIFE-GATE-SKIP] rtx_ngx_bridge.dll unavailable: %s\n", load_err.c_str());
         return;
     }
 
@@ -152,7 +152,7 @@ RTX_TEST(rife_trt_throughput_dual_engine_gate) {
 
         RtxNgxBridge* bridge = nullptr;
         if (loader.create(&bcfg, &bridge) != RTX_OK || bridge == nullptr) {
-            std::fprintf(stderr, "[RIFE-GATE-SKIP] bridge create skipped on headless host (%s)\n", tag);
+            RTX_SKIP("[RIFE-GATE-SKIP] bridge create skipped on headless host (%s)\n", tag);
             return;
         }
 

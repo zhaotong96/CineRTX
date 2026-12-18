@@ -69,6 +69,8 @@ set(RTX_GLOBAL_ALLOWLIST
 
     # -- Hardware boundary: shim DLL CUDA / TensorRT / D3D12 process state --
     "src/shim/ngx_bridge/bridge_exports.cpp|^std::string g_last_bridge_create_error$"
+    "src/shim/ngx_bridge/bridge_exports.cpp|^std::mutex g_bridge_error_mutex$"
+    "src/shim/ngx_bridge/bridge_exports.cpp|^thread_local std::string g_bridge_error_text$"
     "src/shim/ngx_bridge/d3d12_interop.cpp|^(HRESULT\\(WINAPI\\*|CUresult \\(\\*|bool g_d3d12_)"
     "src/shim/ngx_bridge/p010_pack_runtime.cpp|^(std::mutex g_mutex|NvCu[A-Za-z]+ g_[a-z0-9_]+ = nullptr|bool g_[a-z_]+ = false|std::string g_error)$"
     "src/shim/ngx_bridge/rife_pack_runtime.cpp|^(std::mutex g_mutex|NvCu[A-Za-z]+ g_[a-z0-9_]+ = nullptr|bool g_[a-z_]+ = false|std::string g_error)$"

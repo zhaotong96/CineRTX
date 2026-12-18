@@ -119,30 +119,6 @@ bool DriverTable::readyForInterop() const {
            cuImportExternalSemaphore != nullptr && cuSignalExternalSemaphoresAsync != nullptr &&
            cuWaitExternalSemaphoresAsync != nullptr && cuSurfObjectCreate != nullptr;
 }
-const char* resultName(CUresult result) {
-    switch (result) {
-        case CUDA_SUCCESS:
-            return "CUDA_SUCCESS";
-        case CUDA_ERROR_INVALID_VALUE:
-            return "CUDA_ERROR_INVALID_VALUE";
-        case CUDA_ERROR_OUT_OF_MEMORY:
-            return "CUDA_ERROR_OUT_OF_MEMORY";
-        case CUDA_ERROR_NOT_INITIALIZED:
-            return "CUDA_ERROR_NOT_INITIALIZED";
-        case CUDA_ERROR_DEINITIALIZED:
-            return "CUDA_ERROR_DEINITIALIZED";
-        case CUDA_ERROR_NO_DEVICE:
-            return "CUDA_ERROR_NO_DEVICE";
-        case CUDA_ERROR_INVALID_DEVICE:
-            return "CUDA_ERROR_INVALID_DEVICE";
-        case CUDA_ERROR_INVALID_CONTEXT:
-            return "CUDA_ERROR_INVALID_CONTEXT";
-        case CUDA_ERROR_NOT_SUPPORTED:
-            return "CUDA_ERROR_NOT_SUPPORTED";
-        default:
-            return "CUDA_ERROR_UNKNOWN";
-    }
-}
 }  // namespace rtx_shim::cuda
 
 namespace ngx {

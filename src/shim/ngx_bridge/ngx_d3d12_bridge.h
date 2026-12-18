@@ -106,7 +106,6 @@ private:
     std::wstring app_data_dir_;
 
     std::mutex mutex_;
-    std::string diagnostics_;
 };
 
 }  // namespace rtx_ngx
