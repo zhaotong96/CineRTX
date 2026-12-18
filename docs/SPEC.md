@@ -2,8 +2,8 @@
 
 > **状态：已批准。** 新功能设计、实现和验收以本文为统一入口，覆盖整个 CineRTX 项目；项目负责人的明确指令仍优先于本文（见 §2）。
 
-- **版本**：1.0
-- **更新日期**：2026-11-29
+- **版本**：1.1
+- **更新日期**：2026-12-18
 - **批准**：项目负责人批准；附 [03 号外部专家评审](phase14/03_CineRTX_Phase14_外部专家架构评审报告.md) 作为 Phase 14 专项裁决记录（见 §2）
 - **适用范围**：CineRTX 全项目跨阶段稳定的产品边界、架构、接口、工程和文档治理规约
 - **纳入范围**：经项目负责人批准的项目级规则、稳定接口契约及跨阶段架构约束；阶段施工状态与验收证据由对应文档维护
@@ -26,7 +26,7 @@
 3. 经项目负责人明确批准、并注明替代本文条款的专项裁决。
 4. 当前代码、构建配置和 CI：确认当前实现状态；门禁数值以配置为唯一来源（见 §4.2、§6），其余工程要求按本文及获批专项裁决执行。
 5. [`docs/ISSUES.md`](./ISSUES.md)：提供已复核的问题根因与历史证据；持续有效的规约集中记录在本文。
-6. [`docs/HISTORY_SUMMARY.md`](./HISTORY_SUMMARY.md)：Phase 1–13 的唯一完整历史单册，提供当时目标、裁决、验收链、实测边界与后续影响；当前阶段施工基线（当前为 `docs/phase14/05_CineRTX_Phase14_当前施工基线与动态验收清单.md`）是该阶段的活动入口，其快照随施工更新。当前任务按本文确定执行要求。
+6. [`docs/HISTORY_SUMMARY.md`](./HISTORY_SUMMARY.md)：Phase 1–13 的唯一完整历史单册，提供当时目标、裁决、验收链、实测边界与后续影响。当前阶段的入口为该阶段目录下的工作清单（当前为 `docs/phase17/01_Phase17_工作清单.md`）；历史阶段文档（如 `docs/phase14/`）只作为证据保留。当前任务按本文确定执行要求。
 
 本文维护跨阶段稳定规则；当前 Phase 过程文档按阶段归档并保存方案与当期证据，Phase 1–13 历史统一见 [`docs/HISTORY_SUMMARY.md`](./HISTORY_SUMMARY.md)。数值指标、源码坐标、执行命令、接口版本、测试数量和实施状态由对应的配置、接口材料、[docs/TODO.md](./TODO.md) 与验收记录维护，任务开始时按代码、CI 和实机证据核对。项目级新规约统一登记在本文；专项契约记录适用范围、状态、优先级和替代条款。
 
@@ -41,19 +41,17 @@ README 与文档索引提供项目介绍和导航。任何长期架构约束变�
 - 跨工程师委托、范围、基线、接口、验收条件、返工项和最终报告均记录在 <code>docs/</code> 下的工程文档中，并关联本 SPEC 与对应 Phase 文档或 TODO；聊天用于协作沟通，文档承载可审查交付。
 - 工程师先确认当前 Git 基线、已暂存/未暂存/未跟踪文件和子模块状态，并保留已有用户改动。项目负责人通过明确授权管理提交、打 tag 和推送。
 - 重大跨层变化先确定总体接口和依赖，再按可独立验收的波次实施；每项产出都区分代码静态事实、自动化证据和真实硬件证据。
-- Phase 14 施工按 Wave 0 → Wave 5 顺序推进；上一波次门禁未全绿前不合入下一波次代码（见 04 号方案第四节）。
+- 提交与推送由项目负责人明确授权后在本地执行。文档、引擎、CI 与本地化改动为一批提交；WebUI 改动在运行时验证通过后单独提交。推送前须完成隐私与许可证扫描（§4.6）。
 - 任务清单统一在 <code>docs/TODO.md</code> 维护，仓库根目录不保留 TODO.md；问题根因与否决记录在 <code>docs/ISSUES.md</code>；用户决策以本文条款记录，无法转化为条款的决策在 TODO 中标为待决策并注明原因。
-- 提交由项目负责人授权后在本地执行，不推送。文档、引擎、CI 与本地化改动为一批提交；WebUI 改动在运行时验证通过后单独提交。
-- 文本文件在版本库中以 LF 存储（<code>.gitattributes</code> 的 <code>text=auto</code>）；子模块 <code>third_party/ffmpeg</code> 仅有 LF/CRLF 差异时不纳入提交，保持原状。
-- 含开发机路径的个人协作指令文件 <code>AGENTS.md</code> 不纳入版本库。
-- 仓库脚本文件白名单：<code>build.bat</code>、<code>cmake/*.cmake</code>、<code>webui/app.js</code>；不得新增其他脚本文件。WebUI 已迁移为 C++ 内嵌服务，<code>webui/server.py</code> 已删除（见 §3.1）。
+- 协作指令文件 <code>AGENTS.md</code> 纳入版本库。其中的安装路径为默认路径，用户目录以 <code>~</code> 书写，二者均不构成隐私风险（负责人裁决，ISSUES ISSUE-046 不成立）。
+- 仓库脚本文件白名单：<code>build.bat</code>、<code>cmake/*.cmake</code>、<code>webui/app.js</code>；不得新增其他脚本文件。WebUI 已迁移为 C++ 内嵌服务，原 <code>webui/server.py</code> 已删除，不存在 Python 运行时依赖。
 
 ## 3. 产品边界与架构契约
 
 ### 3.1 产品形态
 
 - 主程序入口为 CineRTX，包含 Win32 工作站和无头命令行模式。
-- WebUI 由浏览器前端（<code>webui/app.js</code>）与内嵌于 CineRTX 单一可执行体的 C++ HTTP/SSE 服务（<code>src/web/webui_server.cpp</code>）组成；服务端直接调用共享媒体引擎处理作业。原 <code>webui/server.py</code> 已删除，不存在 Python 运行时依赖（TODO D-3 已完成）。
+- WebUI 由浏览器前端（<code>webui/app.js</code>）与内嵌于 CineRTX 单一可执行体的 C++ HTTP/SSE 服务（<code>src/web/webui_server.cpp</code>）组成；服务端直接调用共享媒体引擎处理作业。原 <code>webui/server.py</code> 已删除，不存在 Python 运行时依赖。
 - 脚本文件白名单见 §2.1；WebUI 前端脚本仅 <code>webui/app.js</code>。
 - Windows 上的 NVIDIA 专有 NGX 实现由独立加载的 bridge 模块承载，并通过受控 C ABI 与 GPL 核心交互。
 - Win32、CLI、WebUI 共用参数 schema 和作业规则；媒体语义由核心契约统一定义。
@@ -150,6 +148,7 @@ CLI headless 路径按命令需求初始化 CLI 能力和媒体资源。WebUI �
 
 - Windows 主 EXE 的静态导入由当前 PE 审计配置核验；实际 DLL 白名单、API Set 与导入数量阈值由该配置维护。
 - GUI、D3D、音频和 NVIDIA 驱动/SDK API 经项目动态加载边界解析；主 EXE 按当前导入契约构建。
+- 注册表（advapi32）同样经动态加载边界访问。GUI 启动时仅在当前用户 `HKCU\Software\Classes\Applications\CineRTX.exe` 下登记 `shell\open\command` 与媒体扩展的 `SupportedTypes`，使其出现在“打开方式”列表；不写入扩展名默认值或 UserChoice，默认应用由用户自行选择。
 - NVIDIA/SDK DLL 通过经过审计的绝对路径与系统目录策略加载。
 - bridge、自带插件、安装布局及运行时依赖按各自模块边界完成导入、授权和部署检查；PE 静态导入结果作为其中一项证据。
 
@@ -158,7 +157,7 @@ CLI headless 路径按命令需求初始化 CLI 能力和媒体资源。WebUI �
 - 主工程、测试、GUI、CLI、WebUI、CMake 与 CI 按仓库 SPDX 与 LICENSE 约定标注。
 - MIT OR Apache-2.0 的 shim/独立模块以许可兼容的 C ABI 头文件为边界；GPL 核心经独立运行时 bridge 使用 NVIDIA 专有能力。
 - NVIDIA SDK/驱动经已定义的独立模块及 C ABI 运行时边界交互。设备指针使用固定宽度整数或不透明句柄表达；C++ STL 类型、异常和所有权留在各自实现边界内。
-- FFmpeg 依项目 LGPL 许可白名单静态构建；发布目录包含通过授权审计的静态组件与运行时文件。CPU 编码器白名单仅含 <code>av1_cpu</code>（libsvtav1，BSD-3-Clause-Clear）；<code>hevc_cpu</code> 已删除，不得重新引入。
+- FFmpeg 依项目白名单静态构建并链接进 CineRTX.exe（单 EXE 交付），静态组合按 COPYING.EXCEPTION 的 FFmpeg 条款处理。NGX bridge（`rtx_ngx_bridge.dll`）为独立模块，经 C ABI 运行时加载，不进入 EXE。发布包须附 GPL/LGPL 许可文本与源码获取说明（ISSUE-049，TODO S-5）；NVIDIA 专有 DLL 的再分发条款见 ISSUE-045、S-1。CPU 编码器白名单仅含 <code>av1_cpu</code>（libsvtav1，BSD-3-Clause-Clear）；<code>hevc_cpu</code> 已删除，不得重新引入。
 - 提交内容限于已授权的项目源码、文档和构建配置；编译产物与生成物留在构建目录（见 §2.1）。模型权重、SDK 二进制、个人媒体、机器路径、密钥和用户数据按受控边界管理。
 
 ### 4.5 开关、回退和错误处理
@@ -170,7 +169,7 @@ CLI headless 路径按命令需求初始化 CLI 能力和媒体资源。WebUI �
 
 ### 4.6 隐私、注释和可维护性
 
-- 项目隐私、许可证和接口守卫门禁按当前 CMake/CI 配置持续执行；提交前对开发机绝对路径、真实用户名、私有盘符/UNC、私人云盘链接和媒体素材元数据进行脱敏处理；云盘与共享链接统一替换为 <code>[REDACTED_ID]</code>。
+- 项目隐私、许可证和接口守卫门禁按当前 CMake/CI 配置持续执行；提交前对含真实用户名的绝对路径（默认安装路径与 <code>~</code> 形式除外）、私有盘符/UNC 路径、私人云盘链接和媒体素材元数据进行脱敏处理；云盘与共享链接统一替换为 <code>[REDACTED_ID]</code>。脱敏结论须经独立正则扫描确认，不以审计脚本 PASS 为准（ISSUE-013）。
 - 注释只记录代码本身无法表达的约束、所有权、设计原因和协议边界。
 - 源码、生成表、测试、规格和 README 的结果描述必须区分“静态核对”“自动化通过”和“指定硬件实测”。
 
@@ -195,7 +194,7 @@ ABI 版本、布局与导出以当前 shim 头文件为准；源文件、loader�
 - WebUI 浏览器通过内嵌 C++ 服务（<code>src/web/webui_server.cpp</code>）提供的 HTTP API（<code>/api/schema</code>、<code>/api/state</code>）与 SSE 事件消费引擎导出的契约；Profile 校验、Job 状态机和媒体默认值统一由核心实现。
 - 状态 JSON 的所有权按 <code>webui/README.md</code> 中的 API 划分；单字段变更经对应 API 处理，状态写入由单一所有者串行协调。
 - 播放增强挡位不列入 <code>kParamDescriptors</code>：默认值、枚举与标签由 <code>include/rtx/playback_enhance.h</code> 的 <code>exportPlayerSchemaJson()</code> 导出为 <code>--schema-json</code> 的 <code>player</code> 对象，与转码 Profile 字段分离；转码作业忽略这些字段。WebUI 播放面板的挡位控件只读 schema 中的枚举与标签。
-- WebUI 播放器只提供插帧挡位（<code>player_interp</code>、<code>player_interp_factor</code>）。VSR 与 TrueHDR 不在 WebUI 实现，由 Chrome 播放器的 RTX 功能承担，WebUI 不写相关逻辑。画面通过 <code>GET /api/v1/stream/latest_frame.jpg</code> 提供 JPEG 帧（<code>src/web/webui_server.cpp</code>、<code>webui/app.js</code>）；TODO P-3c 的其余改造范围见该条目。
+- WebUI 播放器的目标形态只提供插帧挡位（<code>player_interp</code>、<code>player_interp_factor</code>）；VSR 与 TrueHDR 挡位移出 WebUI 播放器，由 Chrome 播放器的 RTX 功能承担，WebUI 播放器不写相关逻辑。该目标与现状的差距由 TODO P-3c 跟踪。WebUI 转码配置中的 VSR 开关与档位（<code>profile.vsrEnabled</code>、<code>profile.vsrQuality</code>）不属于播放器，不受本条约束。画面通过 <code>GET /api/v1/stream/latest_frame.jpg</code> 提供 JPEG 帧（<code>src/web/webui_server.cpp</code>、<code>webui/app.js</code>）；TODO P-3c 的其余改造范围见该条目。
 ## 6. 构建与验收规约
 
 - 构建、测试、静态审计与发布检查按当前 CMake、Preset 和 CI 配置执行；适用阈值、脚本参数、目标名与平台矩阵由这些配置维护，阶段施工清单记录任务需要的执行命令和快照。
@@ -220,6 +219,3 @@ ABI 版本、布局与导出以当前 shim 头文件为准；源文件、loader�
 **负责人决断（2026-12-16）**
 
 - 工程师只允许只读 git（查看、历史、diff），不得执行任何写操作；所有 git 写操作由监督者完成。
-- Phase 14 收尾（SLOC/类型预算审计、膨胀清理、交付文档验收）由监督者完成，不再分派工程师。
-- 推送形式：`origin/main` 只保留 Phase 14 的干净提交，首选单一提交，必要时拆为少量提交；禁止保留 30–40 个中间提交。基线为 `main@8df421fe`。
-- `wip/debug-artifacts` 在推送前保留；推送后是否删除由负责人决定。

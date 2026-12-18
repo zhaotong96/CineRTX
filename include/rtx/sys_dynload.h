@@ -1111,6 +1111,60 @@ inline int wsShutdown(uintptr_t s, int how) noexcept {
     return fn ? fn(s, how) : -1;
 }
 
+// ---- advapi32.dll (per-user registry; F-1 "Open with" registration, zero static IAT) ----
+[[nodiscard]] inline HMODULE advapi32Module() noexcept {
+    static HMODULE mod = loadSystemDll(L"advapi32.dll");
+    return mod;
+}
+
+[[nodiscard]] inline LSTATUS regCreateKeyExW(HKEY parent, const wchar_t* subkey, HKEY* out) noexcept {
+    using Fn = LSTATUS(WINAPI*)(HKEY, LPCWSTR, DWORD, LPWSTR, DWORD, REGSAM, const LPSECURITY_ATTRIBUTES, PHKEY, LPDWORD);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = advapi32Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "RegCreateKeyExW")) : nullptr;
+    }();
+    return fn ? fn(parent, subkey, 0, nullptr, REG_OPTION_NON_VOLATILE, KEY_WRITE, nullptr, out, nullptr)
+              : ERROR_CALL_NOT_IMPLEMENTED;
+}
+
+[[nodiscard]] inline LSTATUS regSetValueExW(HKEY key, const wchar_t* name, DWORD type, const BYTE* data,
+                                            DWORD bytes) noexcept {
+    using Fn = LSTATUS(WINAPI*)(HKEY, LPCWSTR, DWORD, DWORD, const BYTE*, DWORD);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = advapi32Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "RegSetValueExW")) : nullptr;
+    }();
+    return fn ? fn(key, name, 0, type, data, bytes) : ERROR_CALL_NOT_IMPLEMENTED;
+}
+
+[[nodiscard]] inline LSTATUS regGetValueW(HKEY key, const wchar_t* subkey, const wchar_t* name, DWORD flags,
+                                          DWORD* type, void* data, DWORD* bytes) noexcept {
+    using Fn = LSTATUS(WINAPI*)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = advapi32Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "RegGetValueW")) : nullptr;
+    }();
+    return fn ? fn(key, subkey, name, flags, type, data, bytes) : ERROR_CALL_NOT_IMPLEMENTED;
+}
+
+inline LSTATUS regDeleteTreeW(HKEY key, const wchar_t* subkey) noexcept {
+    using Fn = LSTATUS(WINAPI*)(HKEY, LPCWSTR);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = advapi32Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "RegDeleteTreeW")) : nullptr;
+    }();
+    return fn ? fn(key, subkey) : ERROR_CALL_NOT_IMPLEMENTED;
+}
+
+inline LSTATUS regCloseKey(HKEY key) noexcept {
+    using Fn = LSTATUS(WINAPI*)(HKEY);
+    static Fn fn = []() noexcept -> Fn {
+        HMODULE m = advapi32Module();
+        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "RegCloseKey")) : nullptr;
+    }();
+    return fn ? fn(key) : ERROR_CALL_NOT_IMPLEMENTED;
+}
+
 }  // namespace rtx::sys
 
 #endif  // _WIN32

@@ -89,6 +89,15 @@ endif()
 if(EXISTS "${BUILD_DIR}/nvngx_truehdr.dll")
     file(COPY "${BUILD_DIR}/nvngx_truehdr.dll" DESTINATION "${STAGE_DIR}")
 endif()
+# The NVIDIA DLLs ship unmodified as separate files; the RTX Video SDK EULA (section 2c)
+# requires its terms to accompany any distribution.
+if(EXISTS "${STAGE_DIR}/nvngx_vsr.dll")
+    set(_nvidia_eula "${REPO_ROOT}/.vs/build/external/rtx_video_sdk/NVIDIA_RTX_Video_SDK_License.pdf")
+    if(NOT EXISTS "${_nvidia_eula}")
+        message(FATAL_ERROR "[PackageRelease] RTX Video SDK license missing: ${_nvidia_eula}")
+    endif()
+    file(COPY_FILE "${_nvidia_eula}" "${STAGE_DIR}/NVIDIA_RTX_Video_SDK_License.pdf")
+endif()
 if(EXISTS "${BUILD_DIR}/plugins")
     file(COPY "${BUILD_DIR}/plugins" DESTINATION "${STAGE_DIR}")
 endif()
@@ -98,6 +107,19 @@ foreach(_doc "README.md" "LICENSE" "LICENSE-MIT" "LICENSE-APACHE" "COPYING.EXCEP
         file(COPY "${REPO_ROOT}/${_doc}" DESTINATION "${STAGE_DIR}")
     endif()
 endforeach()
+# CineRTX.exe statically contains LGPL-2.1-or-later FFmpeg (COPYING.EXCEPTION FFmpeg paragraph);
+# the GPLv3 and LGPLv3 texts must accompany the binary.
+foreach(_lic "COPYING.GPLv3" "COPYING.LGPLv3")
+    if(NOT EXISTS "${REPO_ROOT}/third_party/ffmpeg/${_lic}")
+        message(FATAL_ERROR "[PackageRelease] License text missing: third_party/ffmpeg/${_lic}")
+    endif()
+    file(COPY_FILE "${REPO_ROOT}/third_party/ffmpeg/${_lic}" "${STAGE_DIR}/${_lic}")
+endforeach()
+# ISSUE-047: the third-party notice register ships with every package.
+if(NOT EXISTS "${REPO_ROOT}/THIRD_PARTY_NOTICES.md")
+    message(FATAL_ERROR "[PackageRelease] Third-party notices missing: THIRD_PARTY_NOTICES.md")
+endif()
+file(COPY_FILE "${REPO_ROOT}/THIRD_PARTY_NOTICES.md" "${STAGE_DIR}/THIRD_PARTY_NOTICES.md")
 if(EXISTS "${REPO_ROOT}/docs/readme/README_zh.md")
     file(COPY_FILE "${REPO_ROOT}/docs/readme/README_zh.md" "${STAGE_DIR}/README_zh.md")
 endif()
@@ -117,10 +139,12 @@ set(_release_notes
      + 1 MSVC STL C++20/26 synchronization API Set: api-ms-win-core-synch-l1-2-0.dll
      (All GUI/D3D12/Audio/NVOF/NGX APIs are loaded dynamically via LoadLibraryExW with LOAD_LIBRARY_SEARCH_SYSTEM32; headless CLI invocations load zero GUI DLLs.)
 
-2. Vendor Boundary Disclosure (rtx_ngx_bridge.dll)
+2. Vendor Boundary Disclosure (rtx_ngx_bridge.dll, nvngx_vsr.dll, nvngx_truehdr.dll)
    - rtx_ngx_bridge.dll is the isolated dynamic bridge for NVIDIA RTX Video SDK
      and TensorRT RIFE, licensed under MIT OR Apache-2.0 (its C ABI boundary),
      while the CineRTX core that loads it remains GPL-3.0-or-later WITH Plugin-Exception.
+   - nvngx_vsr.dll and nvngx_truehdr.dll are NVIDIA RTX Video SDK runtime files,
+     redistributed unmodified as separate files under NVIDIA_RTX_Video_SDK_License.pdf.
    - Its static import table contains 3 Windows system DLLs required by NVIDIA's
      proprietary static stub library (nvsdk_ngx_s.lib, e.g. NGXGetPathFromRegistry):
        1) KERNEL32.dll
@@ -129,7 +153,14 @@ set(_release_notes
    - CineRTX.exe remains strictly isolated from nvsdk_ngx_s.lib and carries zero
      static ADVAPI32.dll, USER32.dll, GDI32.dll, or BCRYPT.dll imports.
 
-3. Integrity Verification
+3. Source Availability (GPL-3.0-or-later WITH Plugin-Exception; FFmpeg under LGPL-2.1-or-later)
+   - Included license texts: COPYING.GPLv3, COPYING.LGPLv3, LICENSE, COPYING.EXCEPTION.
+   - Third-party notices: THIRD_PARTY_NOTICES.md.
+   - Corresponding Source for CineRTX.exe (including the statically linked FFmpeg)
+     is available at https://github.com/zhaotong96/CineRTX for version v${VERSION}.
+   - FFmpeg source is the pinned third_party/ffmpeg submodule commit of that repository.
+
+4. Integrity Verification
    - Verify SHA-256 digests against SHA256SUMS.txt or manifest.json.
 ")
 file(WRITE "${STAGE_DIR}/RELEASE_NOTES.txt" "${_release_notes}")

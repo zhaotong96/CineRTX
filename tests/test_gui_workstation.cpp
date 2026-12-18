@@ -7,22 +7,66 @@
 #include "test_framework.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "file_association.h"
 #include "workstation_canvas.h"
 #include "rtx/geometry.h"
 #include "rtx/json.h"
+#include "rtx/sys_dynload.h"
 #include "rtx/ui_node.h"
 
 using rtx::gui::computeViewportVsrTarget;
 using rtx::gui::formatFlicksTimecode;
+
+namespace {
+constexpr const wchar_t* kOpenWithScratchRoot = L"Software\\CineRTX_Tests";
+
+std::optional<std::wstring> readUserString(const std::wstring& subkey, const wchar_t* name) {
+    DWORD bytes = 0;
+    if (rtx::sys::regGetValueW(HKEY_CURRENT_USER, subkey.c_str(), name, RRF_RT_REG_SZ, nullptr, nullptr, &bytes) !=
+        ERROR_SUCCESS) {
+        return std::nullopt;
+    }
+    std::wstring value(bytes / sizeof(wchar_t), L'\0');
+    if (rtx::sys::regGetValueW(HKEY_CURRENT_USER, subkey.c_str(), name, RRF_RT_REG_SZ, nullptr, value.data(),
+                               &bytes) != ERROR_SUCCESS) {
+        return std::nullopt;
+    }
+    value.resize(bytes / sizeof(wchar_t));
+    while (!value.empty() && value.back() == L'\0') {
+        value.pop_back();
+    }
+    return value;
+}
+}  // namespace
+
+RTX_TEST(gui_open_with_registers_command_and_supported_types) {
+    rtx::sys::regDeleteTreeW(HKEY_CURRENT_USER, kOpenWithScratchRoot);
+    const auto defaultBefore = readUserString(L"Software\\Classes\\.mp4", nullptr);
+
+    const std::wstring exe = L"C:\\Apps\\CineRTX.exe";
+    const std::array<std::wstring_view, 2> exts{L".mp4", L".ivf"};
+    const std::wstring applicationsRoot = std::wstring(kOpenWithScratchRoot) + L"\\Applications";
+    RTX_CHECK(rtx::gui::registerOpenWithCandidates(applicationsRoot, exe, exts));
+
+    const std::wstring appKey = applicationsRoot + L"\\CineRTX.exe";
+    RTX_CHECK(readUserString(appKey + L"\\shell\\open\\command", nullptr) == std::wstring(L"\"C:\\Apps\\CineRTX.exe\" \"%1\""));
+    RTX_CHECK(readUserString(appKey + L"\\SupportedTypes", L".mp4") == std::wstring());
+    RTX_CHECK(readUserString(appKey + L"\\SupportedTypes", L".ivf") == std::wstring());
+    RTX_CHECK(readUserString(L"Software\\Classes\\.mp4", nullptr) == defaultBefore);
+
+    rtx::sys::regDeleteTreeW(HKEY_CURRENT_USER, kOpenWithScratchRoot);
+}
 
 RTX_TEST(gui_vsr_scale_2x) {
     const auto [tw, th, sc, act] = computeViewportVsrTarget(1920, 1080, 3840, 2160);

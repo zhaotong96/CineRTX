@@ -604,6 +604,7 @@ if(WIN32)
         src/gui/preview_viewport.cpp
         src/gui/ui_node.cpp
         src/gui/workstation_canvas.cpp
+        src/gui/file_association.cpp
         src/web/webui_server.cpp
         src/cli/main.cpp
         src/cli/playback_cli.cpp
@@ -793,7 +794,7 @@ if(WIN32)
             "$<TARGET_FILE:rtx_ngx_bridge>"
             "$<TARGET_FILE_DIR:rtx_tests>/"
         VERBATIM)
-    target_sources(rtx_tests PRIVATE src/gui/preview_viewport.cpp src/gui/ui_node.cpp)
+    target_sources(rtx_tests PRIVATE src/gui/preview_viewport.cpp src/gui/ui_node.cpp src/gui/file_association.cpp)
     target_link_libraries(rtx_tests PRIVATE user32)
 endif()
 add_custom_command(TARGET rtx_tests POST_BUILD

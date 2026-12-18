@@ -10,9 +10,9 @@ if(NOT DEFINED PLUGIN_DIR OR PLUGIN_DIR STREQUAL "")
     message(FATAL_ERROR "NGX staging check invoked without PLUGIN_DIR")
 endif()
 
-# Phase 11.2-R: the bridge is compiled INTO CineRTX.exe (RTX_EMBEDDED_NGX_BRIDGE=1,
-# single-EXE deliverable), so the legacy sidecar rtx_ngx_bridge.dll is no longer a
-# staging artifact; only the NVIDIA runtime feature DLLs are mandatory here.
+# The NGX bridge is a separate rtx_ngx_bridge.dll (license boundary, COPYING.EXCEPTION)
+# loaded at runtime through its C ABI; it is not part of CineRTX.exe and is not checked here.
+# Only the NVIDIA runtime feature DLLs are mandatory at this staging point.
 set(_missing "")
 foreach(_name nvngx_vsr.dll nvngx_truehdr.dll)
     if(NOT EXISTS "${PLUGIN_DIR}/${_name}")

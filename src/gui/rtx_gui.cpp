@@ -28,6 +28,7 @@
 
 #include "preview_viewport.h"
 #include "workstation_canvas.h"
+#include "file_association.h"
 
 #include "shim_probe.h"
 
@@ -69,6 +70,8 @@ constexpr DWORD kIccInitFlags  = 0x00004000u | 0x00000020u | 0x00000010u | 0x000
 
 constexpr int kPreviewWidth = 960;
 constexpr int kPreviewHeight = 540;
+// F-1: per-user root for "Open with" candidates (HKCU\Software\Classes\Applications\<exe>).
+constexpr std::wstring_view kOpenWithApplicationsRoot = L"Software\\Classes\\Applications";
 
 constexpr int kTabIds[] = {IDC_TAB_WS_ENCODER, IDC_TAB_WS_PLAYER, IDC_TAB_WS_NLE};
 using InspectorRow = std::tuple<int, int, int, int>;
@@ -1422,6 +1425,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR /*commandLine*/, int s
         rtx::sys::setProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     rtx::logInfo(app_owner->logger, std::format("gui: per-monitor DPI aware V2 {}, system dpi {}", dpi_aware ? "declared" : "unavailable",
                              rtx::sys::getDpiForSystem()));
+    // F-1: list this exe under "Open with" for media files. Per-user and idempotent; never changes the default app.
+    std::wstring exePath(32767, L'\0');
+    exePath.resize(GetModuleFileNameW(nullptr, exePath.data(), static_cast<DWORD>(exePath.size())));
+    const bool openWithOk =
+        rtx::gui::registerOpenWithCandidates(kOpenWithApplicationsRoot, exePath, rtx::gui::kMediaExtensions);
+    rtx::logInfo(app_owner->logger, std::format("gui: Open with registration {}", openWithOk ? "updated" : "failed"));
     const DWORD icce[2] = {sizeof(DWORD) * 2u, kIccInitFlags};
     (void)rtx::sys::initCommonControlsEx(icce);
     if (!rtx::gui::registerTimelineCanvasWindowClass(instance)) {

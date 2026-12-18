@@ -1,6 +1,6 @@
 # CineRTX 开放工作
 
-本文件列出当前可继续推进的事项。长期规范以 [SPEC.md](SPEC.md) 为准；Phase 14 施工入口与门禁快照见 [当前施工基线](phase14/05_CineRTX_Phase14_当前施工基线与动态验收清单.md)，分波次方案见 [04 号施工总方案](phase14/04_全栈架构根治、专项核验裁决与分波次施工总方案.md)。
+本文件列出当前可继续推进的事项。长期规范以 [SPEC.md](SPEC.md) 为准；当前阶段工作清单见 [Phase 17 工作清单](phase17/01_Phase17_工作清单.md)；Phase 14 历史施工基线见 [当前施工基线](phase14/05_CineRTX_Phase14_当前施工基线与动态验收清单.md)，分波次方案见 [04 号施工总方案](phase14/04_全栈架构根治、专项核验裁决与分波次施工总方案.md)。
 
 ## 文档规则
 
@@ -9,14 +9,14 @@
 - 数值门禁以 CMake/CI 配置为准，本文不复制数值。
 - 失败根因与专家否决记入 [ISSUES.md](ISSUES.md)；长期规约变更同步更新 [SPEC.md](SPEC.md)。
 - 合并或调整参数、API、依赖、构建配置或长期架构规则时，同步更新 [SPEC.md](SPEC.md) 与对应接口文档。
-- 提交仅在项目负责人授权后于本地执行；不推送，不打 tag。
+- 提交与推送仅在项目负责人明确授权后执行；不打 tag。
 
 ## i18n 交接
 
 | 工作 | 状态 | 入场文件与完成条件 |
 |---|---|---|
 | I-1 CLI 与 Win32 接入共享词表 | 已提交（`5a97b2d`），待工程验证 | `include/rtx/i18n.h`、`locales/*.json`、`src/cli/`、`src/gui/`；构建并验证语言切换、help、错误和动态状态 |
-| I-5 本项目补入 13 个 `draft` 键（播放器 8 键：`PlayerOpenInEncoder`、`PlayerVsrScale`、`PlayerInterp`、`PlayerInterpFactor`、`PlayerOptOff`、`PlayerOptOn`、`PlayerOptNvofa`、`PlayerOptRife`；WebUI 主题 5 键：`WuiThemeLabel`、`WuiThemeCinema`、`WuiThemeGraphite`、`WuiThemeDaylight`、`WuiThemeMidnight`），18 语种同名键齐全；负责人豁免审校（三端可用即可） | 键集齐全（已满足）；`cmake/PackageRelease.cmake` 的 draft 阻断是否保留由负责人发布前决定 | 待负责人决定 |
+| I-5 本项目补入 13 个 `draft` 键（播放器 8 键：`PlayerOpenInEncoder`、`PlayerVsrScale`、`PlayerInterp`、`PlayerInterpFactor`、`PlayerOptOff`、`PlayerOptOn`、`PlayerOptNvofa`、`PlayerOptRife`；WebUI 主题 5 键：`WuiThemeLabel`、`WuiThemeCinema`、`WuiThemeGraphite`、`WuiThemeDaylight`、`WuiThemeMidnight`），18 语种同名键齐全；负责人豁免审校（三端可用即可） | 键集齐全（已满足）；18 语种 key 集合与 en-US 一致、占位符一致、无空文本（已核实）；非英语语种另有 11 个 `PipelineCard*` 键为 `draft`（en-US 为 `final`）；`cmake/PackageRelease.cmake` 的 draft 阻断保留，是否翻为 `final` 由负责人发布前决定 | 待负责人决定（发布前） |
 | I-4 运行期接入其余 16 个语种 | 待开始 | `cmake/ValidateLocales.cmake` 与 `cmake/GenerateI18n.cmake` 目前只读取 `en-US`、`zh-CN`；扩展到 18 语种后，按 [Phase 14 i18n 接口契约](phase14/06_CineRTX_Phase14_i18n_接口契约与工程师交接.md) 验证 CMake 配置/生成、占位符边界、CLI/Win32 切换、schema 导出和 WebUI 接线；发布打包由状态门禁检查译文状态 |
 
 ## Phase 14 代码工作
@@ -69,7 +69,7 @@
 | G-5 | 类型预算压缩（Q1 A）：`cmake/AuditTypes.cmake` 上限 35 已满，既有类型按职责合并或删除，腾出余量后才允许新增类型 | 新增类型前预算有余量；`cmake -P cmake/AuditTypes.cmake` 通过 | 进行中：Phase 15 已合并 1 对 CUDA 驱动入口表（35→34/35）；文档验收目标 ≤32 仍差 2，逐类型裁决见 Phase 15 Wave 5 报告；门禁当前通过 |
 | G-6 | 引入 nvcc 评估（对应 doc 21 D5）：评估 `enable_language(CUDA)` 或 `CUDAToolkit` + `add_custom_command` 调用 `nvcc -ptx`，判断是否使 CMake 更规范；比较 nvcc 产出 PTX 与手写 PTX 的运行性能（如 `-O3`、`--use_fast_math`、`-arch`），判断是否存在 NVIDIA 专有优化 | 书面对比：构建方案改动、同一内核两种 PTX 的 SASS 与实测耗时；或记录不采用的结论 | 待开始（本机缺 CUDA Toolkit 与 NVRTC，需先安装） |
 | G-7 | 光流杂色块根因复盘：待本轮返工（doc 21 R0–R7，含 R3 删除死副本）全部结束后，复盘根因。若证明是工程师改坏 PTX 或内核，评估引入 nvcc 后能否在编译期拦截（如 `.cu` 作唯一源、构建期生成 PTX 而非手改、编译期检查签名与参数个数）；结论与 G-6 相关 | 复盘报告落盘，写明根因证据（提交、行号、复现步骤）；编译期拦截方案的可行性结论已记录（含采纳与否） | 待开始（依赖 doc 21 R0–R7 全部完成） |
-| H-1 | Phase 14 收尾审计（监督者执行，不分派工程师）：统计 Core Engine SLOC 与类型数，对照 SPEC §4.2 预算（`cmake/AuditTypes.cmake` 35 类型上限）；定位 ISSUE-031 所述膨胀来源并清理无用代码与重复实现 | SLOC 与类型数有实测数字并对照预算；膨胀来源已列出并处理或记录不处理理由；全量测试仍为 0 失败 | 进行中（待复核）：类型 34/35（`cmake -P cmake/AuditTypes.cmake` 实跑通过）、SLOC ≈16.4k / 23000 已核实；"全量 0 失败"不可复现，与 G-3（163/165）、G-4（164/165，RIFE 偶发失败）及 doc 10（177/2、177/1）冲突，测试总数口径不一（191/177/165），零失败条件并入 G-4 取证。ISSUE-031 膨胀结论与 doc 13 独立审计的矛盾待负责人裁决 |
+| H-1 | Phase 14 收尾审计（监督者执行，不分派工程师）：统计 Core Engine SLOC 与类型数，对照 SPEC §4.2 预算（`cmake/AuditTypes.cmake` 35 类型上限）；定位 ISSUE-031 所述膨胀来源并清理无用代码与重复实现 | SLOC 与类型数有实测数字并对照预算；膨胀来源已列出并处理或记录不处理理由；全量测试仍为 0 失败 | 进行中：采纳 doc 13 结论——规模与类型数均在预算内，ISSUE-031 的“膨胀”指控无实测依据，据此判定其不成立。类型 34/35（`cmake -P cmake/AuditTypes.cmake`）、Core SLOC ≈16.4k / 23000（当前树实测；doc 13 快照为 14934）。“全量 0 失败”不可复现，与 G-3（163/165）、G-4（164/165，RIFE 偶发失败）冲突，测试口径不一（191/177/165），零失败条件并入 G-4 取证 |
 | H-2 | 推送前整理历史（监督者执行）：基于 `main@8df421fe` 生成 Phase 14 干净提交，首选单一提交；禁止保留 30–40 个中间提交 | `origin/main` 新增提交数为 1（或经负责人同意的少量拆分）；提交后工作树干净；`wip/debug-artifacts` 保留，删除与否待负责人决定 | 待开始（依赖 H-1 完成与负责人确认推送） |
 
 ## 规约与文档落地
@@ -77,7 +77,6 @@
 | ID | 任务 | 完成条件 | 状态 |
 |---|---|---|---|
 | D-1 | 登记 WebUI 运行时依赖与授权规则，写入 `webui/README.md` | 依赖与授权规则可检索 | 已作废：`webui/server.py` 已删除（A6 核验）；WebUI 为 C++ 内嵌服务 |
-| D-3 | WebUI 迁移为单一 C++ 可执行体（HTTP/SSE 内嵌）：`webui/server.py` 不在脚本白名单内（SPEC §2.1），须立项迁移；完成后移除 `webui/server.py` 与 Python 依赖 | 立项文档经审阅；迁移验收通过；`webui/server.py` 已删除 | 已完成（A6 核验）：服务端为 `src/web/webui_server.{cpp,h}`，`webui/server.py` 不存在，无 Python 运行时残留；单 EXE 由 AuditImports 证明 |
 
 ## Phase 16 返工衍生事项（负责人已裁定）
 
@@ -85,7 +84,7 @@
 |---|---|---|---|
 | W-1 | 自动模式挡位显示改为只读（原 D-3；P-3o） | 自动模式下超分/插帧下拉框只读且显示实际生效挡位；Win32 实测 | 待开始 |
 | W-2 | 静默丢帧整改（原 D-4；R1-2；Phase 17）：增强运行时失败（含 DeviceLost、TrueHDR/RIFE 运行时失败）不得被报告为成功 | `playback_pipeline.cpp:755-760` 路径整改并有用例 | 待开始（Phase 17） |
-| W-3 | 设备失效注入实验（原 D-5；R1-4）：验证 WASAPI resume/reopen/join 与音频线程 write 的死锁窗口；本阶段不安排 | 实验结论或明确不做的记录 | 待决策 |
+| W-3 | 设备失效注入实验（原 D-5；R1-4）：验证 WASAPI resume/reopen/join 与音频线程 write 的死锁窗口；本阶段不安排 | 实验结论或明确不做的记录 | 不排入本阶段 |
 | W-4 | RIFE 10 位插帧（原 D-7；P-3i）：需装有 CUDA Toolkit 的机器修改 `rife_pack.cu` 并重建 PTX；不采纳复用 `rtx_p010_guided_interp` 的方案 B | 10 位 RIFE 实播生效且有用例 | 阻塞（需 CUDA Toolkit 机器） |
 | W-5 | 峰值亮度交叉校验（原 D-8；P-3g）：保持钳位 4000、不加回退；用 EDID 或其他来源交叉校验 DXGI 数值 | 交叉校验结论落盘 | 待开始 |
 | W-6 | 播放首次创建异步化（原 D-9；P-3r-1） | 界面线程不等待首次 bridge 创建 | 待开始 |
@@ -95,12 +94,37 @@
 | W-10 | NLE 序列 fps 事实来源（原 D-13；C07-07）：以序列元数据为唯一来源并写入 `state.nle.fps` | NTSC 序列时间码正确 | 待开始 |
 | W-11 | WebUI HTTP 加固（原 D-14；R9-5）：读超时、连接线程上限、头部上限等 | 加固项通过审查 | 待开始 |
 | W-12 | RIFE ONNX 上游 URL 改为不可变 revision（原 D-15；RIFE-1） | URL 固定 revision；本机无法确认具体 revision 时记录待确认 | 待开始 |
-| W-13 | `gui_job_queue_concurrent_pool_and_vram_retry_gate` 时序缺陷（返工项） | 基线与当前多次运行取证后修复根因；多次全量运行 0 失败 | 已完成：根因为 1 ms 轮询睡眠实际约 15.6 ms（4000 次 = 62.5 s，与 62.7 s 失败吻合）且可能错过对端短暂运行窗口；已改为事件握手并修正 `seen` 的无锁读取，断言未放宽。修复后空闲 50/50、负载 20/20、全量 3 次 198/0/1 |
+
+## Phase 16 验收遗留
+
+| ID | 任务 | 完成条件 | 状态 |
+|---|---|---|---|
+| E-1 | ISSUE-033 修复：桥接创建失败的真实错误写入 `g_last_bridge_create_error`；为 `validConfig` 失败补用例 | `--resolution fhd` 转 4K 源时 CLI 报参数非法而非 SDK 缺失；用例通过 | 待开始 |
+| E-2 | ISSUE-034 修复：GUI 指定的 Output File 被丢弃 | Win32 指定输出后文件落在指定路径；GUI 入队用例通过；CLI/WebUI 不回归 | 待开始（现象已在 Phase 16 验收中观察；施工前补代码级复现） |
+| E-3 | GUI 播放器取证：确认载入的是 Encoder Input File；定位“插帧倍率 3→2 自动变更”的原因 | 证据落盘；根因写入 ISSUES.md | 待开始 |
+| E-4 | 播放日志取证：`watchdog: stage=decoder.receive` 与 `measuredFps=0.00` 在 CLI 源与输出播放中均出现，根因未明 | 根因或良性结论写入 ISSUES.md | 待开始 |
+| E-5 | 验收矩阵：HEVC、2K/FHD（输出≥输入）、长时播放、其他媒体；CLI 与 GUI 各跑转码与播放 | 每项有日志与输出文件，PASS/FAIL 记录齐全 | 待开始（负责人验收） |
+| E-6 | ISSUE-030 真机确认：播放中接近末尾切换 VSR 档位不崩溃 | Win32 实测通过 | 待负责人实测 |
+
+## 全仓扫描处置（opencode，HEAD 4cceaf1）
+
+| ID | 任务 | 完成条件 | 状态 |
+|---|---|---|---|
+| S-1 | 发布包 NVIDIA 专有 DLL 许可处置（ISSUE-045）：DLL 随包分发并附 `NVIDIA_RTX_Video_SDK_License.pdf`；`THIRD_PARTY_NOTICES.md` 登记 | 打包含许可 PDF；通知表与包内容一致 | 已实现（已提交 `91b82da`，待发布前验证）；RTX Video SDK §2a（实质性附加功能）按假设满足，未经法务核实，发布前由负责人确认 |
+| S-3 | 发布包附带第三方通知文件（ISSUE-047） | 打包清单含 `THIRD_PARTY_NOTICES.md`；包内 README 链接有效 | 已实现（`cmake/PackageRelease.cmake` 缺文件即失败；复制逻辑已单独验证；整包打包待 I-5 draft 清零后验证） |
+| S-4 | CI 下载 Zig 无哈希校验（ISSUE-048）：复用工具链配置中的 SHA-256 | `ci.yml` 下载后校验哈希，不符即失败 | 待开始（发布前必须完成） |
+| S-5 | 发布包补齐 GPL/LGPL 许可文本与源码获取说明（ISSUE-049，与 A-05 合并）：包含 `COPYING.GPLv3`、`COPYING.LGPLv3`，RELEASE_NOTES 含源码获取说明 | 包内文件齐全；`PackageRelease.cmake` 缺文本即失败 | 已实现（`cmake/PackageRelease.cmake` 缺文本即失败；待发布前验证） |
+| S-6 | CI 供应链固定：Actions 固定到 commit SHA（8 处浮动 `@v4`）；`.gitmodules` 两个子模块 URL 由个人 fork 改为上游仓库并删除 `branch` 行（钉住的 SHA 已在上游验证存在，内容不变）；RIFE ONNX 条款登记（URL 固定见 W-12） | `ci.yml` 无浮动 tag；子模块指向上游并钉 SHA；条款登记于通知表 | 待开始 |
+| S-7 | CI 的 `--repeat until-fail:10` 与已知抖动用例冲突（两处） | 抖动用例修复前该门禁不因已知抖动红灯；参数依 G-4 结论调整 | 待开始（依赖 G-4） |
+| S-8 | `README.md` 测试数声明 165，实际 198 | 数字与 `build.bat` 输出一致（18 个语言版本同步） | 待开始 |
+| S-9 | `.cu` 未进构建，手写 `.ptx` 随包分发，唯一源未声明（未逐条复核） | 唯一来源在构建说明中注明或改为构建期生成 | 待开始 |
+| S-10 | 文档台账：`docs/README.md` 仅列简体中文；`TODO.md` P-3c 仍把 `webui/server.py` 写作现状（该文件已删除）；phase14 相对链接待逐条核实；phase16 `16_` 前缀重号 | 链接检查无死链；P-3c 文本与现状一致 | 待开始 |
+| S-11 | 规范化：仓库根无 `.clang-format` | 格式配置入库 | 待开始 |
 
 ## 待决策功能
 
 | ID | 任务 | 完成条件 | 状态 |
 |---|---|---|---|
-| F-1 | Windows 文件关联（`.mp4` 打开方式）：`CineRTX.exe <文件>` 已直接进入播放器工作区（`src/gui/rtx_gui.cpp` 的 `wWinMain`）；注册表登记未实现（仓库内无 `Applications`、`SupportedTypes` 写入）。Windows 禁止程序静默设置默认应用，注册后仅出现在“打开方式”列表，默认值须用户在系统设置中选择 | 方案确定后实现，并验证“打开方式”列表与播放器入场；视频出帧需另行确认 | 待决策（负责人后续处理） |
+| F-1 | Windows 文件关联（`.mp4` 打开方式）：`CineRTX.exe <文件>` 已直接进入播放器工作区（`src/gui/rtx_gui.cpp` 的 `wWinMain`）；注册表登记未实现（仓库内无 `Applications`、`SupportedTypes` 写入）。Windows 禁止程序静默设置默认应用，注册后仅出现在“打开方式”列表，默认值须用户在系统设置中选择 | 方案确定后实现，并验证“打开方式”列表与播放器入场；视频出帧需另行确认 | 已实现（未提交）：`src/gui/file_association.cpp` 登记 `Applications` 键；GUI 测试 21/21 与导入审计（仅 kernel32）通过。“打开方式”列表的系统界面与视频出帧未人工验证，待负责人确认 |
 | F-2 | 错误停止路径不得在 GUI 线程同步等待 GPU 空闲（负责人 Q10 A）：`waitForGpuIdle(1000)` 移出 GUI 线程（`src/gui/rtx_gui.cpp`）；EOF 时播放按钮恢复为播放态（负责人 Q11 A）；TrueHDR 与 RIFE 构建失败为严重错误，VSR 与 NVOFA 失败保留旧挡位并报告（负责人 Q8 A，SPEC §3.3） | 错误停止与 EOF 实测 GUI 不卡顿、按钮状态正确；相关用例通过 | 已决策，待施工 |
 | T-1 | WebUI 四套配色定稿（graphite 默认、cinema、daylight、midnight；`webui/app.css` 颜色令牌与 `webui/index.html` 顶栏选择器）；按所选配色同步 Win32 GUI 的取色与布局 | 负责人选定配色；Win32 GUI 以同一令牌取色，并经截图与 WebUI 对齐 | 暂缓（负责人决定，记作 TODO） |
