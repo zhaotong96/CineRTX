@@ -20,6 +20,44 @@ extern "C" {
 
 #define RTX_NGX_BRIDGE_ABI_VERSION 9u
 
+/* ------------------------------------------------------------------------- */
+/* Threading contract (Phase 17, doc 09 §5.1).                               */
+/*                                                                           */
+/* RtxNgxBridge objects are independent.  Distinct bridges share only the    */
+/* process-wide NGX runtime, which the bridge DLL serialises internally:     */
+/* NGX is initialised once per process and admits one live TrueHDR feature,  */
+/* handed over under one process-wide owner.                                 */
+/*                                                                           */
+/* Category       Exports                                                    */
+/* any-thread     query_caps, abi_version: no per-bridge state.              */
+/*                create: any thread; the process-wide NGX owner serialises  */
+/*                the Init / feature-create handoff.                         */
+/* serialized     remaster, get_remaster_stats, set_lut3d, preview_buffer,   */
+/*                download_preview, upload_frame, get_interp_buffer,         */
+/*                get_interp_slot, interpolate_nv12(_ex),                    */
+/*                interpolate_p010_ex, last_block_sad, init_rife(_ex),       */
+/*                interpolate_rife, destroy_rife: one at a time per bridge;  */
+/*                the bridge serialises them internally.                     */
+/* borrow-pair    borrow_preview (consumer) may run concurrently with the    */
+/*                serialized calls and with playback_pack (producer).        */
+/*                playback_pack must not overlap another export that uses    */
+/*                the same pack stream (remaster, interpolation) on the same */
+/*                bridge; the product pipeline calls it from the video       */
+/*                worker.  The preview ring may grow on the producer side    */
+/*                under the bridge's metadata guard.  The caller must AddRef */
+/*                a borrowed COM pointer before using it past the next call. */
+/*                last_error may run on any thread at any time and returns   */
+/*                a thread-local copy valid until the next last_error call   */
+/*                on that thread.                                             */
+/* lifecycle      destroy is single-caller: the caller guarantees that no    */
+/*                other export is in flight on the same bridge and that      */
+/*                every borrowed pointer was released.  NGX itself stays     */
+/*                initialised until process exit by design; feature handles  */
+/*                are released per bridge.                                   */
+/* pack helpers   rtx_ngx_pack_*: process-wide, internally serialised;       */
+/*                last error is a thread-local copy.                         */
+/* ------------------------------------------------------------------------- */
+
 typedef struct RtxNgxBridge RtxNgxBridge;
 
 typedef struct RtxNgxBridgeConfig {
@@ -40,8 +78,18 @@ typedef struct RtxNgxBridgeConfig {
     int32_t output_offset_y;  /* 0 for full canvas, >0 for letterbox top offset */
     int32_t scaled_width;     /* 0 = full output_width */
     int32_t scaled_height;    /* 0 = full output_height */
+    /* [0] = 1 selects headless playback mode (see the ABI v5 note).
+     * [8..15] = optional little-endian uintptr_t to a 3-slot
+     * std::atomic<uint32_t> preview busy-flag array owned by the caller.
+     * A nonzero flag means the consumer may still be reading that slot, so
+     * the bridge waits for it (bounded) before destroying the slot and
+     * retries on the next release; at close a still-busy slot is leaked.
+     * 0 = no deferral (external ABI users keep the old behaviour). */
     uint8_t reserved[48];
 } RtxNgxBridgeConfig;
+
+/* Preview busy-flag slots, shared by the GPL core and this bridge. */
+#define RTX_PREVIEW_BUSY_FLAG_SLOTS 3
 
 typedef struct RtxNgxTextureDesc {
     uint32_t width;

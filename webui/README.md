@@ -1,6 +1,6 @@
 # CineRTX WebUI (`v0.5.0`)
 
-> 项目级长期规则见 [docs/SPEC.md](../docs/SPEC.md)。本文件记录 WebUI 的具体接口和状态；Phase 14 的 locale 接线契约见 [i18n 接口与工程师交接](../docs/phase14/06_CineRTX_Phase14_i18n_接口契约与工程师交接.md)，当前任务状态见 [TODO.md](../docs/TODO.md)。
+> 项目级长期规则见 [docs/SPEC.md](../docs/SPEC.md)。本文件记录 WebUI 的具体接口和状态；Phase 14 的 locale 接线契约（已移出工作区，见 git 提交 `a434e14` 的 `docs/phase14/06`），当前任务状态见 [TODO.md](../docs/TODO.md)。
 
 浏览器端的专业转码控制台，与统一单入口 `CineRTX.exe`（Win32 原生 GUI / 无头 CLI 一体化单 EXE，物理静态 IAT 仅 `kernel32.dll` 1 项）并存的前端形态，面向远程与无桌面算力节点场景。
 
@@ -11,7 +11,7 @@
 | 文件 | 角色 |
 | --- | --- |
 | `index.html` | 唯一界面文档；每个控件用 `data-bind` 声明状态路径、`data-i18n` 声明词条 |
-| `app.js` | 唯一脚本：响应式 store + 双向绑定引擎 + SSE 客户端；Phase 14 的 schema 词条接线按 [i18n 接口与工程师交接](../docs/phase14/06_CineRTX_Phase14_i18n_接口契约与工程师交接.md) 和 [TODO.md](../docs/TODO.md) 推进 |
+| `app.js` | 唯一脚本：响应式 store + 双向绑定引擎 + SSE 客户端；Phase 14 的 schema 词条接线按 git 提交 `a434e14` 中的 `docs/phase14/06`（已移出工作区）和 [TODO.md](../docs/TODO.md) 推进 |
 | `app.css` | 唯一样式：暗色专业工作站主题（色板对齐原生 GUI 的碳黑 `#121212` 与 NVIDIA Signature Green `#76B900`） |
 | `state.json` | **前端状态持久化层** = 单一 JSON 状态文档（SSOT），UI 与它 1:1 双向绑定 |
 
@@ -21,8 +21,9 @@
 
 - **运行时依赖**：单 EXE `CineRTX.exe`（`--webui` 模式）与系统临时目录；无 Python、无第三方包。Winsock `ws2_32.dll` 经 `sys_dynload` 动态解析，主 EXE 静态 IAT 保持 `kernel32.dll` + 1 个 STL API Set。
 - **启动**：`CineRTX.exe --webui [--webui-port 8787] [--webui-state <state.json>]`；状态文档默认 `webui/state.json`。
-- **授权规则**：服务面向本机用户，默认只监听回环地址 `127.0.0.1:8787`（`--webui-port` 可改，对外暴露由操作者自担）；不提供认证或 TLS，不得作为公网服务；路由只服务自身静态资源、状态文档、进程内作业/播放与白名单媒体，不代理任意 URL；`/api/fs` 与 `/api/media` 为只读访问；浏览器只拥有 `ui/profile/engine` 区段，`queue/runtime` 由服务端独占（见下文所有权）。
+- **授权规则**：服务面向本机用户，默认只监听回环地址 `127.0.0.1:8787`（`--webui-port` 可改；监听地址固定为回环，不提供对外监听选项）；不提供认证或 TLS，不得作为公网服务；路由只服务自身静态资源、状态文档、进程内作业/播放与白名单媒体，不代理任意 URL；`/api/fs` 与 `/api/media` 为只读访问；浏览器只拥有 `ui/profile/engine` 区段，`queue/runtime` 由服务端独占（见下文所有权）。
 - **请求来源边界**：所有请求的 `Host` 必须是回环名（`127.0.0.1` / `localhost` / `[::1]`，端口任意），否则 403（阻断 DNS rebinding）；`PUT`/`POST` 另校验 `Origin` 与 `Sec-Fetch-Site`（浏览器提供时），跨站请求 403。
+- **资源边界**：每个接受的客户端连接设 5 s 接收超时（`SO_RCVTIMEO`），慢速或半开连接由既有 400 错误路径关闭，`/api/events` 长连接的 SSE 写不受影响；同时存活的连接线程上限 64，超限连接直接得到 503 并关闭，不再新开线程。
 - **媒体边界**：`/api/media` 只提供 `%TEMP%` 下的播放器输出，以及**本进程内由真实动作打开过的路径**（播放器启动、作业入队/启动/重启恢复、前端经 `/api/media/authorize` 登记的选文件）。浏览器可写的状态文档不是白名单来源，`profile.input`/`player.input` 本身不会授权任何文件。
 - **脚本边界**：`webui/server.py` 已随 D-3 删除；现行脚本白名单仍为 `build.bat`、`cmake/*.cmake`、`webui/app.js`（SPEC §2.1）。
 ## 运行

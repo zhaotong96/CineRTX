@@ -32,8 +32,36 @@ namespace {
 
 constexpr uint32_t kSlotCount = 3;
 constexpr uint32_t kNoSlot = 0xFFFFFFFFu;
-constexpr uint64_t kSyntheticSlot = 0xFFFFFFFFull;
 constexpr float kSdrNits = 100.0f;
+
+// "vsr2x/q4/hdr1/interp:rife/k2": the stable gear token of playback.gear and
+// playback.bridge (doc 13 §5.2).
+std::string formatGear(const PlayerEnhancement& gear) {
+    return std::format("vsr{}/q{}/hdr{}/interp:{}/k{}", playerVsrScaleToken(gear.vsr_scale),
+                       gear.vsr_quality, gear.truehdr ? 1 : 0, playerInterpToken(gear.interp),
+                       gear.interp_factor);
+}
+
+std::string gearDiff(const PlayerEnhancement& a, const PlayerEnhancement& b) {
+    std::string diff;
+    const auto add = [&diff](const char* name) {
+        if (!diff.empty()) diff += ',';
+        diff += name;
+    };
+    if (a.vsr_scale != b.vsr_scale || a.vsr_quality != b.vsr_quality) add("vsr");
+    if (a.truehdr != b.truehdr) add("hdr");
+    if (a.interp != b.interp || a.interp_factor != b.interp_factor) add("interp");
+    return diff.empty() ? "none" : diff;
+}
+
+// The sid field is omitted until the composition root has handed the session id over.
+std::string sidField(uint64_t sid) {
+    return sid == 0 ? std::string{} : std::format("sid={} ", sid);
+}
+
+double elapsedMs(std::chrono::steady_clock::time_point started) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+}
 
 #if defined(_WIN32)
 // DXGI is reached through COM interfaces only; the factory entry point is resolved at run time, so the executable
@@ -139,7 +167,7 @@ Result<std::shared_ptr<PlaybackPipeline>> PlaybackPipeline::create(Logger& logge
     if (shim.probe(&diagnostics) != RTX_OK) {
         return err(ErrorCode::Unsupported, "rtx_shim probe failed");
     }
-    auto loader = std::make_unique<NgxRemasterBridge>();
+    auto loader = std::make_shared<NgxRemasterBridge>();
     std::string bridge_error;
     if (!loader->open(&bridge_error) || !loader->hasPlaybackPackApi()) {
         return err(ErrorCode::DllMissing, "rtx_ngx_bridge.dll unavailable: " + bridge_error);
@@ -179,7 +207,7 @@ Result<std::shared_ptr<PlaybackPipeline>> PlaybackPipeline::create(Logger& logge
 
 PlaybackPipeline::~PlaybackPipeline() = default;
 
-Result<void> PlaybackPipeline::presentFrame(const RtxFrameDesc& frame, int64_t, uint64_t) {
+Result<PresentDisposition> PlaybackPipeline::presentFrame(const RtxFrameDesc& frame, int64_t, uint64_t) {
     return presentFrame(frame);
 }
 
@@ -191,7 +219,7 @@ VideoFrameSink PlaybackPipeline::sink() {
 
 FrameInterpolator PlaybackPipeline::interpolator() {
     return [this](const RtxFrameDesc& prev, const RtxFrameDesc& next, uint32_t factor,
-                  std::span<RtxFrameDesc> out) -> uint32_t {
+                  std::span<RtxFrameDesc> out) -> std::expected<uint32_t, FrameOutcome> {
         return interpolateFrames(prev, next, factor, out);
     };
 }
@@ -381,6 +409,7 @@ void PlaybackPipeline::request(const PlayerEnhancement& enhancement) {
     std::lock_guard<std::mutex> lock(control_mutex_);
     requested_ = enhancement;
     requested_dirty_ = true;
+    if (enhancement.target_fps <= 0) governor_note_.clear();
 }
 
 PlayerEnhancement PlaybackPipeline::applied() const {
@@ -444,6 +473,7 @@ void PlaybackPipeline::applyRequest(const RtxFrameDesc& frame) {
         if (source_10bit_) std::get<2>(auto_gear_) = true;
     }
     auto_request_ = want;
+    const PlayerEnhancement requested_gear = want;
     if (want.target_fps > 0) want.peak_nits = playerPeakNits(display_peak_nits_);
     want = resolvePlayerGears(want, source_fps_, auto_gear_);
     if (want.interp == PlayerInterp::Rife && source_10bit_) {
@@ -487,8 +517,11 @@ void PlaybackPipeline::applyRequest(const RtxFrameDesc& frame) {
     config.vsr_quality = vsr ? want.vsr_quality : 0;
     config.enable_truehdr = truehdr ? 1 : 0;
     config.reserved[0] = 1u;
-    rtx::logInfo(logger_, std::format("playback: rebuild bridge vsr={} truehdr={} q={} {}x{} interp={}", vsr, truehdr,
-                             quality, out_w, out_h, static_cast<int>(want.interp)));
+    logEvent(logger_, "playback.bridge", "op=build phase=begin {}bgen={} reason={} req={} old={}",
+             sidField(sid_), bridge_generation_,
+             requested_gear.target_fps > 0 ? "auto_gear" : "gear",
+             formatGear(requested_gear), formatGear(applied()));
+    const auto build_started = std::chrono::steady_clock::now();
     // The running bridge stays alive through the build, so a failed VSR build keeps the running gears.
     underHold([&] {
         // NGX admits one live TrueHDR feature per process, so a bridge that hands TrueHDR over (on either side)
@@ -497,8 +530,15 @@ void PlaybackPipeline::applyRequest(const RtxFrameDesc& frame) {
         adoptBuild(buildBridge(*loader_, config, want.interp == PlayerInterp::Rife,
                                str::pathToUtf8(want.rife_engine), static_cast<uint32_t>(src_w_),
                                static_cast<uint32_t>(src_h_)), want);
+        // warmBridge reads only pitches/format (never frame.planes), so it is safe even when the generation
+        // check in presentFrame rejects this frame after the rebuild.
         if (bridge_ && frame.pitches[0] > 0) warmBridge(frame);
     });
+    const bool built = bridge_ != nullptr && !fatal_;
+    logEvent(logger_, "playback.bridge", "op=build phase=end {}bgen={} app={} ms={:.1f} result={} err={}",
+             sidField(sid_), bridge_generation_, formatGear(applied()), elapsedMs(build_started),
+             built ? "ok" : "fail",
+             built ? "Ok" : errorCodeName(fatal_ ? fatal_->code : ErrorCode::NgxFailure));
 }
 
 // Video worker: takes over a finished build. A failed VSR build keeps the running bridge and reports the gears it
@@ -515,7 +555,8 @@ void PlaybackPipeline::adoptBuild(const BridgeBuild& built, const PlayerEnhancem
         return;
     }
     retired_bridge_ = std::move(bridge_);
-    bridge_ = std::shared_ptr<RtxNgxBridge>(raw, [loader = loader_.get()](RtxNgxBridge* b) { loader->releaseBridge(b); });
+    bridge_ = std::shared_ptr<RtxNgxBridge>(raw, [loader = loader_](RtxNgxBridge* b) { loader->releaseBridge(b); });
+    bumpBridgeGeneration();
     flags_ = std::make_shared<std::array<std::atomic<std::uint32_t>, kSlotCount>>();
     out_w_ = static_cast<uint32_t>(config.output_width);
     out_h_ = static_cast<uint32_t>(config.output_height);
@@ -544,6 +585,9 @@ void PlaybackPipeline::adoptBuild(const BridgeBuild& built, const PlayerEnhancem
 // Video worker: drops every reference to the active bridge so its NGX features are destroyed before a successor is
 // created. Nothing is published until the next build is adopted.
 void PlaybackPipeline::releaseActiveBridge() {
+    logEvent(logger_, "playback.bridge", "op=retire phase=begin {}bgen={}", sidField(sid_),
+             bridge_generation_);
+    const auto retire_started = std::chrono::steady_clock::now();
     {
         std::lock_guard<std::mutex> lock(publish_mutex_);
         published_ = false;
@@ -551,11 +595,17 @@ void PlaybackPipeline::releaseActiveBridge() {
     }
     retired_bridge_.reset();
     bridge_.reset();
+    bumpBridgeGeneration();
     enhanced_ = false;
     vsr_ = false;
     truehdr_ = false;
     rife_ready_ = false;
+    logEvent(logger_, "playback.bridge", "op=retire phase=end {}bgen={} ms={:.1f}", sidField(sid_),
+             bridge_generation_, elapsedMs(retire_started));
 }
+
+// Video worker: a bridge identity change invalidates every synthetic frame that views the old interp slots.
+void PlaybackPipeline::bumpBridgeGeneration() noexcept { ++bridge_generation_; }
 
 // Video worker: records the gears actually running and the reason for any fallback.
 void PlaybackPipeline::publishApplied(const PlayerEnhancement& want, const std::string& notes) {
@@ -571,9 +621,17 @@ void PlaybackPipeline::publishApplied(const PlayerEnhancement& want, const std::
         eff.truehdr = false;
         eff.interp = PlayerInterp::Off;
     }
-    std::lock_guard<std::mutex> lock(control_mutex_);
-    applied_ = eff;
-    note_ = std::move(text);
+    PlayerEnhancement requested{};
+    {
+        std::lock_guard<std::mutex> lock(control_mutex_);
+        requested = requested_;
+        applied_ = eff;
+        note_ = text.empty() ? governor_note_ : std::move(text);
+    }
+    logEvent(logger_, "playback.gear", "{}bgen={} req={} app={} diff={} reason={}{}", sidField(sid_),
+             bridge_generation_, formatGear(requested), formatGear(eff),
+             gearDiff(requested, eff), requested.target_fps > 0 ? "auto_gear" : "gear",
+             notes.empty() ? std::string{} : std::format(" note=\"{}\"", logEventText(notes)));
 }
 
 // Video worker: the first remaster and the first interpolation on a new bridge pay for NGX, NVOFA and RIFE warm-up
@@ -581,6 +639,9 @@ void PlaybackPipeline::publishApplied(const PlayerEnhancement& want, const std::
 // first presented frame (ISSUE-026 d).
 void PlaybackPipeline::warmBridge(const RtxFrameDesc& frame) {
     warm_ = true;
+    logEvent(logger_, "playback.bridge", "op=warm phase=begin {}bgen={}", sidField(sid_),
+             bridge_generation_);
+    const auto warm_started = std::chrono::steady_clock::now();
     const std::shared_ptr<RtxNgxBridge> bridge = bridge_;
     const uint32_t pitch = frame.pitches[0];
     const uint32_t height = static_cast<uint32_t>(src_h_);
@@ -622,6 +683,8 @@ void PlaybackPipeline::warmBridge(const RtxFrameDesc& frame) {
             (void)loader_->interpolateRife(bridge.get(), first, second, pitch, 0.5f, out, full_range_, &scene_cut);
         }
     }
+    logEvent(logger_, "playback.bridge", "op=warm phase=end {}bgen={} ms={:.1f}", sidField(sid_),
+             bridge_generation_, elapsedMs(warm_started));
 }
 
 void PlaybackPipeline::publish(uint32_t slot, const PlaybackFrameInfo& info) {
@@ -683,18 +746,44 @@ void PlaybackPipeline::observeOutput(const RtxFrameDesc& frame) {
     rtx::logInfo(logger_, std::format("playback: auto gears measured {:.1f} fps of goal {:.0f}: {}", measured, goal_fps_,
                              next == auto_gear_ ? "holding" : "stepping down"));
     if (next == auto_gear_) return;
+    const PlayerEnhancement before = resolvePlayerGears(auto_request_, source_fps_, auto_gear_);
     auto_gear_ = next;
+    const PlayerEnhancement after = resolvePlayerGears(auto_request_, source_fps_, auto_gear_);
+    std::string change = "gears changed";
+    if (after.interp_factor != before.interp_factor) {
+        change = std::format("interpolation {} -> {}", before.interp_factor, after.interp_factor);
+    } else if (after.vsr_scale != before.vsr_scale) {
+        change = std::format("vsr scale {} -> {}",
+                             static_cast<int>(before.vsr_scale), static_cast<int>(after.vsr_scale));
+    }
     std::lock_guard<std::mutex> lock(control_mutex_);
+    governor_note_ = std::format("auto gears stepped down: measured {:.1f} fps of goal {:.0f}; {}",
+                                 measured, goal_fps_, change);
     requested_dirty_ = true;
 }
 
 // Video worker: remasters (when VSR or TrueHDR is active) and packs one decoded or interpolated frame into a
-// preview slot. Failures drop the frame and keep the session running.
-Result<void> PlaybackPipeline::presentFrame(const RtxFrameDesc& frame) {
+// preview slot. Recoverable failures drop the frame and keep the session running; device loss and a failing
+// TrueHDR remaster are fatal and reach the session through the error channel.
+Result<PresentDisposition> PlaybackPipeline::presentFrame(const RtxFrameDesc& frame) {
+    const uint64_t generation_before = bridge_generation_;
     g_playback_stage.store("present.applyRequest");
     applyRequest(frame);
     if (fatal_) return std::unexpected(*fatal_);
-    if (!bridge_) return err(ErrorCode::Internal, "playback bridge missing");
+    if (!bridge_) return std::unexpected(Error{ErrorCode::Internal, "playback bridge missing"});
+    // A synthetic frame is a raw view of the bridge's interp slot. applyRequest above may have replaced or
+    // released that bridge (TrueHDR hands over before building), and an earlier rebuild may have gone unnoticed
+    // by the session (the auto-gear governor does not bump the interpolation generation): never hand such a
+    // frame's planes to the bridge.
+    if (!acceptFrameGeneration(frame.fence_value, generation_before, bridge_generation_,
+                               frame.slot_index == kSyntheticSlot)) {
+        if (stale_.fetch_add(1, std::memory_order_relaxed) == 0) {
+            logEvent(logger_, "playback.fail",
+                     "{}bgen={} stage=present err=StaleGeneration n=1 first=1", sidField(sid_),
+                     bridge_generation_);
+        }
+        return PresentDisposition::DroppedRecoverable;
+    }
     // The first frame on a new bridge, or after interpolation switched on without a rebuild.
     if (!warm_ && frame.pitches[0] > 0) underHold([&] { warmBridge(frame); });
 
@@ -717,7 +806,12 @@ Result<void> PlaybackPipeline::presentFrame(const RtxFrameDesc& frame) {
         }
     }
     if (slot == kNoSlot) {
-        return {};
+        if (dropped_.fetch_add(1, std::memory_order_relaxed) == 0) {
+            logEvent(logger_, "playback.fail",
+                     "{}bgen={} stage=present err=NoFreeSlot n=1 first=1", sidField(sid_),
+                     bridge_generation_);
+        }
+        return PresentDisposition::DroppedRecoverable;
     }
 
     int32_t status = RTX_OK;
@@ -754,24 +848,49 @@ Result<void> PlaybackPipeline::presentFrame(const RtxFrameDesc& frame) {
     }
     if (status != RTX_OK) {
         (*flags_)[slot].store(0, std::memory_order_release);
-        if (failed_.fetch_add(1, std::memory_order_relaxed) == 0) {
-            rtx::logError(logger_, "playback: frame enhancement failed: " + std::string(loader_->lastError(bridge.get())));
+        const std::string detail = loader_->lastError(bridge.get());
+        const uint64_t failures = failed_.fetch_add(1, std::memory_order_relaxed) + 1;
+        // First failure always; after that one line per 100 keeps a broken bridge quiet.
+        if (failures == 1 || failures % 100 == 0) {
+            logError(logger_, std::format(
+                "ev=playback.fail {}bgen={} stage={} err={} n={} first={} detail=\"{}\"",
+                sidField(sid_), bridge_generation_, enhanced_ ? "remaster" : "pack",
+                status == RTX_ERR_DEVICE_LOST ? "DeviceLost" : "NgxFailure", failures,
+                failures == 1 ? 1 : 0, logEventText(detail)));
         }
-        return {};
+        if (status == RTX_ERR_DEVICE_LOST) {
+            fatal_ = Error{ErrorCode::DeviceLost, "playback enhancement lost the device", detail};
+            return std::unexpected(*fatal_);
+        }
+        if (truehdr_) {
+            fatal_ = Error{ErrorCode::NgxFailure, "TrueHDR remaster failed", detail};
+            return std::unexpected(*fatal_);
+        }
+        dropped_.fetch_add(1, std::memory_order_relaxed);
+        if (failures == 1) {
+            std::lock_guard<std::mutex> lock(control_mutex_);
+            note_ = "enhancement failed; frames are being dropped: " + detail;
+        }
+        return PresentDisposition::DroppedRecoverable;
     }
     publish(slot, info);
     presented_.fetch_add(1, std::memory_order_relaxed);
     observeOutput(frame);
     if (on_frame_) on_frame_();
     g_playback_stage.store("present.writeOutput");
-    return writeOutput(frame);
+    if (auto written = writeOutput(frame); !written.has_value()) {
+        return std::unexpected(written.error());
+    }
+    return PresentDisposition::Presented;
 }
 
 // Video worker: NVOFA or RIFE interpolation at source resolution into per-frame slots (8-bit NV12 and 10-bit P010;
 // RIFE takes NV12 only). Returns the factor produced: the requested factor capped by the applied interpolation gear.
-// Any failure or scene cut returns 1, so the session presents only the source frame for that pair.
-uint32_t PlaybackPipeline::interpolateFrames(const RtxFrameDesc& prev, const RtxFrameDesc& next, uint32_t factor,
-                                             std::span<RtxFrameDesc> out) {
+// An error names why no frames were produced (scene boundary, capability bypass, recoverable drop or fatal), so the
+// session presents only the source frame for that pair.
+std::expected<uint32_t, FrameOutcome> PlaybackPipeline::interpolateFrames(const RtxFrameDesc& prev,
+                                                                         const RtxFrameDesc& next, uint32_t factor,
+                                                                         std::span<RtxFrameDesc> out) {
     PlayerInterp method = PlayerInterp::Off;
     uint32_t applied_factor = 1u;
     {
@@ -780,14 +899,22 @@ uint32_t PlaybackPipeline::interpolateFrames(const RtxFrameDesc& prev, const Rtx
         applied_factor = static_cast<uint32_t>(applied_.interp_factor);
     }
     factor = std::min(factor, applied_factor);
-    if (!bridge_ || method == PlayerInterp::Off || factor < 2u || out.size() < factor - 1u) return 1u;
+    if (!bridge_ || method == PlayerInterp::Off || factor < 2u || out.size() < factor - 1u) {
+        return std::unexpected(FrameOutcome::CapabilityBypass);
+    }
     const int32_t nv12 = static_cast<int32_t>(RTX_PIXEL_NV12);
     const int32_t p010 = static_cast<int32_t>(RTX_PIXEL_P010);
-    if ((prev.format != nv12 && prev.format != p010) || prev.format != next.format) return 1u;
+    if ((prev.format != nv12 && prev.format != p010) || prev.format != next.format) {
+        return std::unexpected(FrameOutcome::CapabilityBypass);
+    }
     const bool ten_bit = prev.format == p010;
-    if (prev.width != src_w_ || prev.height != src_h_ || next.width != src_w_ || next.height != src_h_) return 1u;
+    if (prev.width != src_w_ || prev.height != src_h_ || next.width != src_w_ || next.height != src_h_) {
+        return std::unexpected(FrameOutcome::CapabilityBypass);
+    }
     const uint32_t pitch = prev.pitches[0];
-    if (pitch < static_cast<uint32_t>(src_w_) || next.pitches[0] != pitch) return 1u;
+    if (pitch < static_cast<uint32_t>(src_w_) || next.pitches[0] != pitch) {
+        return std::unexpected(FrameOutcome::CapabilityBypass);
+    }
 
     // A backward jump or a gap wider than a few frames is a seek/discontinuity: the next pair is the
     // first of a new shot, so the group state restarts and its first pair drops temporal hints.
@@ -800,16 +927,24 @@ uint32_t PlaybackPipeline::interpolateFrames(const RtxFrameDesc& prev, const Rtx
 
     for (uint32_t j = 1; j < factor; ++j) {
         const uint64_t dst = loader_->getInterpSlot(bridge_.get(), j - 1u, pitch, static_cast<uint32_t>(src_h_));
-        if (dst == 0) return 1u;
+        if (dst == 0) return std::unexpected(FrameOutcome::RecoverableDrop);
         const float alpha = static_cast<float>(j) / static_cast<float>(factor);
         if (method == PlayerInterp::Rife) {
-            if (ten_bit) return 1u;
+            if (ten_bit) return std::unexpected(FrameOutcome::CapabilityBypass);
             int32_t scene_cut = 0;
-            if (loader_->interpolateRife(bridge_.get(), prev.planes[0], next.planes[0], pitch, alpha, dst,
-                                         full_range_, &scene_cut) != RTX_OK ||
-                scene_cut != 0) {
-                return 1u;
+            const int32_t rife = loader_->interpolateRife(bridge_.get(), prev.planes[0], next.planes[0], pitch,
+                                                          alpha, dst, full_range_, &scene_cut);
+            if (rife != RTX_OK) {
+                if (rife != RTX_ERR_DEVICE_LOST &&
+                    !interp_drop_noted_.exchange(true, std::memory_order_relaxed)) {
+                    const std::string detail = loader_->lastError(bridge_.get());
+                    std::lock_guard<std::mutex> lock(control_mutex_);
+                    note_ = "interpolation failed; frames are being dropped: " + detail;
+                }
+                return std::unexpected(rife == RTX_ERR_DEVICE_LOST ? FrameOutcome::Fatal
+                                                                   : FrameOutcome::RecoverableDrop);
             }
+            if (scene_cut != 0) return std::unexpected(FrameOutcome::SceneBoundary);
         } else {
             const uint64_t plane = static_cast<uint64_t>(pitch) * static_cast<uint64_t>(src_h_);
             const RtxResult interpolated =
@@ -827,9 +962,11 @@ uint32_t PlaybackPipeline::interpolateFrames(const RtxFrameDesc& prev, const Rtx
                     rtx::evaluateShot(interpSegmenter_, block_sad, src_w_, src_h_, scene_max_sample_val));
             }
             // The core ShotGroupSegmenter is the only scene-cut decision for the pair.
-            if (interpolated != RTX_OK || core_cut) {
-                return 1u;
+            if (interpolated != RTX_OK) {
+                return std::unexpected(interpolated == RTX_ERR_DEVICE_LOST ? FrameOutcome::Fatal
+                                                                           : FrameOutcome::RecoverableDrop);
             }
+            if (core_cut) return std::unexpected(FrameOutcome::SceneBoundary);
         }
         RtxFrameDesc generated = prev;
         generated.planes[0] = dst;
@@ -840,6 +977,7 @@ uint32_t PlaybackPipeline::interpolateFrames(const RtxFrameDesc& prev, const Rtx
         generated.bit_depth = prev.bit_depth;
         generated.pts = prev.pts + (next.pts - prev.pts) * static_cast<int64_t>(j) / static_cast<int64_t>(factor);
         generated.slot_index = kSyntheticSlot;
+        generated.fence_value = bridge_generation_;
         out[j - 1u] = generated;
     }
     interpolated_.fetch_add(factor - 1u, std::memory_order_relaxed);

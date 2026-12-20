@@ -54,6 +54,7 @@ __declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
 namespace {
 
 using namespace rtx;
+using cli::localizedMessage;
 
 enum class Mode {
     None,
@@ -96,15 +97,6 @@ struct CliOptions {
     bool player_target_explicit = false;
     bool player_manual_gears = false;
 };
-
-std::string localizedMessage(
-    const LanguageState& language,
-    StrId id,
-    std::initializer_list<std::pair<std::string_view, std::string_view>> args) {
-    return formatI18nNamed(language, id,
-                           std::span<const std::pair<std::string_view, std::string_view>>(
-                               args.begin(), args.size()));
-}
 
 void printHelp(const LanguageState& language) {
     std::cout << "CineRTX " << RTX_VERSION_STRING << "\n"

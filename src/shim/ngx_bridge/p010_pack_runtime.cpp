@@ -744,6 +744,11 @@ RtxResult launchPreprocess(
         in_yp <= 0 || in_uvp <= 0 || (in_fmt != RTX_PIXEL_NV12 && in_fmt != RTX_PIXEL_P010)) {
         return RTX_ERR_INVALID_ARGUMENT;
     }
+    // FD-3: the source row pitch must cover the active width, not merely be non-zero.
+    if (!rtxPitchCoversWidth(in_fmt, in_w, static_cast<uint32_t>(in_yp)) ||
+        !rtxPitchCoversWidth(in_fmt, in_w, static_cast<uint32_t>(in_uvp))) {
+        return RTX_ERR_INVALID_ARGUMENT;
+    }
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!ensureLoaded(cuda)) return RTX_ERR_NGX;
     if (g_preprocess_kernel == nullptr) {

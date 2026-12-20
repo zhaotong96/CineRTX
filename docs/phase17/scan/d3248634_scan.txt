@@ -1,0 +1,84 @@
+# CineRTX read-only scan raw output (doc 08 M3)
+# note: git grep exits 1 when there is no match; for fixed-reference checks that is the expected result.
+# redaction: local user home path replaced with [REDACTED_USER_HOME] (SPEC 4.6); all other content verbatim.
+baseline: d324863411d36e764bc1ae366c6bfa9664915a98
+branch: main
+origin/main: a434e14c1e71bfdc5feeb799ddd66a2ce552b005
+date: 2026-12-18
+worktree (git status --porcelain=v1):
+ M AGENTS.md
+?? docs/phase17/scan/
+submodules (git submodule status):
+ 98581d546ff453ce1f29c4af8448996d6ac992f7 third_party/ffmpeg (heads/release/7.1)
+ 55f93686c01528224f448c19128836e7df245f72 third_party/json (v3.12.0)
+ 1384769c66bd16ec9bb1353f45fe8ec8ccc12dbd third_party/magic_enum (v0.9.8)
+ 88fee5c37318c991a8762d423530f91681e32e3a third_party/nv-codec-headers (n13.0.19.1)
+ 1c7ca609aba6d73df06183c14db9d2d210399af3 third_party/proxy (4.1.0)
+tool versions:
+cmake version 4.3.1-msvc1
+git version 2.53.0.windows.1
+dumpbin: C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.51.36231\bin\Hostx64\x64\dumpbin.exe (VS 18 Community MSVC 14.51.36231)
+
+===== $ cmake -P cmake/AuditPrivacy.cmake
+-- [AuditPrivacy] PASS: 0 violations across 248 file(s) ([REDACTED_*] compliant).
+===== exit code: 0
+
+===== $ cmake -P cmake/AuditSpdx.cmake
+-- SPDX and boundary audit (native CMake)
+--   root     : [REDACTED_USER_HOME]/source/repos/CineRTX
+--   licenses : GPL=133 MIT=37
+--   result   : PASS
+===== exit code: 0
+
+===== $ cmake -P cmake/ContractGuard.cmake
+-- [ContractGuard] PASS: Protected baseline symbols (lastBlockSad, isPreviewEnabled) intact.
+===== exit code: 0
+
+===== $ cmake -P cmake/AuditTypes.cmake
+-- [AuditTypes] OK: 34/35 named types, all uniquely justified (Wave 12.2 Std-First law)
+===== exit code: 0
+
+===== $ cmake -P cmake/AuditGlobals.cmake
+-- [AuditGlobals] OK: 120 mutable global(s), all on documented boundary allowlist
+===== exit code: 0
+
+===== $ cmake -P cmake/AuditSloc.cmake
+-- ================================================================================
+--   CineRTX AuditSloc: Fixed-Set Dual-Track Source Code Accounting
+-- ================================================================================
+--   Canonical Files Scanned: 172 files (include, src, tests, cmake)
+--   Total Physical Lines:    55569
+--   Blank Lines:             4046
+--   Semantic Comments:       5757 (Protected contracts & SPDX headers)
+--   Pure SLOC (Full Repo):   45766 (Locked 749fe0d baseline: 31,064)
+-- --------------------------------------------------------------------------------
+--   Per-Domain Pure SLOC Breakdown (Ruling 058):
+--     Core Engine (include + src/core + src/io + src/cli): 15291 (80 files) -> PASS (<= 23000)
+--     GUI Layer   (src/gui):                               4740 (10 files)
+--     NVIDIA Shim (src/shim):                              13203 (35 files)
+--     Unit Tests  (tests):                                 7686 (23 files)
+--     Build/Audit (cmake + CMakeLists.txt):                4846 (24 files)
+-- ================================================================================
+===== exit code: 0
+
+===== $ cmake -DTARGET_BIN=[REDACTED_USER_HOME]\source\repos\CineRTX/.vs/build/cmake/default/CineRTX.exe -P cmake/AuditImports.cmake
+-- [AuditImports] PASS (SINGLE-EXE): 1/1 physical DLL(s) = [kernel32.dll]; 1 STL API Set(s) = [api-ms-win-core-synch-l1-2-0.dll]
+===== exit code: 0
+
+===== $ git grep -n -E "uses: [^#]*@v[0-9]" -- .github/workflows/ci.yml
+===== exit code: 1
+
+===== $ git grep -n "branch = " -- .gitmodules
+===== exit code: 1
+
+===== $ git grep -n "Invoke-WebRequest" -- .github/workflows/ci.yml
+.github/workflows/ci.yml:138:          Invoke-WebRequest -Uri 'https://ziglang.org/download/0.13.0/zig-windows-x86_64-0.13.0.zip' -OutFile $zip
+===== exit code: 0
+
+===== $ git grep -n "RIFE_fp32.onnx" -- CMakeLists.txt
+CMakeLists.txt:424:        set(_rife_onnx_url "https://huggingface.co/FuryTMP/RIFE_fp32/resolve/e780e8114e1d574ba285a2450386141c40b0f6eb/RIFE_fp32.onnx")
+===== exit code: 0
+
+===== $ Select-String -Path locales/*.json -Pattern "status.*draft" count
+421
+===== exit code: 0

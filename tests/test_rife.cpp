@@ -13,6 +13,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,13 @@
 #endif
 
 namespace {
+
+// The synthetic engine keeps a fixed file name (the loader exempts it by basename),
+// so each run needs its own directory or concurrent test processes overwrite each other's engine.
+std::filesystem::path uniqueRifeScratchDir(const char* stem) {
+    return std::filesystem::temp_directory_path() /
+           (std::string(stem) + "_" + std::to_string(std::random_device{}()));
+}
 
 /* Phase 9: minimal CUDA driver loader mirroring the rife_pack_runtime.cpp
  * DriverApi pattern, used by the four-phase GPU regression to allocate and
@@ -243,9 +251,9 @@ RTX_TEST(rife_four_phase_monotonic_progression) {
     std::error_code fs_ec;
 // Loud GPU capability probe first: the Phase 9 PTX module is sm_70+ JIT
 // only; without such a device this regression cannot run meaningfully.
-    const std::filesystem::path engine_path =
-        std::filesystem::temp_directory_path() / "cinertx_p9_rife_test" / "rife_builtin_synth.engine";
-    std::filesystem::create_directories(engine_path.parent_path(), fs_ec);
+    const std::filesystem::path scratch_dir = uniqueRifeScratchDir("cinertx_p9_rife_test");
+    const std::filesystem::path engine_path = scratch_dir / "rife_builtin_synth.engine";
+    std::filesystem::create_directories(scratch_dir, fs_ec);
 
     rtx::NgxRemasterBridge bridge;
 // In-process environment unlock for the synthetic engine; never leak it.
@@ -266,7 +274,7 @@ RTX_TEST(rife_four_phase_monotonic_progression) {
         if (dev_curr != 0 && cuda.mem_free != nullptr) cuda.mem_free(dev_curr);
         if (dev_prev != 0 && cuda.mem_free != nullptr) cuda.mem_free(dev_prev);
         dev_out = dev_curr = dev_prev = 0;
-        std::filesystem::remove(engine_path, fs_ec);
+        std::filesystem::remove_all(scratch_dir, fs_ec);
     };
 
     do {
@@ -526,9 +534,9 @@ RTX_TEST(rife_fp16_roundtrip_and_cache_progression) {
     bool pass = true;
 
     std::error_code fs_ec;
-    const std::filesystem::path engine_path =
-        std::filesystem::temp_directory_path() / "cinertx_p9_rife_test" / "rife_builtin_synth.engine";
-    std::filesystem::create_directories(engine_path.parent_path(), fs_ec);
+    const std::filesystem::path scratch_dir = uniqueRifeScratchDir("cinertx_p9_rife_test");
+    const std::filesystem::path engine_path = scratch_dir / "rife_builtin_synth.engine";
+    std::filesystem::create_directories(scratch_dir, fs_ec);
 
     auto releaseAll = [&]() {
         if (raw_bridge != nullptr) {
@@ -543,7 +551,7 @@ RTX_TEST(rife_fp16_roundtrip_and_cache_progression) {
         if (dev_f16 != 0 && cuda.mem_free != nullptr) cuda.mem_free(dev_f16);
         if (dev_f32 != 0 && cuda.mem_free != nullptr) cuda.mem_free(dev_f32);
         dev_out = dev_curr = dev_prev = dev_f32_back = dev_f16 = dev_f32 = 0;
-        std::filesystem::remove(engine_path, fs_ec);
+        std::filesystem::remove_all(scratch_dir, fs_ec);
     };
 
     do {
@@ -999,7 +1007,7 @@ RTX_TEST(rife_no_preview_ring_stream_isolation_soak) {
     }
 
     std::error_code ec;
-    const std::filesystem::path temp_dir = std::filesystem::temp_directory_path() / "cinertx_p13_soak_test";
+    const std::filesystem::path temp_dir = uniqueRifeScratchDir("cinertx_p13_soak_test");
     std::filesystem::create_directories(temp_dir, ec);
     const std::filesystem::path synth_engine = temp_dir / "rife_builtin_synth.engine";
 
@@ -1018,7 +1026,7 @@ RTX_TEST(rife_no_preview_ring_stream_isolation_soak) {
         if (d1 != 0 && cuda.mem_free != nullptr) cuda.mem_free(d1);
         if (d0 != 0 && cuda.mem_free != nullptr) cuda.mem_free(d0);
         d0 = d1 = dout = 0;
-        std::filesystem::remove(synth_engine, ec);
+        std::filesystem::remove_all(temp_dir, ec);
     };
 
     do {

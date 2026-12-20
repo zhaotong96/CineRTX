@@ -139,7 +139,7 @@ public:
 
 private:
 
-    static constexpr std::uint32_t kPreviewSlotCount = 3;
+    static constexpr std::uint32_t kPreviewSlotCount = RTX_PREVIEW_BUSY_FLAG_SLOTS;
 
     PreviewSlotFlags preview_slot_flags_ = std::make_shared<std::array<std::atomic<std::uint32_t>, kPreviewSlotCount>>();
     std::atomic<std::uint32_t> preview_latest_slot_{0};

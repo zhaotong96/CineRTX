@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Audit SPDX headers and GPL/MIT boundary
         run: cmake -P cmake/AuditSpdx.cmake
@@ -55,7 +55,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
 
@@ -95,14 +95,29 @@ jobs:
           if ($p.loaded -and $p.abi_version -ne $expectedAbi) { throw "Unexpected abi_version: $($p.abi_version), expected $expectedAbi" }
           Write-Host "Smoke test ok, params=$($s.params.Count) abi=$($p.abi_version)"
 
+      - name: Stage NVIDIA runtime and EULA beside portable binaries
+        shell: pwsh
+        run: |
+          $bin = '.vs/build/cmake/windows-msvc-ninja'
+          $eula = '.vs/build/external/rtx_video_sdk/NVIDIA_RTX_Video_SDK_License.pdf'
+          foreach ($f in @("$bin/nvngx_vsr.dll", "$bin/nvngx_truehdr.dll", $eula)) {
+            if (-not (Test-Path -LiteralPath $f)) { throw "Missing release runtime file: $f" }
+          }
+          Copy-Item -LiteralPath $eula -Destination "$bin/NVIDIA_RTX_Video_SDK_License.pdf" -Force
+
       - name: Upload portable binaries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: windows-msvc
           if-no-files-found: error
           path: |
             .vs/build/cmake/windows-msvc-ninja/CineRTX.exe
             .vs/build/cmake/windows-msvc-ninja/rtx_ngx_bridge.dll
+            .vs/build/cmake/windows-msvc-ninja/nvngx_vsr.dll
+            .vs/build/cmake/windows-msvc-ninja/nvngx_truehdr.dll
+            .vs/build/cmake/windows-msvc-ninja/NVIDIA_RTX_Video_SDK_License.pdf
+            .vs/build/cmake/windows-msvc-ninja/CMakeCache.txt
+            .vs/build/cmake/windows-msvc-ninja/CMakeFiles/*/CMakeCXXCompiler.cmake
 
   windows-zig:
     name: Windows Zig 0.13
@@ -111,7 +126,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
 
@@ -121,6 +136,12 @@ jobs:
           $zip = Join-Path $env:RUNNER_TEMP 'zig-0.13.0.zip'
           $dest = Join-Path $env:RUNNER_TEMP 'zig-0.13.0'
           Invoke-WebRequest -Uri 'https://ziglang.org/download/0.13.0/zig-windows-x86_64-0.13.0.zip' -OutFile $zip
+          # Single source of truth for the digest: the toolchain selector.
+          $toolchain = Get-Content cmake/RtxToolchain.cmake -Raw
+          $expected = [regex]::Match($toolchain, '_rtx_zig_sha256\s+"([0-9a-fA-F]{64})"').Groups[1].Value.ToLowerInvariant()
+          if ($expected -notmatch '^[0-9a-f]{64}$') { throw 'Zig SHA-256 not found in cmake/RtxToolchain.cmake' }
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Zig archive SHA-256 mismatch: expected $expected, got $actual" }
           Expand-Archive -LiteralPath $zip -DestinationPath $dest -Force
           $zig = Get-ChildItem -LiteralPath $dest -Recurse -Filter 'zig.exe' | Select-Object -First 1
           if (-not $zig) { throw 'zig.exe was not found in the downloaded archive' }
@@ -161,7 +182,7 @@ jobs:
           Write-Host "Smoke test ok, params=$($s.params.Count) abi=$($p.abi_version)"
 
       - name: Upload portable binaries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: zig-windows
           if-no-files-found: error
@@ -179,10 +200,12 @@ jobs:
       contents: write
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          submodules: recursive
 
       - name: Download portable binaries
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: windows-msvc
           path: .vs/build/cmake/windows-msvc-ninja
@@ -191,10 +214,11 @@ jobs:
         shell: pwsh
         run: |
           $version = $env:GITHUB_REF_NAME -replace '^v', ''
-          cmake -DBUILD_DIR=.vs/build/cmake/windows-msvc-ninja -DOUTPUT_DIR=out -DVERSION=$version -P cmake/PackageRelease.cmake
+          # Quote -D arguments: unquoted dotted values are split by PowerShell.
+          cmake "-DBUILD_DIR=.vs/build/cmake/windows-msvc-ninja" "-DOUTPUT_DIR=out" "-DVERSION=$version" -P cmake/PackageRelease.cmake
 
       - name: Upload release archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-package
           if-no-files-found: error
@@ -202,6 +226,7 @@ jobs:
             out/*.zip
             out/*.sha256
             out/*.manifest.json
+            out/*.cdx.json
 
       - name: Publish GitHub release
         shell: pwsh

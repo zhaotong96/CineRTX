@@ -21,6 +21,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <format>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -105,10 +106,36 @@ void logWrite(Logger& logger, LogLevel level, std::string_view message,
 // Core non-template sink entry point.
               std::source_location loc = std::source_location::current()) noexcept;
 
+// Sanitises and caps one free-form event value (path, error detail, note): quotes and
+// control characters are replaced so the event stays on a single line, and the text is
+// truncated so a line stays inside the 512-character budget of doc 13 §5.1.
+[[nodiscard]] inline std::string logEventText(std::string_view text, std::size_t max_length = 160) {
+    const std::size_t limit = text.size() < max_length ? text.size() : max_length;
+    std::string out;
+    out.reserve(limit);
+    for (std::size_t i = 0; i < limit; ++i) {
+        const char c = text[i];
+        out.push_back(c == '"' ? '\'' : (c == '\n' || c == '\r' || c == '\t') ? ' ' : c);
+    }
+    return out;
+}
+
 inline void logInfo(Logger& logger, std::string_view message,
                     std::source_location loc = std::source_location::current()) noexcept {
     logWrite(logger, LogLevel::Info, message, loc);
 }
+
+// Structured single-line event: "ev=<namespace>.<event> <key>=<value> ...". The grammar
+// (lowercase keys, no spaces in values, fixed key order, missing fields omitted, detail
+// last) is the observability contract in docs/phase17/13 §5.1. Free-form values must go
+// through logEventText. This is a function template, not a type: the type budget is
+// untouched (cmake/AuditTypes.cmake).
+template <typename... Args>
+void logEvent(Logger& logger, std::string_view event,
+              std::format_string<Args...> fmt, Args&&... args) {
+    logInfo(logger, std::format("ev={} ", event) + std::format(fmt, std::forward<Args>(args)...));
+}
+
 inline void logWarn(Logger& logger, std::string_view message,
                     std::source_location loc = std::source_location::current()) noexcept {
     logWrite(logger, LogLevel::Warn, message, loc);

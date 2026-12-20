@@ -124,6 +124,7 @@ int runPlaybackOnce(const std::filesystem::path& media, const PlayerEnhancement&
         return 1;
     }
     pipeline->setHold([player = session.value().get()](bool on) { player->hold(on); });
+    pipeline->setSessionId(session.value()->sessionId());
     const uint32_t factor = PlaybackPipeline::interpolationFactor(gears, info.value());
     if (factor > 1u) session.value()->setFrameInterpolation(factor, pipeline->interpolator());
     (void)session.value()->play();
@@ -142,6 +143,10 @@ int runPlaybackOnce(const std::filesystem::path& media, const PlayerEnhancement&
     const TelemetrySnapshot telemetry = session.value()->telemetry();
     const uint64_t rendered = telemetryU64(telemetry, TelemetrySlot::FramesRendered);
     const uint64_t dropped = telemetryU64(telemetry, TelemetrySlot::FramesDropped);
+    const uint64_t present_dropped = telemetryU64(telemetry, TelemetrySlot::FramesPresentDropped);
+    const uint64_t interp_scene = telemetryU64(telemetry, TelemetrySlot::InterpSceneBoundary);
+    const uint64_t interp_bypass = telemetryU64(telemetry, TelemetrySlot::InterpCapabilityBypass);
+    const uint64_t interp_drop = telemetryU64(telemetry, TelemetrySlot::InterpRecoverableDrop);
     const double measured_fps = telemetryU32(telemetry, TelemetrySlot::CurrentFpsX100) / 100.0;
     const uint64_t presented = pipeline->framesPresented();
     const uint64_t interpolated = pipeline->framesInterpolated();
@@ -167,24 +172,27 @@ int runPlaybackOnce(const std::filesystem::path& media, const PlayerEnhancement&
             "\"applied\": {{\"vsrScale\": \"{}\", \"truehdr\": {}, \"interp\": \"{}\"}}, "
             "\"outputWidth\": {}, \"outputHeight\": {}, \"pq\": {}, \"maxNits\": {}, "
             "\"presented\": {}, \"presentedPerSecond\": {:.2f}, \"interpolated\": {}, \"failed\": {}, "
-            "\"telemetryRendered\": {}, \"telemetryDropped\": {}, \"measuredFps\": {:.2f}, \"note\": \"{}\"}}\n",
+            "\"telemetryRendered\": {}, \"telemetryDropped\": {}, \"telemetryPresentDropped\": {}, "
+            "\"interpSceneBoundary\": {}, \"interpCapabilityBypass\": {}, \"interpRecoverableDrop\": {}, "
+            "\"measuredFps\": {:.2f}, \"note\": \"{}\"}}\n",
             duration, playerVsrScaleToken(gears.vsr_scale), gears.vsr_quality, gears.truehdr ? "true" : "false",
             playerInterpToken(gears.interp), gears.interp_factor, static_cast<int>(gears.peak_nits),
             playerVsrScaleToken(applied.vsr_scale), applied.truehdr ? "true" : "false",
             playerInterpToken(applied.interp), have_frame ? frame_w : 0u, have_frame ? frame_h : 0u,
             frame_pq ? "true" : "false", frame_nits, presented, presented_fps, interpolated, failed, rendered,
-            dropped, measured_fps, jsonText(note));
+            dropped, present_dropped, interp_scene, interp_bypass, interp_drop, measured_fps, jsonText(note));
     } else {
         std::cout << std::format(
             "duration: {} s\nrequested: vsr={} quality={} truehdr={} interp={} factor={}\n"
             "applied: vsr={} truehdr={} interp={}\noutput: {}x{} pq={} maxNits={:.0f}\n"
             "presented: {} ({:.2f}/s) interpolated: {} failed: {}\n"
-            "telemetry: rendered={} dropped={} measuredFps={:.2f}\n",
+            "telemetry: rendered={} dropped={} presentDropped={} interpScene={} interpBypass={} interpDrop={} "
+            "measuredFps={:.2f}\n",
             duration, playerVsrScaleToken(gears.vsr_scale), gears.vsr_quality, gears.truehdr,
             playerInterpToken(gears.interp), gears.interp_factor, playerVsrScaleToken(applied.vsr_scale),
             applied.truehdr, playerInterpToken(applied.interp), have_frame ? frame_w : 0u,
             have_frame ? frame_h : 0u, frame_pq, frame_nits, presented, presented_fps, interpolated, failed,
-            rendered, dropped, measured_fps);
+            rendered, dropped, present_dropped, interp_scene, interp_bypass, interp_drop, measured_fps);
         if (!note.empty()) std::cout << "note: " << note << "\n";
     }
     std::cout << std::flush;

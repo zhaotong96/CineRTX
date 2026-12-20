@@ -11,6 +11,19 @@ if(NOT EXISTS "${INPUT_PTX}")
     message(FATAL_ERROR "EmbedPtx.cmake: input file does not exist: ${INPUT_PTX}")
 endif()
 
+# Optional content pin.  The .ptx files are the controlled source of the CUDA
+# kernels (the .cu files are not build inputs), so a digest mismatch must stop
+# the configure instead of silently embedding drifted PTX.
+if(DEFINED EXPECTED_SHA256 AND NOT "${EXPECTED_SHA256}" STREQUAL "")
+    file(SHA256 "${INPUT_PTX}" _actual_sha)
+    string(TOLOWER "${EXPECTED_SHA256}" _expected_sha)
+    if(NOT _actual_sha STREQUAL _expected_sha)
+        message(FATAL_ERROR
+            "EmbedPtx.cmake: SHA-256 mismatch for ${INPUT_PTX}: expected ${_expected_sha}, got ${_actual_sha}. "
+            "PTX is the controlled source; update the recorded digest in CMakeLists.txt together with a reviewed PTX change.")
+    endif()
+endif()
+
 get_filename_component(_ptx_name "${INPUT_PTX}" NAME)
 get_filename_component(_ptx_stem "${INPUT_PTX}" NAME_WE)
 string(TOUPPER "${_ptx_stem}" _stem_upper)

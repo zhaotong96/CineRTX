@@ -31,7 +31,7 @@
 extern "C" {
 #endif
 
-#define RTX_SHIM_ABI_VERSION 3u
+#define RTX_SHIM_ABI_VERSION 4u
 #define RTX_MAX_ERROR_MESSAGE 512
 #define RTX_MAX_DEVICE_NAME 128
 #define RTX_MAX_COMPONENTS 16
@@ -134,20 +134,91 @@ typedef struct RtxDiagnostics {
     char summary[RTX_MAX_ERROR_MESSAGE];
 } RtxDiagnostics;
 
+/* Minimum number of bytes in one row of `width` pixels of `format`.
+ * Driver alignment is a separate concern: a row pitch is valid when it is at
+ * least this value, not when it equals it.  Returns 0 for an unknown format or
+ * a non-positive width.  Pure C so the ABI header stays consumable from C. */
+static inline int32_t rtxBytesPerRow(int32_t format, int32_t width) {
+    if (width <= 0) return 0;
+    switch (format) {
+        case RTX_PIXEL_NV12: return width;
+        case RTX_PIXEL_P010: return width * 2;
+        case RTX_PIXEL_RGB32: return width * 4;
+        case RTX_PIXEL_R10G10B10A2: return width * 4;
+        case RTX_PIXEL_RGBA16F: return width * 8;
+        default: return 0;
+    }
+}
+
+/* 1 when `pitch` can hold one row of `width` pixels of `format`, 0 otherwise.
+ * The strict form of the check every frame-consuming ABI entry applies. */
+static inline int32_t rtxPitchCoversWidth(int32_t format, int32_t width, uint32_t pitch) {
+    const int32_t row_bytes = rtxBytesPerRow(format, width);
+    return row_bytes > 0 && pitch >= (uint32_t)row_bytes;
+}
+
+/* Frame descriptor contract, tagged with the seven semantic classes of
+ * docs/phase17/12_PipelinePlan与FrameDescriptor一致性调研.md §2.5:
+ *   [geometry] width/height are the ACTIVE picture rectangle, not the
+ *              allocation size; pitches describe the storage rows.
+ *   [memory]   planes are device pointers into a shim-owned slot; pitches are
+ *              bytes per row and must cover the active width.
+ *   [pixel]    format selects the plane layout; bit_depth must agree with it.
+ *   [color]    not carried here: range/matrix live in the remaster input and
+ *              primaries/transfer in the session/encoder configuration.
+ *   [time]     pts is media time in 90 kHz ticks (rtx::Ticks90k).
+ *   [identity] fence_value carries the producing bridge generation for
+ *              synthetic frames; slot_index identifies the source slot.
+ *   [lifecycle] the decoder owns the slot until rtx_shim_decoder_release_frame;
+ *              fence_value is a generation tag, never a GPU fence. */
 typedef struct RtxFrameDesc {
+    /* [memory] Device pointers: planes[0] = Y, planes[1] = interleaved UV,
+     * planes[2] = reserved (always 0). */
     uint64_t planes[3];
+    /* [memory] Bytes per row for planes[0..2]; pitches[2] is reserved.
+     * A populated plane must satisfy rtxPitchCoversWidth(format, width, pitch). */
     uint32_t pitches[3];
+    /* [geometry] Active picture width in pixels (valid rectangle inside the pitch). */
     int32_t width;
+    /* [geometry] Active picture height in pixels. */
     int32_t height;
+    /* [pixel] RtxPixelFormat of the planes. */
     int32_t format;
+    /* [pixel] Bits per component (8 or 10); must agree with format. */
     int32_t bit_depth;
+    /* [time] Presentation timestamp in 90 kHz ticks (rtx::Ticks90k in
+     * rtx/time_model.h).  Media time, not a clock or fence. */
     int64_t pts;
+    /* [identity][lifecycle] Core-internal frame generation tag for synthetic
+     * frames (0 = unset): the PlaybackPipeline bridge generation that produced
+     * the frame.  The shim neither produces nor consumes it; it is not a GPU
+     * fence.  A consumer must reject a synthetic frame whose tag is not the
+     * active bridge generation (rtx::acceptFrameGeneration). */
     uint64_t fence_value;
-    /* Identifies the shim-owned VRAM slot.  Pass it to
-     * rtx_shim_decoder_release_frame() once the encoder has consumed the frame. */
+    /* [identity][lifecycle] Identifies the shim-owned VRAM slot (0xFFFFFFFF
+     * for a synthetic frame that views a bridge interpolation slot).  Pass it
+     * to rtx_shim_decoder_release_frame() once the consumer is done. */
     uint64_t slot_index;
-    int32_t keyframe; /* 1 = force IDR keyframe on shot boundary */
+    /* [lifecycle] 1 = force an IDR keyframe on the next encode, 0 = normal.
+     * Not the packet keyframe flag of RtxPacketDesc. */
+    int32_t keyframe;
 } RtxFrameDesc;
+
+#ifdef __cplusplus
+/* The descriptor layout is frozen: the EXE and the bridge DLL both compile
+ * this header, so a field reorder, insertion or size change fails both. */
+static_assert(sizeof(RtxFrameDesc) == 88, "RtxFrameDesc size changed: bump RTX_SHIM_ABI_VERSION");
+static_assert(offsetof(RtxFrameDesc, planes) == 0, "RtxFrameDesc.planes moved");
+static_assert(offsetof(RtxFrameDesc, pitches) == 24, "RtxFrameDesc.pitches moved");
+static_assert(offsetof(RtxFrameDesc, width) == 36, "RtxFrameDesc.width moved");
+static_assert(offsetof(RtxFrameDesc, height) == 40, "RtxFrameDesc.height moved");
+static_assert(offsetof(RtxFrameDesc, format) == 44, "RtxFrameDesc.format moved");
+static_assert(offsetof(RtxFrameDesc, bit_depth) == 48, "RtxFrameDesc.bit_depth moved");
+static_assert(offsetof(RtxFrameDesc, pts) == 56, "RtxFrameDesc.pts moved");
+static_assert(offsetof(RtxFrameDesc, fence_value) == 64, "RtxFrameDesc.fence_value moved");
+static_assert(offsetof(RtxFrameDesc, slot_index) == 72, "RtxFrameDesc.slot_index moved");
+static_assert(offsetof(RtxFrameDesc, keyframe) == 80, "RtxFrameDesc.keyframe moved");
+#endif
 
 typedef struct RtxHdrMetadata {
     int32_t enabled;

@@ -30,6 +30,10 @@ enum class TelemetrySlot : std::size_t {
     AvDriftUs = 6,
     PlayheadFlicks = 7,
     CurrentFpsX100 = 8,
+    FramesPresentDropped = 9,
+    InterpSceneBoundary = 10,
+    InterpCapabilityBypass = 11,
+    InterpRecoverableDrop = 12,
 };
 
 [[nodiscard]] constexpr uint64_t telemetryU64(const TelemetrySnapshot& s, TelemetrySlot slot) noexcept {

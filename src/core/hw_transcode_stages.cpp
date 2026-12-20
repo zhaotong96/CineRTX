@@ -153,6 +153,13 @@ Result<void> RemasterPipeline::initDecodeAndDemuxStage() {
     if (options_.vsr_quality < 1 || options_.vsr_quality > 4) {
         return err(ErrorCode::InvalidArgument, "vsr_quality must be in 1..4");
     }
+    // PP-4: the topology token/structure check runs before any session, demuxer
+    // or GPU resource is created.  Geometry-dependent plan checks stay below,
+    // after the probe.
+    if (const std::string_view reason = pipelineOrderStructuralReason(pipelineCardTrack(options_));
+        !reason.empty()) {
+        return err(ErrorCode::InvalidArgument, std::format("pipeline order rejected: {}", reason));
+    }
     auto session_res = NvidiaTranscodeSession::create(logger_, options_, true, report_, options_.target_width, options_.target_height);
     if (!session_res.has_value()) {
         return std::unexpected(session_res.error());
@@ -174,10 +181,11 @@ Result<void> RemasterPipeline::initDecodeAndDemuxStage() {
     if (info.duration_ms > 0 && frame_rate.num > 0 && frame_rate.den > 0) {
         estimated_total_frames_ = info.duration_ms * frame_rate.num / (1000 * static_cast<int64_t>(frame_rate.den));
     }
-    // P-13: the executable plan is the single topology authority.  The card
-    // order requested by the profile is checked against it here, at engine
-    // start (structural + plan consistency); the effective topology is logged
-    // in initRemasterAndFgStage once the backend routing is known.
+    // PP-6: this compares the card model with the REQUESTED plan derived from
+    // the same options -- it is not a request-vs-execution check and cannot see
+    // the RIFE override.  Kept after the probe because has_vsr depends on the
+    // source geometry; the executed topology is effectivePipelinePlan() and is
+    // logged in initRemasterAndFgStage.
     if (const std::string_view reason = pipelineOrderRejectReason(
             options_, pipelineCardTrack(options_), info.width, info.height, target_w, target_h);
         !reason.empty()) {
@@ -198,35 +206,21 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
 // 槽位空闲标志随发布清零，跨作业互不残留。
     const bool rife_requested = fruc_enabled && !options_.rife_engine_path.empty();
 
-    // Phase 14 (P-5): VSR-first interpolates the remastered P010 frames at the output
-    // resolution through the 10-bit NVOFA warp.  RIFE always interpolates 8-bit NV12
-    // at source resolution, so its effective topology is FG-first regardless of the
-    // requested order; the routing is logged, never an error.
-    vsr_first_active_ = options_.vsr_before_fg && !rife_requested;
+    // Phase 14 (P-5) / PP-1: the effective plan is the single topology
+    // description.  VSR-first interpolates the remastered P010 frames at the
+    // output resolution through the 10-bit NVOFA warp; RIFE always interpolates
+    // 8-bit NV12 at source resolution, so its effective topology is FG-first
+    // regardless of the requested order.  The routing is logged, never an error,
+    // and the execution order itself is unchanged: vsr_first_active_ is read
+    // back from the plan.
+    const PipelinePlan effective = effectivePipelinePlan(
+        options_, rife_requested, session_->info().width, session_->info().height,
+        session_->targetWidth(), session_->targetHeight());
+    vsr_first_active_ = std::get<3>(effective);
     if (options_.vsr_before_fg && rife_requested) {
         logInfo(logger_, "RIFE interpolates at source resolution: effective topology is FG-first (requested order ignored)");
     }
-    // Log the topology the engine actually executes, so the UI acceptance check
-    // compares against reality (not the requested order).
-    {
-        PipelinePlan effective = evaluatePipelinePlan(options_, session_->info().width,
-                                                     session_->info().height,
-                                                     session_->targetWidth(), session_->targetHeight());
-        auto& stages = std::get<0>(effective);
-        const std::size_t count = std::get<1>(effective);
-        if (options_.vsr_before_fg && !vsr_first_active_ && fruc_enabled) {
-            std::size_t vsr_index = count;
-            std::size_t fruc_index = count;
-            for (std::size_t i = 0; i < count; ++i) {
-                if (stages[i] == PipelineStage::Vsr) vsr_index = i;
-                if (stages[i] == PipelineStage::Fruc) fruc_index = i;
-            }
-            if (vsr_index < count && fruc_index < count) {
-                std::swap(stages[vsr_index], stages[fruc_index]);
-            }
-        }
-        logInfo(logger_, formatPipelineTopology(effective));
-    }
+    logInfo(logger_, formatPipelineTopology(effective));
     if (vsr_first_active_) {
         if (!session_->bridgeLoader().hasInterpP010ExApi()) {
             return err(ErrorCode::Unsupported,
@@ -706,7 +700,6 @@ Result<void> RemasterPipeline::synthesizeAndRemasterWindow(
     return remasterAndEnqueueFrame(prev_f, out_pts_90k, /*release_slot=*/false);
 }
 Result<void> RemasterPipeline::handleDecodedFrame(const RtxFrameDesc& frame) {
-    constexpr int64_t kFlicksPerTick90k = static_cast<int64_t>(kFlicksPerSecond / 90000ULL);
     if (vsr_first_active_) {
         return handleDecodedFrameVsrFirst(frame);
     }
@@ -746,7 +739,6 @@ Result<void> RemasterPipeline::handleDecodedFrame(const RtxFrameDesc& frame) {
     return {};
 }
 Result<void> RemasterPipeline::handleDecodedFrameVsrFirst(const RtxFrameDesc& frame) {
-    constexpr int64_t kFlicksPerTick90k = static_cast<int64_t>(kFlicksPerSecond / 90000ULL);
     const int64_t curr_pts_flicks = frame.pts * kFlicksPerTick90k;
     std::vector<uint8_t> curr_hdr;
     bool curr_key = false;
@@ -873,7 +865,6 @@ Result<void> RemasterPipeline::handleDecodedFrameVsrFirst(const RtxFrameDesc& fr
 }
 
 Result<void> RemasterPipeline::drainEndOfStream() {
-    constexpr int64_t kFlicksPerTick90k = static_cast<int64_t>(kFlicksPerSecond / 90000ULL);
     if (vsr_first_active_ && has_prev_frame_) {
         // The final source frame is the current end of the last window and never started a
         // window; window ticks are strictly below it, so emit it once at its own timestamp.
@@ -950,8 +941,8 @@ Result<HwTranscodeReport> RemasterPipeline::run() {
     int64_t packet_pts = 0;
     const Rational& frame_rate = session_->frameRate();
     const int64_t frame_ticks = (frame_rate.num > 0 && frame_rate.den > 0)
-        ? std::max<int64_t>(1, static_cast<int64_t>(90000) * frame_rate.den / frame_rate.num) : 3000;
-    const Rational clock_tb{1, 90000};
+        ? std::max<int64_t>(1, static_cast<int64_t>(kClockRate90k) * frame_rate.den / frame_rate.num) : 3000;
+    const Rational clock_tb = kTimeBase90k;
     const Rational input_tb = session_->info().time_base.valid() ? session_->info().time_base : clock_tb;
 
     Result<void> pipe_status;
@@ -1057,8 +1048,7 @@ Result<void> RemasterPipeline::runRenderGraph(std::span<const RenderGraphSegment
     auto e_res = initEncoderAndMuxerStage();
     if (!e_res.has_value()) return e_res;
 
-    using Ticks90k = std::chrono::duration<int64_t, std::ratio<1, 90000>>;
-    const Rational clock_tb{1, 90000};
+    const Rational clock_tb = kTimeBase90k;
     const Clock::time_point loop_start = Clock::now();
 
     std::string active_source = first_path;
@@ -1099,7 +1089,7 @@ Result<void> RemasterPipeline::runRenderGraph(std::span<const RenderGraphSegment
             dec_cfg.height = opened->height;
             dec_cfg.bit_depth = opened->bit_depth;
             dec_cfg.output_format = opened->bit_depth > 8 ? RTX_PIXEL_P010 : RTX_PIXEL_NV12;
-            dec_cfg.clock_rate = 90000;
+            dec_cfg.clock_rate = kClockRate90k;
             dec_cfg.max_surfaces = 32;
             dec_cfg.pool_slots = 16;
             dec_cfg.device_index = options_.device_index;
@@ -1130,7 +1120,7 @@ Result<void> RemasterPipeline::runRenderGraph(std::span<const RenderGraphSegment
                                   ? active_info.frame_rate
                                   : session_->frameRate();
         const int64_t frame_ticks = (fps.num > 0 && fps.den > 0)
-            ? std::max<int64_t>(1, static_cast<int64_t>(90000) * fps.den / fps.num) : 3000;
+            ? std::max<int64_t>(1, static_cast<int64_t>(kClockRate90k) * fps.den / fps.num) : 3000;
         int64_t fallback_pts = rescaleQ(seg_src_in, kTimeBaseFlicks, clock_tb);
         bool first_frame_of_segment = true;
         bool seg_done = false;

@@ -454,7 +454,10 @@ void syncActivePendingJobs(HWND hwnd) {
             if (!jin.empty()) {
                 synced.input = wideToUtf8(jin.front().wstring());
             }
-            synced.output = rtx::deriveOutputPath(synced.input, synced.codec, {}, true);
+            // E-2 (ISSUE-034): only auto-generated names are re-derived on UI
+            // edits; a path the user chose in the Output File field survives.
+            synced.output = rtx::deriveOutputPath(synced.input, synced.codec, synced.output,
+                                                  synced.auto_output);
             if (app.jobQueue.updatePendingJob(jid, synced).has_value()) {
                 updated = true;
             }
@@ -1321,6 +1324,8 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 rtx::gui::requireApp(hwnd).exportThread.join();
             }
             stopPlaybackSession(rtx::gui::requireApp(hwnd));
+            // The viewport is reset below; let the posted drain finish while it is still alive.
+            rtx::gui::requireApp(hwnd).waitForReaperIdle();
             rtx::gui::requireApp(hwnd).jobQueue.skipCurrentJob();
             rtx::gui::requireApp(hwnd).transcodeBorrow = nullptr;
             rtx::gui::requireApp(hwnd).previewViewport.reset();

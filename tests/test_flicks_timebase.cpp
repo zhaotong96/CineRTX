@@ -44,6 +44,20 @@ RTX_TEST(flicks_exact_division) {
         RTX_CHECK_EQ(period_flicks, static_cast<int64_t>(kFlicksPerSecond / rate));
     }
 }
+RTX_TEST(ticks90k_is_a_distinct_exact_unit) {
+    static_assert(!std::is_same_v<Ticks90k, Flicks>, "90 kHz ticks must not alias Flicks");
+    RTX_CHECK_EQ(kClockRate90k, 90000);
+    RTX_CHECK_EQ(kFlicksPerTick90k * kClockRate90k, static_cast<int64_t>(kFlicksPerSecond));
+    const int64_t samples[] = {0, 1, 3750, 90000, -1, -90000};
+    for (const int64_t ticks : samples) {
+        const Flicks flicks = ticks90kToFlicks(Ticks90k{ticks});
+        RTX_CHECK_EQ(flicks.count(), ticks * kFlicksPerTick90k);
+        RTX_CHECK_EQ(flicksToTicks90k(flicks).count(), ticks);  // exact round trip
+    }
+    // Truncation toward zero for a non-integral tick, like duration_cast.
+    RTX_CHECK_EQ(flicksToTicks90k(Flicks{kFlicksPerTick90k - 1}).count(), 0);
+    RTX_CHECK_EQ(flicksToTicks90k(Flicks{kFlicksPerTick90k + 1}).count(), 1);
+}
 RTX_TEST(flicks_drift_24h) {
     constexpr int64_t kHours = 24;
     constexpr uint64_t kSecondsPerHour = 3600;

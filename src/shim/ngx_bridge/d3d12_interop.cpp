@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <tuple>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -38,7 +39,7 @@ const GUID kIidFence = {0x0a753dcf, 0xc4d8, 0x4b91, {0xad, 0xf6, 0xbe, 0x5a, 0x6
 constexpr unsigned kExternalMemoryDedicated = 0x1;
 
 /* Local C-ABI layout mirror for cuMemcpy3D_v2 (absent from older ffnvcodec dynlink headers). */
-typedef struct {
+typedef struct CUDA_MEMCPY3D_st {
     unsigned int srcXInBytes, srcY, srcZ, srcLOD;
     CUmemorytype srcMemoryType;
     const void* srcHost;
@@ -298,6 +299,9 @@ uint64_t D3D12Interop::previewRingDevicePtr(size_t slot) const noexcept {
 
 bool D3D12Interop::create(const RtxNgxBridgeConfig& config, std::string* error) {
     if (!loadD3D12Api(error) || !loadCudaApi(error)) return false;
+    std::uintptr_t busy_flags = 0;
+    std::memcpy(&busy_flags, config.reserved + 8, sizeof(busy_flags));
+    preview_busy_flags_ = reinterpret_cast<std::atomic<std::uint32_t>*>(busy_flags);
     if (!create_device(config.luid, error)) return false;
     int retained_device = -1;
     if (!ensureCudaContext(error, &retained_device)) return false;
@@ -959,8 +963,8 @@ bool D3D12Interop::create_shared_buffer_ring(uint32_t slot_count, uint32_t width
     return true;
 }
 
-void D3D12Interop::release_shared_buffer_ring() noexcept {
-    if (preview_ring_.empty()) {
+void D3D12Interop::release_shared_buffer_ring(bool final_release) noexcept {
+    if (preview_ring_.empty() && deferred_ring_.empty()) {
         preview_ring_row_bytes_ = 0;
         preview_ring_width_ = 0;
         preview_ring_height_ = 0;
@@ -968,7 +972,31 @@ void D3D12Interop::release_shared_buffer_ring() noexcept {
     }
     std::string ignored;
     (void)bind_context(&ignored);
-    for (auto& [res, handle, ext, ptr] : preview_ring_) {
+    constexpr std::uint32_t kPreviewBusyFlagSlots = RTX_PREVIEW_BUSY_FLAG_SLOTS;
+    // A busy slot is the GUI still reading it on its own command queue. The wait
+    // budget covers the whole call, so a stuck consumer cannot hang the producer.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+    const auto busy = [this](std::uint32_t slot) {
+        return preview_busy_flags_ != nullptr && slot < kPreviewBusyFlagSlots &&
+               preview_busy_flags_[slot].load(std::memory_order_acquire) != 0;
+    };
+    std::vector<std::pair<std::uint32_t, BufferSlotTuple>> work;
+    work.reserve(deferred_ring_.size() + preview_ring_.size());
+    for (auto& entry : deferred_ring_) work.push_back(std::move(entry));
+    deferred_ring_.clear();
+    for (std::size_t slot = 0; slot < preview_ring_.size(); ++slot) {
+        work.emplace_back(static_cast<std::uint32_t>(slot), std::move(preview_ring_[slot]));
+    }
+    preview_ring_.clear();
+    for (auto& [slot, entry] : work) {
+        while (busy(slot) && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (busy(slot)) {
+            deferred_ring_.emplace_back(slot, std::move(entry));
+            continue;
+        }
+        auto& [res, handle, ext, ptr] = entry;
         if (ext && g_cu_destroy_ext_mem) {
             (void)g_cu_destroy_ext_mem(static_cast<CUexternalMemory>(ext));
             ext = nullptr;
@@ -983,7 +1011,15 @@ void D3D12Interop::release_shared_buffer_ring() noexcept {
         }
         ptr = 0;
     }
-    preview_ring_.clear();
+    if (final_release && !deferred_ring_.empty()) {
+        // Bridge close with the GUI still reading: leaking cannot free memory
+        // under an in-flight GPU read, which destroying here could.
+        if (!busy_leak_logged_) {
+            OutputDebugStringA("[CineRTX] preview ring: slot still busy at bridge close; leaking\n");
+            busy_leak_logged_ = true;
+        }
+        deferred_ring_.clear();
+    }
     preview_ring_row_bytes_ = 0;
     preview_ring_width_ = 0;
     preview_ring_height_ = 0;
@@ -1100,7 +1136,7 @@ bool D3D12Interop::flush_queue(std::string* error) {
 void D3D12Interop::release() {
     std::string ignored_error;
     if (cuda_context_ != nullptr) (void)bind_context(&ignored_error);
-    release_shared_buffer_ring();
+    release_shared_buffer_ring(true);
     {
         auto& [m_res, m_h, m_surf, m_ext, m_mip, m_arr, m_w, m_hh, m_fmt, m_sz] = mid_4k_;
         (void)m_h; (void)m_surf; (void)m_ext; (void)m_mip; (void)m_arr; (void)m_w; (void)m_hh; (void)m_fmt; (void)m_sz;

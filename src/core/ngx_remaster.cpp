@@ -74,9 +74,16 @@ void NgxRemasterBridge::publishActivePreviewBridge(ActivePreviewMonitor& monitor
 }
 void NgxRemasterBridge::clearActivePreviewBridge(ActivePreviewMonitor& monitor,
                                                  NgxRemasterBridge* loader) noexcept {
+    // The monitor mutex already excludes a concurrent borrowActivePreview: it is held for
+    // the whole borrow, so clearing here waits for that section to end (doc 09 §5.2).
     std::lock_guard<std::mutex> lock(monitorMutex(monitor));
     NgxRemasterBridge* expected = loader;
     monitorLoader(monitor).compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel);
+    if (loader != nullptr) {
+        // Also retire the raw bridge pointer: a later borrow through the loader must fail
+        // instead of dereferencing a destroyed bridge (doc 09 §4.1 B-5).
+        loader->preview_bridge_.store(nullptr, std::memory_order_release);
+    }
 }
 bool NgxRemasterBridge::borrowActivePreview(ActivePreviewMonitor& monitor, std::uint32_t slot,
                                             void** out_d3d12_device, void** out_d3d12_resource,
@@ -157,6 +164,11 @@ bool NgxRemasterBridge::borrowAndRetainActivePreview(ActivePreviewMonitor& monit
     if (out_flags != nullptr) *out_flags = loader->previewSlotFlagsArray();
     if (out_keepalive != nullptr) {
         *out_keepalive = loader->retainPreview(*out_d3d12_device, *out_d3d12_resource);
+        // A caller that asked for the pin must not receive a usable borrow without one: the
+        // resource may otherwise be retired while the caller still reads it (P3N-7).
+        if (*out_keepalive == nullptr) {
+            return false;
+        }
     }
     return true;
 }
@@ -246,6 +258,8 @@ bool NgxRemasterBridge::open(std::string* error) {
     return true;
 }
 void NgxRemasterBridge::close() {
+    // No borrow may dereference a bridge pointer after the module is unloaded.
+    preview_bridge_.store(nullptr, std::memory_order_release);
     if (handle_ != nullptr) {
         FreeLibrary(reinterpret_cast<HMODULE>(handle_));
         handle_ = nullptr;
@@ -279,7 +293,15 @@ RtxResult NgxRemasterBridge::queryCaps(RtxNgxBridgeCaps* caps) const {
 }
 RtxResult NgxRemasterBridge::create(const RtxNgxBridgeConfig* config,
                                     RtxNgxBridge** bridge) const {
-    return create_ != nullptr ? create_(config, bridge) : RTX_ERR_DLL_MISSING;
+    if (create_ == nullptr) return RTX_ERR_DLL_MISSING;
+    if (config == nullptr) return create_(config, bridge);
+    // Hand the GUI busy-flag array to the bridge without changing the ABI layout:
+    // reserved[8..15] carries the pointer, and the bridge defers destroying a
+    // preview slot while its flag says the GUI may still be reading it.
+    RtxNgxBridgeConfig effective = *config;
+    const std::uintptr_t busy_flags = reinterpret_cast<std::uintptr_t>(preview_slot_flags_.get());
+    std::memcpy(effective.reserved + 8, &busy_flags, sizeof(busy_flags));
+    return create_(&effective, bridge);
 }
 void NgxRemasterBridge::releaseBridge(RtxNgxBridge* bridge) const {
     if (destroy_ != nullptr) {

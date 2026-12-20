@@ -46,15 +46,16 @@ std::string escapeJson(const std::string& value) {
     if (!dumped.has_value()) return {};
     return dumped->substr(1, dumped->size() - 2);
 }
-namespace {
+
 std::string localizedMessage(
-    const rtx::LanguageState& language,
-    rtx::StrId id,
+    const LanguageState& language, StrId id,
     std::initializer_list<std::pair<std::string_view, std::string_view>> args) {
-    return rtx::formatI18nNamed(language, id,
-        std::span<const std::pair<std::string_view, std::string_view>>(args.begin(), args.size()));
+    return formatI18nNamed(language, id,
+                           std::span<const std::pair<std::string_view, std::string_view>>(
+                               args.begin(), args.size()));
 }
 
+namespace {
 const char* resultLabel(int32_t result) { return rtxResultName(static_cast<RtxResult>(result)); }
 }  // namespace
 

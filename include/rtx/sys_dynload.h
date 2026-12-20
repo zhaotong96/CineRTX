@@ -1111,6 +1111,16 @@ inline int wsShutdown(uintptr_t s, int how) noexcept {
     return fn ? fn(s, how) : -1;
 }
 
+inline int wsSetSockOpt(uintptr_t s, int level, int optname, const void* optval,
+                       int optlen) noexcept {
+    using Fn = int(WINAPI*)(uintptr_t, int, int, const char*, int);
+    // Resolved per call, not cached in a static: this runs once per accepted
+    // connection, and the static inventory of this header is pinned.
+    const HMODULE m = ws2Module();
+    const Fn fn = m ? reinterpret_cast<Fn>(GetProcAddress(m, "setsockopt")) : nullptr;
+    return fn ? fn(s, level, optname, static_cast<const char*>(optval), optlen) : -1;
+}
+
 // ---- advapi32.dll (per-user registry; F-1 "Open with" registration, zero static IAT) ----
 [[nodiscard]] inline HMODULE advapi32Module() noexcept {
     static HMODULE mod = loadSystemDll(L"advapi32.dll");

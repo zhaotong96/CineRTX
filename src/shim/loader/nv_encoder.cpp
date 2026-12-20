@@ -492,6 +492,9 @@ struct RtxEncoder {
             return fail(RTX_ERR_UNSUPPORTED,
                         "frame pixel format does not match the NVENC session bit depth");
         }
+        if (!rtxPitchCoversWidth(frame.format, frame.width, frame.pitches[0])) {
+            return RTX_ERR_INVALID_ARGUMENT;
+        }
         if (eos_submitted) {
             return RTX_ERR_IO;
         }

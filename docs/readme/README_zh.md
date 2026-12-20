@@ -89,7 +89,7 @@ cmake --preset windows-msvc-ninja
 # 2. 编译全部二进制目标 (CineRTX.exe、rtx_ngx_bridge.dll、rtx_tests.exe)
 cmake --build --preset windows-msvc-ninja
 
-# 3. 执行全量单元测试 (165 项全绿)
+# 3. 执行全量单元测试 (199 项全绿)
 ./.vs/build/cmake/windows-msvc-ninja/rtx_tests.exe
 
 # 4. 执行 Phase 13 纯原生静态硬门禁（或直接运行 .\build.bat）

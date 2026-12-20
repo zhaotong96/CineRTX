@@ -90,29 +90,30 @@ cmake --preset windows-msvc-ninja
 # 2. Compile targets (CineRTX.exe, rtx_ngx_bridge.dll, rtx_tests.exe)
 cmake --build --preset windows-msvc-ninja
 
-# 3. Run full unit test suite (165 tests)
+# 3. Run the full unit test suite (rtx_tests.exe --list shows the current cases)
 ./.vs/build/cmake/windows-msvc-ninja/rtx_tests.exe
 
-# 4. Run Phase 13 native CMake hard audit gates (or simply run .\build.bat)
+# 4. Run native CMake audit gates (CI runs these; .\build.bat runs the pre/post-build subset plus the tests)
 cmake -P cmake/AuditTypes.cmake
 cmake -P cmake/AuditSloc.cmake
 cmake -P cmake/AuditSpdx.cmake
+cmake -P cmake/AuditGlobals.cmake
 cmake -P cmake/AuditPrivacy.cmake
 cmake -P cmake/ContractGuard.cmake
 cmake -DTARGET_BIN=.vs/build/cmake/windows-msvc-ninja/CineRTX.exe -P cmake/AuditImports.cmake
 ```
 
-Binaries land under `.vs/build/cmake/<preset>/` (see `CMakePresets.json`).
+Binaries land under `.vs/build/cmake/<preset>/` (see `CMakePresets.json`); `build.bat` configures into `.vs/build/cmake/default/` and runs the test suite itself.
 
 ---
 
 ## Packaging Portable Release
 
-To create a clean, standalone release package (~34 MB):
+To create a clean, standalone release package:
 ```powershell
 cmake -DBUILD_DIR=.vs/build/cmake/windows-msvc-ninja -P cmake/PackageRelease.cmake
 ```
-Generates `.vs/build/dist/CineRTX-v0.5.0-windows-x64.zip` accompanied by SHA-256 manifests and instructions.
+Generates `.vs/build/dist/CineRTX-v0.5.0-windows-x64.zip` with a SHA-256 checksum file and manifest JSON alongside; release notes and `SHA256SUMS.txt` are inside the archive.
 
 ---
 
@@ -157,4 +158,4 @@ Generates `.vs/build/dist/CineRTX-v0.5.0-windows-x64.zip` accompanied by SHA-256
 
 - Core engine code is licensed under **GPL-3.0-or-later WITH Plugin-Exception** (see [LICENSE](LICENSE) and [COPYING.EXCEPTION](COPYING.EXCEPTION)).
 - Header-first third-party libraries vendored as pinned submodules (magic_enum, nlohmann/json, Proxy 4) are MIT-licensed; see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md).
-- NVIDIA proprietary SDK components (`rtx_ngx_bridge.dll`, `nvngx_vsr.dll`, `nvngx_truehdr.dll`) run behind strict dynamic boundaries governed by the Plugin-Exception.
+- `rtx_ngx_bridge.dll` (MIT OR Apache-2.0, built from `src/shim/ngx_bridge/`) isolates the NVIDIA proprietary RTX Video SDK runtimes (`nvngx_vsr.dll`, `nvngx_truehdr.dll`) behind a strict dynamic boundary governed by the Plugin-Exception.

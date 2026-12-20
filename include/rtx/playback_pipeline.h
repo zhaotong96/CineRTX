@@ -31,11 +31,22 @@ namespace rtx {
 // Viewport view of a borrowed preview slot: width, height, PQ-coded values, tone-map peak in nits.
 using PlaybackFrameInfo = std::tuple<uint32_t, uint32_t, bool, float>;
 
+// slot_index tag of an interpolated frame: its planes view the bridge's interpolation slot, not a decoder slot.
+inline constexpr uint64_t kSyntheticSlot = 0xFFFFFFFFull;
+
 using PlaybackFrameBorrow =
     std::move_only_function<bool(std::uint32_t& slot, PreviewSlotBorrow& borrow, PlaybackFrameInfo& frame)>;
 
 // Background bridge build: the new bridge, the config it was created with, RIFE readiness and user-visible notes.
 using BridgeBuild = std::tuple<RtxNgxBridge*, RtxNgxBridgeConfig, bool, std::string>;
+
+// Synthetic frames are raw views of a bridge's interpolation slot: one may be presented only while the bridge
+// generation that produced it is still active at the present boundary. Source frames are decoder-owned and are
+// not gated here.
+[[nodiscard]] constexpr bool acceptFrameGeneration(uint64_t frame_generation, uint64_t generation_before,
+                                                   uint64_t current_generation, bool synthetic) noexcept {
+    return !synthetic || (frame_generation == generation_before && current_generation == generation_before);
+}
 
 // @rtx-type-justification
 // Category: NonTrivial-StateMachine
@@ -59,9 +70,9 @@ public:
 
     // The returned proxy references this pipeline; destroy the session before the pipeline.
     [[nodiscard]] VideoFrameSink sink();
-    // PlaybackSinkFacade implementation used through the proxy: forwards to the private single-argument
+    // VideoFrameSink implementation used through the proxy: forwards to the private single-argument
     // presentFrame; the pipeline never owns GPU work past a completed present, so the fence retires immediately.
-    Result<void> presentFrame(const RtxFrameDesc& frame, int64_t deadline_flicks, uint64_t retire_fence);
+    Result<PresentDisposition> presentFrame(const RtxFrameDesc& frame, int64_t deadline_flicks, uint64_t retire_fence);
     [[nodiscard]] uint64_t completedFence() const noexcept { return UINT64_MAX; }
     [[nodiscard]] FrameInterpolator interpolator();
     [[nodiscard]] PlaybackFrameBorrow borrow();
@@ -69,6 +80,9 @@ public:
     // Runs on the video worker with true before and false after every synchronous gear rebuild, so the session can
     // freeze its clock, audio and presentation meanwhile. Set it once the session exists.
     void setHold(std::function<void(bool)> hold);
+    // Tags the bridge/gear events of this pipeline with the playback session id, so both
+    // sides of one session share one correlation key. 0 (default) omits the field.
+    void setSessionId(uint64_t sid) noexcept { sid_ = sid; }
 
     // Records the presented frames to a fragmented MP4 (empty_moov + frag_keyframe) while it grows, so a browser can
     // play the file at its live edge. The output carries the interpolated stream at source geometry: VSR and TrueHDR
@@ -86,6 +100,8 @@ public:
     [[nodiscard]] uint64_t framesPresented() const noexcept { return presented_.load(std::memory_order_relaxed); }
     [[nodiscard]] uint64_t framesInterpolated() const noexcept { return interpolated_.load(std::memory_order_relaxed); }
     [[nodiscard]] uint64_t framesFailed() const noexcept { return failed_.load(std::memory_order_relaxed); }
+    [[nodiscard]] uint64_t framesDropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
+    [[nodiscard]] uint64_t framesStale() const noexcept { return stale_.load(std::memory_order_relaxed); }
 
     // Copies the latest published preview as packed R10G10B10A2 rows (top row first). Call while paused; the
     // copy reads the bridge's last packed slot, which is the published one once playback has stopped.
@@ -119,16 +135,20 @@ private:
     void underHold(std::move_only_function<void()> work);
     void adoptBuild(const BridgeBuild& built, const PlayerEnhancement& want);
     void releaseActiveBridge();
+    void bumpBridgeGeneration() noexcept;
     void publishApplied(const PlayerEnhancement& want, const std::string& notes);
     void warmBridge(const RtxFrameDesc& frame);
     void observeOutput(const RtxFrameDesc& frame);
-    Result<void> presentFrame(const RtxFrameDesc& frame);
-    uint32_t interpolateFrames(const RtxFrameDesc& prev, const RtxFrameDesc& next, uint32_t factor,
-                               std::span<RtxFrameDesc> out);
+    Result<PresentDisposition> presentFrame(const RtxFrameDesc& frame);
+    std::expected<uint32_t, FrameOutcome> interpolateFrames(const RtxFrameDesc& prev, const RtxFrameDesc& next,
+                                                            uint32_t factor, std::span<RtxFrameDesc> out);
     void publish(uint32_t slot, const PlaybackFrameInfo& info);
 
     Logger& logger_;
-    std::unique_ptr<NgxRemasterBridge> loader_;
+    uint64_t sid_ = 0;
+    // Shared so a bridge deleter can keep the loader (and the module it owns) alive even
+    // when the last RtxNgxBridge reference outlives this pipeline (doc 09 §5.2 Retiring).
+    std::shared_ptr<NgxRemasterBridge> loader_;
     std::array<uint8_t, 8> luid_{};
     uint32_t luid_node_mask_ = 0;
     int32_t src_w_ = 0;
@@ -145,19 +165,24 @@ private:
     std::function<void(bool)> hold_;
     std::optional<double> display_peak_nits_;
 
-    mutable std::mutex control_mutex_;  // guards requested_, requested_dirty_, applied_, note_
+    mutable std::mutex control_mutex_;  // guards requested_, requested_dirty_, applied_, note_, governor_note_
     PlayerEnhancement requested_;
     bool requested_dirty_ = true;
     PlayerEnhancement applied_;
     std::string note_;
+    std::string governor_note_;  // last governor step-down text; publishApplied shows it when it has no note
 
     std::atomic<uint64_t> presented_{0};
     std::atomic<uint64_t> interpolated_{0};
     std::atomic<uint64_t> failed_{0};
+    std::atomic<uint64_t> dropped_{0};
+    std::atomic<bool> interp_drop_noted_{false};
+    std::atomic<uint64_t> stale_{0};
 
     // Video-worker state: the active bridge generation and its VSR/TrueHDR/RIFE shape.
     std::shared_ptr<RtxNgxBridge> bridge_;
     std::shared_ptr<RtxNgxBridge> retired_bridge_;
+    uint64_t bridge_generation_ = 0;  // bumped on every bridge replacement/release; tags synthetic frames
     PreviewSlotFlags flags_;
     bool enhanced_ = false;
     bool vsr_ = false;

@@ -19,7 +19,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <random>
 #include <string>
+#include <vector>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -114,7 +116,7 @@ RTX_TEST(shim_dynamic_library_loading) {
 }
 RTX_TEST(shim_abi_version_and_result_names) {
     RTX_CHECK_EQ(rtx_shim_abi_version(), RTX_SHIM_ABI_VERSION);
-    RTX_CHECK_EQ(RTX_SHIM_ABI_VERSION, 3u);  // Phase 11.2: decoder_reset appended (ABI v3)
+    RTX_CHECK_EQ(RTX_SHIM_ABI_VERSION, 4u);  // Phase 17: fence_value carries the synthetic frame generation tag
     RTX_CHECK_EQ(std::string(rtx_shim_result_name(RTX_OK)), std::string("RTX_OK"));
     RTX_CHECK_EQ(std::string(rtx_shim_result_name(RTX_ERR_ARCH_UNSUPPORTED)),
                  std::string("RTX_ERR_ARCH_UNSUPPORTED"));
@@ -211,6 +213,142 @@ RTX_TEST(shim_hardware_abi_exports) {
     RtxEncoderConfig encoder_config{};
     RTX_CHECK_EQ(rtx_shim_encoder_create(&encoder_config, &encoder), RTX_ERR_INVALID_ARGUMENT);
 }
+RTX_TEST(shim_frame_pitch_helpers) {
+    // FD-2: pitch covers width exactly when pitch >= width * bytes-per-sample.
+    const int32_t widths[] = {2, 16, 720, 1920, 3840, 4095};
+    for (const int32_t format : {RTX_PIXEL_NV12, RTX_PIXEL_P010}) {
+        for (const int32_t width : widths) {
+            const int32_t row = rtxBytesPerRow(format, width);
+            RTX_CHECK(row > 0);
+            RTX_CHECK_EQ(rtxPitchCoversWidth(format, width, static_cast<uint32_t>(row - 1)), 0);
+            RTX_CHECK_EQ(rtxPitchCoversWidth(format, width, static_cast<uint32_t>(row)), 1);
+            RTX_CHECK_EQ(rtxPitchCoversWidth(format, width, static_cast<uint32_t>(row + 256)), 1);
+        }
+    }
+    RTX_CHECK_EQ(rtxBytesPerRow(RTX_PIXEL_NV12, 1920), 1920);
+    RTX_CHECK_EQ(rtxBytesPerRow(RTX_PIXEL_P010, 1920), 3840);
+    RTX_CHECK_EQ(rtxBytesPerRow(RTX_PIXEL_RGBA16F, 1920), 15360);
+    RTX_CHECK_EQ(rtxBytesPerRow(RTX_PIXEL_UNKNOWN, 1920), 0);
+    RTX_CHECK_EQ(rtxBytesPerRow(RTX_PIXEL_NV12, 0), 0);
+    RTX_CHECK_EQ(rtxPitchCoversWidth(RTX_PIXEL_NV12, 0, 4096), 0);
+}
+RTX_TEST(shim_frame_pitch_contract_property) {
+    // FD-8: 10,000 seeded combinations of format, width and pitch.  An accepted pitch must cover
+    // the row, and an unsupported format must never be accepted.  Bit depth is not a parameter of
+    // these helpers, so it is not covered here.
+    std::mt19937 rng(0xC0FFEEu);
+    std::uniform_int_distribution<int32_t> width_dist(1, 8192);
+    std::uniform_int_distribution<uint32_t> pitch_dist(0, 65536);
+    std::uniform_int_distribution<int> format_dist(0, 2);
+    const int32_t formats[] = {RTX_PIXEL_NV12, RTX_PIXEL_P010, RTX_PIXEL_UNKNOWN};
+    int32_t smallest_width = -1;
+    int32_t smallest_format = 0;
+    uint32_t smallest_pitch = 0;
+    for (int i = 0; i < 10000; ++i) {
+        const int32_t format = formats[format_dist(rng)];
+        const int32_t width = width_dist(rng);
+        const uint32_t pitch = pitch_dist(rng);
+        const int32_t accepted = rtxPitchCoversWidth(format, width, pitch);
+        const int32_t row_bytes = rtxBytesPerRow(format, width);
+        const bool violates_cover =
+            accepted != 0 && !(row_bytes > 0 && pitch >= static_cast<uint32_t>(row_bytes));
+        const bool violates_unsupported = format == RTX_PIXEL_UNKNOWN && accepted != 0;
+        if ((violates_cover || violates_unsupported) &&
+            (smallest_width < 0 || width < smallest_width)) {
+            smallest_width = width;
+            smallest_format = format;
+            smallest_pitch = pitch;
+        }
+    }
+    RTX_CHECK(smallest_width < 0);
+    if (smallest_width >= 0) {
+        std::printf("[PITCH-CONTRACT] smallest counterexample: format=%d width=%d pitch=%u\n",
+                    smallest_format, smallest_width, smallest_pitch);
+    }
+}
+RTX_TEST(shim_decoder_download_rejects_pitch_below_width) {
+    RtxDecoderConfig config{};
+    config.codec = RTX_CODEC_H264;
+    config.width = 1920;
+    config.height = 1080;
+    config.bit_depth = 8;
+    config.output_format = RTX_PIXEL_NV12;
+    config.clock_rate = 90000;
+    config.pool_slots = 4;
+    RtxDecoder* decoder = nullptr;
+    if (rtx_shim_decoder_create(&config, &decoder) != RTX_OK) {
+        RTX_SKIP("[SKIP-GPU] decoder download pitch: NVDEC session unavailable\n");
+        return;
+    }
+    RtxFrameDesc frame{};
+    frame.width = 1920;
+    frame.height = 1080;
+    frame.format = RTX_PIXEL_NV12;
+    frame.pitches[0] = 1919;  // one byte short of 1920
+    frame.slot_index = 0;
+    std::vector<uint8_t> destination(1920u * 1080u * 3u / 2u);
+    RTX_CHECK_EQ(rtx_shim_decoder_download(decoder, &frame, destination.data(), 1920),
+                 RTX_ERR_INVALID_ARGUMENT);
+    rtx_shim_decoder_destroy(decoder);
+}
+RTX_TEST(shim_encoder_rejects_pitch_below_width) {
+    RtxEncoderConfig config{};
+    config.codec = 0;  // HEVC
+    config.width = 1920;
+    config.height = 1080;
+    config.fps_num = 60;
+    config.fps_den = 1;
+    config.bitrate_kbps = 10000;
+    config.preset = 5;
+    config.input_format = RTX_PIXEL_NV12;
+    config.rate_control = RTX_RC_CQ;
+    config.qp = 22;
+    RtxEncoder* encoder = nullptr;
+    if (rtx_shim_encoder_create(&config, &encoder) != RTX_OK) {
+        RTX_SKIP("[SKIP-GPU] encoder pitch: NVENC session unavailable\n");
+        return;
+    }
+    RtxFrameDesc frame{};
+    frame.width = 1920;
+    frame.height = 1080;
+    frame.format = RTX_PIXEL_NV12;
+    frame.bit_depth = 8;
+    frame.planes[0] = 0x1000;  // rejected before the pointer is used
+    frame.pitches[0] = 1919;
+    RtxPacketDesc packet{};
+    RTX_CHECK_EQ(rtx_shim_encoder_encode(encoder, &frame, &packet), RTX_ERR_INVALID_ARGUMENT);
+    rtx_shim_encoder_destroy(encoder);
+}
+RTX_TEST(shim_ngx_remaster_rejects_pitch_below_width) {
+    RtxNgxBridgeConfig config{};
+    config.input_width = 1920;
+    config.input_height = 1080;
+    config.output_width = 3840;
+    config.output_height = 2160;
+    config.vsr_quality = 1;
+    config.enable_truehdr = 1;
+    RtxNgxBridge* bridge = nullptr;
+    const RtxResult created = rtx_ngx_bridge_create(&config, &bridge);
+    if (created != RTX_OK) {
+        RTX_SKIP("[SKIP-GPU] remaster pitch: NGX bridge unavailable (rc=%d: %s)\n",
+                 static_cast<int>(created), rtx_ngx_bridge_last_error(nullptr));
+        return;
+    }
+    RtxNgxRemasterInput input{};
+    input.y_plane = 0x1000;  // rejected before the pointer is used
+    input.uv_plane = 0x2000;
+    input.format = RTX_PIXEL_P010;
+    input.matrix = 0;
+    input.full_range = 0;
+    input.y_pitch = static_cast<uint32_t>(rtxBytesPerRow(input.format, config.input_width)) - 1u;
+    input.uv_pitch = input.y_pitch;
+    RtxNgxRemasterOutput output{};
+    RtxNgxRemasterStats stats{};
+    RTX_CHECK_EQ(rtx_ngx_bridge_remaster(bridge, &input, &output, &stats), RTX_ERR_INVALID_ARGUMENT);
+    // A covering pitch is accepted by the same guard (rtxPitchCoversWidth is unit-tested above);
+    // continuing would touch fake device pointers, so only the rejection boundary runs here.
+    rtx_ngx_bridge_destroy(bridge);
+}
 RTX_TEST(shim_stage1_backend_gate) {
     RtxBackendConfig config{};
     config.width = 1920;
@@ -255,11 +393,23 @@ RTX_TEST(shim_ngx_bridge_abi) {
     config.enable_truehdr = 1;
     RtxNgxBridge* bridge = reinterpret_cast<RtxNgxBridge*>(0x1);
     RTX_CHECK_EQ(rtx_ngx_bridge_create(nullptr, &bridge), RTX_ERR_INVALID_ARGUMENT);
+    RTX_CHECK(std::string(rtx_ngx_bridge_last_error(nullptr)).find("configuration pointer is null") !=
+              std::string::npos);
     RTX_CHECK_EQ(rtx_ngx_bridge_create(&config, nullptr), RTX_ERR_INVALID_ARGUMENT);
+    RTX_CHECK(std::string(rtx_ngx_bridge_last_error(nullptr)).find("bridge output pointer is null") !=
+              std::string::npos);
     RTX_CHECK(bridge == nullptr);
     config.vsr_quality = 5;
     RTX_CHECK_EQ(rtx_ngx_bridge_create(&config, &bridge), RTX_ERR_INVALID_ARGUMENT);
+    RTX_CHECK(std::string(rtx_ngx_bridge_last_error(nullptr)).find("vsr_quality") != std::string::npos);
     config.vsr_quality = 2;
+    config.output_width = 1280;  // smaller than the 1920x1080 input
+    config.output_height = 720;
+    RTX_CHECK_EQ(rtx_ngx_bridge_create(&config, &bridge), RTX_ERR_INVALID_ARGUMENT);
+    RTX_CHECK(std::string(rtx_ngx_bridge_last_error(nullptr)).find("smaller than the input") !=
+              std::string::npos);
+    config.output_width = 3840;
+    config.output_height = 2160;
     const RtxResult created = rtx_ngx_bridge_create(&config, &bridge);
     RTX_CHECK(created == RTX_OK || created == RTX_ERR_NGX ||
               created == RTX_ERR_ARCH_UNSUPPORTED || created == RTX_ERR_NOT_IMPLEMENTED);
@@ -269,11 +419,11 @@ RTX_TEST(shim_ngx_bridge_abi) {
         rtx_ngx_bridge_destroy(bridge);
         bridge = nullptr;
     }
-    RTX_CHECK(rtx_ngx_bridge_last_error(nullptr) != nullptr);
-// create() now builds the headless D3D12 device and the shared textures.
-// Without the RTX Video SDK it still refuses to hand out a bridge, but the
-// exact code depends on whether the machine exposes a D3D12 adapter.
-    RTX_CHECK(std::string(rtx_ngx_bridge_last_error(nullptr)).find("SDK") != std::string::npos);
+// Every create failure records its real reason in the process-wide channel; the generic
+// SDK text is only the fallback when no error was ever recorded.
+    const char* last_error = rtx_ngx_bridge_last_error(nullptr);
+    RTX_CHECK(last_error != nullptr);
+    RTX_CHECK(last_error[0] != '\0');
     rtx_ngx_bridge_destroy(nullptr);
 }
 RTX_TEST(shim_ngx_bridge_remaster_abi) {

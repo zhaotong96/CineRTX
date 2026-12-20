@@ -10,10 +10,12 @@
 #ifndef RTX_NGX_BRIDGE_D3D12_INTEROP_H
 #define RTX_NGX_BRIDGE_D3D12_INTEROP_H
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "ngx_bridge_abi.h"
@@ -67,7 +69,7 @@ public:
                        std::string* error);
     bool create_shared_buffer_ring(uint32_t slot_count, uint32_t width, uint32_t height,
                                    uint32_t bytes_per_pixel, std::string* error);
-    void release_shared_buffer_ring() noexcept;
+    void release_shared_buffer_ring(bool final_release = false) noexcept;
     size_t previewRingSize() const noexcept { return preview_ring_.size(); }
     void* previewRingResource(size_t slot) const noexcept;
     uint64_t previewRingDevicePtr(size_t slot) const noexcept;
@@ -136,6 +138,12 @@ private:
     uint32_t preview_ring_row_bytes_ = 0;
     uint32_t preview_ring_width_ = 0;
     uint32_t preview_ring_height_ = 0;
+    // Busy flags owned by the GPL core, passed through RtxNgxBridgeConfig.reserved.
+    // A slot still busy after the bounded wait is retried on the next release and
+    // leaked (never destroyed under use) at bridge close.
+    std::atomic<std::uint32_t>* preview_busy_flags_ = nullptr;
+    std::vector<std::pair<std::uint32_t, BufferSlotTuple>> deferred_ring_;
+    bool busy_leak_logged_ = false;
     std::string diagnostics_;
 };
 

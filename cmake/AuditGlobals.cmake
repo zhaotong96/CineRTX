@@ -71,8 +71,11 @@ set(RTX_GLOBAL_ALLOWLIST
     "src/shim/ngx_bridge/bridge_exports.cpp|^std::string g_last_bridge_create_error$"
     "src/shim/ngx_bridge/bridge_exports.cpp|^std::mutex g_bridge_error_mutex$"
     "src/shim/ngx_bridge/bridge_exports.cpp|^thread_local std::string g_bridge_error_text$"
+    "src/shim/ngx_bridge/ngx_d3d12_bridge.cpp|^std::mutex g_ngx_process_mutex$"
+    "src/shim/ngx_bridge/ngx_d3d12_bridge.cpp|^std::condition_variable g_truehdr_released$"
+    "src/shim/ngx_bridge/ngx_d3d12_bridge.cpp|^int g_truehdr_live = 0$"
     "src/shim/ngx_bridge/d3d12_interop.cpp|^(HRESULT\\(WINAPI\\*|CUresult \\(\\*|bool g_d3d12_)"
-    "src/shim/ngx_bridge/p010_pack_runtime.cpp|^(std::mutex g_mutex|NvCu[A-Za-z]+ g_[a-z0-9_]+ = nullptr|bool g_[a-z_]+ = false|std::string g_error)$"
+    "src/shim/ngx_bridge/p010_pack_runtime.cpp|^(std::mutex g_mutex|NvCu[A-Za-z]+ g_[a-z0-9_]+ = nullptr|bool g_[a-z_]+ = false|std::string g_error|thread_local std::string copy)$"
     "src/shim/ngx_bridge/rife_pack_runtime.cpp|^(std::mutex g_mutex|NvCu[A-Za-z]+ g_[a-z0-9_]+ = nullptr|bool g_[a-z_]+ = false|std::string g_error)$"
     "src/shim/ngx_bridge/trt_loader.cpp|^(ScopedDll g_nv|std::wstring g_trt_dir|void\\* g_nv|int32_t g_version = 0|void\\* \\(\\*g_create_|int32_t \\(\\*g_get_version\\)|void\\* \\(\\*g_create_parser)"
     "src/shim/ngx_bridge/rife_builder.cpp|^static struct : nvinfer1::ILogger"
@@ -83,9 +86,35 @@ set(RTX_GLOBAL_ALLOWLIST
     "src/gui/ui_node.cpp|^static IDWriteInlineObject\\* ellipsis = nullptr$"
     "src/gui/ui_node.cpp|^static std::uint32_t cached_dpi = 0$"
 
-    # -- Diagnostic throttles (log heartbeat / WebUI preview dump) --
+    # -- Diagnostic throttles (log aggregation / WebUI preview dump) --
     "src/core/hw_transcode_stages.cpp|^static std::atomic<int64_t> last_dump_ms\\{0\\}$"
-    "src/core/playback_session_video.cpp|^static std::chrono::steady_clock::time_point last_hb\\{\\}$"
+
+    # -- Playback session id: process-unique correlation key for ev= event lines --
+    "src/core/playback_session.cpp|^static std::atomic<uint64_t> next\\{1\\}$"
+)
+
+# Upper bound on allowlisted declarations per file. The regex entries above are
+# deliberately broad, so a new same-shape declaration in an already-registered
+# file would otherwise be auto-allowed; the pin makes it a hard error instead.
+set(RTX_GLOBAL_ALLOWLIST_MAX
+    "include/rtx/rational.h|13"
+    "include/rtx/sys_dynload.h|118"
+    "include/rtx/time_model.h|1"
+    "src/cli/main.cpp|1"
+    "src/core/playback_pipeline.cpp|1"
+    "src/core/playback_session_video.cpp|1"
+    "src/gui/ui_node.cpp|7"
+    "src/shim/loader/nv_shim_static_table.cpp|1"
+    "src/shim/ngx_bridge/bridge_exports.cpp|3"
+    "src/shim/ngx_bridge/d3d12_interop.cpp|49"
+    "src/shim/ngx_bridge/ngx_d3d12_bridge.cpp|8"
+    "src/shim/ngx_bridge/ngx_msvc_crt_compat.cpp|3"
+    "src/shim/ngx_bridge/p010_pack_runtime.cpp|16"
+    "src/shim/ngx_bridge/rife_builder.cpp|1"
+    "src/shim/ngx_bridge/rife_pack_runtime.cpp|13"
+    "src/shim/ngx_bridge/sdr_blit_rs.h|1"
+    "src/shim/ngx_bridge/trt_loader.cpp|10"
+    "src/web/webui_server.cpp|2"
 )
 
 # ---------------------------------------------------------------------------
@@ -129,6 +158,7 @@ foreach(_file IN LISTS _rtx_global_files)
     set(_stmt_indented FALSE)
     set(_in_block_comment FALSE)
     set(_line_no 0)
+    set(_file_allowed 0)
 
     foreach(_raw_line IN LISTS _lines)
         math(EXPR _line_no "${_line_no} + 1")
@@ -191,10 +221,10 @@ foreach(_file IN LISTS _rtx_global_files)
                     string(REGEX REPLACE "[ \t]+" " " _decl_text "${_decl_text}")
                     set(_is_candidate FALSE)
                     set(_rule "")
-                    # Namespace scope only: the repo declares namespace-scope
-                    # entities at column 0, so indented statements are locals
-                    # even when the scope tracker misjudges a brace.
-                    if(_fn_depth EQUAL 0 AND _cls_depth EQUAL 0 AND NOT _stmt_indented)
+                    # Namespace scope is decided by the brace stack, not by
+                    # indentation: an indented declaration inside a namespace
+                    # is still namespace-scope state.
+                    if(_fn_depth EQUAL 0 AND _cls_depth EQUAL 0)
                         # ---- Rule A: namespace-scope definition ----
                         if(NOT _decl_text MATCHES "^(using|typedef|namespace|class|struct|union|enum|template|static_assert|friend|return|if|for|while|switch|break|continue|else)( |$|\\()")
                             if(NOT _decl_text MATCHES "(^| )constexpr( |$)")
@@ -229,18 +259,27 @@ foreach(_file IN LISTS _rtx_global_files)
                             endif()
                         endif()
                     elseif(_fn_depth GREATER 0)
-                        # ---- Rule B: function-local static ----
-                        if(_decl_text MATCHES "^static ")
-                            if(NOT _decl_text MATCHES "^static (const|constexpr)( |$)")
-                                set(_head "${_decl_text}")
+                        # ---- Rule B: function-local static / thread_local ----
+                        # thread_local at function scope has static storage
+                        # duration, so it is normalised to the `static` form.
+                        set(_local_text "${_decl_text}")
+                        string(REGEX REPLACE "^(static thread_local|thread_local static|thread_local|static) " "static " _local_text "${_local_text}")
+                        if(_local_text MATCHES "^static ")
+                            if(NOT _local_text MATCHES "^static (const|constexpr)( |$)")
+                                set(_head "${_local_text}")
                                 if(_head MATCHES "=")
                                     string(REGEX REPLACE "=.*$" "" _head "${_head}")
                                 endif()
-                                if(NOT _head MATCHES "\\(")
-                                    if(_head MATCHES "^static [A-Za-z_][^;{}]*[ *&][A-Za-z_][A-Za-z0-9_]*(\\[[^]]*\\])?$")
-                                        set(_is_candidate TRUE)
-                                        set(_rule "static-local")
-                                    endif()
+                                string(STRIP "${_head}" _head)
+                                # Constructor arguments are an initialiser,
+                                # not a parameter list: `static Foo f(args);`
+                                # is state and must be audited.
+                                if(_head MATCHES "\\([^()]*\\)$")
+                                    string(REGEX REPLACE "\\([^()]*\\)$" "" _head "${_head}")
+                                endif()
+                                if(_head MATCHES "^static [A-Za-z_][^;{}]*[ *&][A-Za-z_][A-Za-z0-9_]*(\\[[^]]*\\])?$")
+                                    set(_is_candidate TRUE)
+                                    set(_rule "static-local")
                                 endif()
                             endif()
                         endif()
@@ -265,6 +304,7 @@ foreach(_file IN LISTS _rtx_global_files)
                         endforeach()
                         if(_justified)
                             math(EXPR _rtx_global_allowed "${_rtx_global_allowed} + 1")
+                            math(EXPR _file_allowed "${_file_allowed} + 1")
                         else()
                             list(APPEND RTX_GLOBAL_VIOLATIONS
                                 "${_rel}:${_stmt_start_line}: [${_rule}] ${_decl_text}")
@@ -304,6 +344,7 @@ foreach(_file IN LISTS _rtx_global_files)
                     endforeach()
                     if(_justified)
                         math(EXPR _rtx_global_allowed "${_rtx_global_allowed} + 1")
+                        math(EXPR _file_allowed "${_file_allowed} + 1")
                     else()
                         list(APPEND RTX_GLOBAL_VIOLATIONS
                             "${_rel}:${_line_no}: [static-local] ${_decl_text}")
@@ -360,6 +401,26 @@ foreach(_file IN LISTS _rtx_global_files)
             string(APPEND _stmt "${_rest}")
         endif()
     endforeach()
+
+    # Enforce the per-file pin on allowlisted declarations.
+    set(_file_max 0)
+    foreach(_pin IN LISTS RTX_GLOBAL_ALLOWLIST_MAX)
+        string(FIND "${_pin}" "|" _pin_pipe)
+        if(_pin_pipe EQUAL -1)
+            continue()
+        endif()
+        math(EXPR _pin_plus "${_pin_pipe} + 1")
+        string(SUBSTRING "${_pin}" 0 ${_pin_pipe} _pin_path)
+        string(SUBSTRING "${_pin}" ${_pin_plus} -1 _pin_max)
+        if(_pin_path STREQUAL _rel)
+            set(_file_max ${_pin_max})
+            break()
+        endif()
+    endforeach()
+    if(_file_allowed GREATER _file_max)
+        list(APPEND RTX_GLOBAL_VIOLATIONS
+            "${_rel}: ${_file_allowed} allowlisted declaration(s) exceed the pinned maximum of ${_file_max}")
+    endif()
 endforeach()
 
 if(RTX_GLOBAL_VIOLATIONS)

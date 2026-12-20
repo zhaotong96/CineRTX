@@ -23,6 +23,7 @@
 #include <ratio>
 #include <string>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 
 #include "rtx/flicks.h"
@@ -38,6 +39,25 @@ static_assert(Flicks::period::den == static_cast<intmax_t>(kFlicksPerSecond),
 // The native Flicks time base as a Rational for rescaleQ().  The two-argument
 // Rational constructor normalises at runtime, so this is const, not constexpr.
 inline const Rational kTimeBaseFlicks{1, static_cast<int64_t>(kFlicksPerSecond)};
+
+// 90 kHz media clock: the unit of RtxFrameDesc.pts and of the decoder
+// clock_rate.  A distinct chrono duration, so a tick can never be added to a
+// Flicks value by accident.
+inline constexpr int32_t kClockRate90k = 90000;
+using Ticks90k = std::chrono::duration<int64_t, std::ratio<1, kClockRate90k>>;
+static_assert(!std::is_same_v<Ticks90k, Flicks>, "90 kHz ticks and Flicks are different time bases");
+
+// One 90 kHz tick is an exact whole number of Flicks (706,305,600,000 / 90,000).
+inline constexpr int64_t kFlicksPerTick90k = static_cast<int64_t>(kFlicksPerSecond) / kClockRate90k;
+static_assert(kFlicksPerTick90k * kClockRate90k == static_cast<int64_t>(kFlicksPerSecond),
+              "90 kHz does not divide the Flicks time base exactly");
+
+[[nodiscard]] constexpr Flicks ticks90kToFlicks(Ticks90k ticks) noexcept {
+    return Flicks{ticks.count() * kFlicksPerTick90k};
+}
+[[nodiscard]] constexpr Ticks90k flicksToTicks90k(Flicks flicks) noexcept {
+    return std::chrono::duration_cast<Ticks90k>(flicks);
+}
 
 enum class TimecodeDropMode : uint8_t { NonDropFrame = 0, DropFrame = 1 };
 

@@ -77,6 +77,12 @@ constexpr std::size_t kMaxLogTail = 400;
 constexpr std::size_t kMaxDirectoryEntries = 2000;
 constexpr auto kRuntimePublishInterval = std::chrono::milliseconds(250);
 
+// W-11: SO_RCVTIMEO per blocking recv; a silent peer gets readRequest's 400 + close.
+// /events never recvs after its request line, so SSE streams are not affected.
+constexpr DWORD kClientReadTimeoutMs = 5000;
+// W-11: caps live connection threads (several tabs, one SSE stream each); excess gets 503.
+constexpr std::size_t kMaxConnections = 64;
+
 // ---------------------------------------------------------------------------
 // Server instance. The service state is one aggregate of standard types owned
 // by runWebUiServer; there are no module-level service variables. Named
@@ -413,6 +419,7 @@ std::string_view statusText(int status) {
         case 413: return "Payload Too Large";
         case 416: return "Range Not Satisfiable";
         case 500: return "Internal Server Error";
+        case 503: return "Service Unavailable";
         case 504: return "Gateway Timeout";
         default: return "OK";
     }
@@ -1346,6 +1353,7 @@ void playerWorker(PlayerService& player, Logger& logger, std::filesystem::path m
         pipeline->setHold([player_session = session.value().get()](bool on) {
             player_session->hold(on);
         });
+        pipeline->setSessionId(session.value()->sessionId());
         const uint32_t factor = PlaybackPipeline::interpolationFactor(gears, info.value());
         if (factor > 1u) {
             session.value()->setFrameInterpolation(factor, pipeline->interpolator());
@@ -1362,9 +1370,12 @@ void playerWorker(PlayerService& player, Logger& logger, std::filesystem::path m
                 error = session_error.toString();
                 break;
             }
-            // EOF (and a failed session) park the state machine in Ended; without
+            // EOF parks the state machine in Ended and a fatal error parks it in Failed; without
             // this the loop waits forever and closeOutput never finalizes the file.
-            if (session.value()->state() == PlaybackState::Ended) break;
+            if (session.value()->state() == PlaybackState::Ended ||
+                session.value()->state() == PlaybackState::Failed) {
+                break;
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
         session.value()->pause();
@@ -2108,6 +2119,22 @@ int runWebUiServer(int port, const std::filesystem::path& state_path, Logger& lo
         const std::uintptr_t client = rtx::sys::wsAccept(listen_socket, nullptr, nullptr);
         if (shutdownFlag(server).load()) break;
         if (client == kInvalidSocket) break;
+        // A timed-out recv takes readRequest's existing 400 + close path.
+        (void)rtx::sys::wsSetSockOpt(client, SOL_SOCKET, SO_RCVTIMEO,
+                                    &kClientReadTimeoutMs,
+                                    static_cast<int>(sizeof kClientReadTimeoutMs));
+        bool at_capacity = false;
+        {
+            std::lock_guard<std::mutex> lock(connectionMutex(connectionsOf(server)));
+            auto& pending = connections(connectionsOf(server));
+            std::erase_if(pending, [](const auto& entry) { return entry.second->load(); });
+            at_capacity = pending.size() >= kMaxConnections;
+        }
+        if (at_capacity) {
+            sendError(client, 503, "too many concurrent connections");
+            (void)rtx::sys::wsClosesocket(client);
+            continue;
+        }
         {
             std::lock_guard<std::mutex> lock(socketMutex(socketsOf(server)));
             clientSockets(socketsOf(server)).push_back(client);
@@ -2119,9 +2146,7 @@ int runWebUiServer(int port, const std::filesystem::path& state_path, Logger& lo
         });
         {
             std::lock_guard<std::mutex> lock(connectionMutex(connectionsOf(server)));
-            auto& pending = connections(connectionsOf(server));
-            std::erase_if(pending, [](const auto& entry) { return entry.second->load(); });
-            pending.emplace_back(std::move(worker), std::move(done));
+            connections(connectionsOf(server)).emplace_back(std::move(worker), std::move(done));
         }
     }
 

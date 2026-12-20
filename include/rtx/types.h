@@ -39,6 +39,11 @@ inline constexpr std::size_t kCacheLineSize = 64;
 using DevicePtr = uint64_t;
 inline constexpr DevicePtr kInvalidDevicePtr = 0;
 
+// Peak luminance bounds (nits) shared by the player gears, the parameter schema
+// and the transcoder clamps.
+inline constexpr int32_t kPlayerPeakNitsMin = 400;
+inline constexpr int32_t kPlayerPeakNitsMax = 4000;
+
 enum class PixelFormat : int32_t {
     Unknown = 0,
     NV12 = 1,

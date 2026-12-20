@@ -19,6 +19,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <span>
@@ -176,31 +177,87 @@ enum class PipelineStage : uint8_t {
     Encode  = 5,
 };
 
-// (ordered_stages, stage_count, estimated_vram_bytes, vsr_before_fg)
+// (ordered_stages, stage_count, estimated_vram_bytes, vsr_first_active)
 using PipelinePlan = std::tuple<std::array<PipelineStage, 6>, uint8_t, uint64_t, bool>;
 
-[[nodiscard]] inline PipelinePlan evaluatePipelinePlan(
-    const HwTranscodeOptions& opts, int src_w, int src_h, int dst_w, int dst_h) noexcept {
-    std::array<PipelineStage, 6> stages{
-        PipelineStage::Decode, PipelineStage::Encode, PipelineStage::Encode,
-        PipelineStage::Encode, PipelineStage::Encode, PipelineStage::Encode};
+inline constexpr std::size_t kPipelinePlanCapacity = 6;
+static_assert(kPipelinePlanCapacity == static_cast<std::size_t>(PipelineStage::Encode) + 1,
+              "PipelinePlan capacity must grow with PipelineStage");
+
+// Bounded append: the plan is a fixed array, so a seventh stage must fail
+// instead of writing past the end.
+[[nodiscard]] constexpr bool appendPipelineStage(
+    std::array<PipelineStage, kPipelinePlanCapacity>& stages, uint8_t& count,
+    PipelineStage stage) noexcept {
+    if (count >= stages.size()) return false;
+    stages[count++] = stage;
+    return true;
+}
+
+namespace detail {
+
+// Shared plan builder.  vsr_first selects the AI order; color_at_remaster puts
+// TrueHDR/LUT at the remaster call point (actual execution) instead of after
+// both AI stages (the requested card model).
+[[nodiscard]] inline PipelinePlan buildPipelinePlan(
+    const HwTranscodeOptions& opts, bool vsr_first, bool color_at_remaster,
+    int src_w, int src_h, int dst_w, int dst_h) noexcept {
+    std::array<PipelineStage, kPipelinePlanCapacity> stages{};
+    stages.fill(PipelineStage::Encode);
     uint8_t n = 0u;
-    stages[n++] = PipelineStage::Decode;
+    const auto push = [&](PipelineStage stage) noexcept {
+        if (!appendPipelineStage(stages, n, stage)) std::abort();
+    };
+    push(PipelineStage::Decode);
     const bool has_vsr = opts.vsr_enabled && (dst_w > src_w || dst_h > src_h || opts.vsr_quality > 0);
-    if (opts.vsr_before_fg) {
-        if (has_vsr) stages[n++] = PipelineStage::Vsr;
-        if (opts.fruc_enabled) stages[n++] = PipelineStage::Fruc;
+    const bool has_truehdr = opts.peak_nits > 0;
+    const bool has_lut = !opts.lut_path.empty();
+    if (vsr_first) {
+        if (has_vsr) push(PipelineStage::Vsr);
+        if (color_at_remaster) {
+            if (has_truehdr) push(PipelineStage::TrueHdr);
+            if (has_lut) push(PipelineStage::Lut3D);
+        }
+        if (opts.fruc_enabled) push(PipelineStage::Fruc);
+        if (!color_at_remaster) {
+            if (has_truehdr) push(PipelineStage::TrueHdr);
+            if (has_lut) push(PipelineStage::Lut3D);
+        }
     } else {
-        if (opts.fruc_enabled) stages[n++] = PipelineStage::Fruc;
-        if (has_vsr) stages[n++] = PipelineStage::Vsr;
+        if (opts.fruc_enabled) push(PipelineStage::Fruc);
+        if (has_vsr) push(PipelineStage::Vsr);
+        if (has_truehdr) push(PipelineStage::TrueHdr);
+        if (has_lut) push(PipelineStage::Lut3D);
     }
-    if (opts.peak_nits > 0) stages[n++] = PipelineStage::TrueHdr;
-    if (!opts.lut_path.empty()) stages[n++] = PipelineStage::Lut3D;
-    stages[n++] = PipelineStage::Encode;
+    push(PipelineStage::Encode);
     const uint64_t px = static_cast<uint64_t>(dst_w > 0 ? dst_w : 1920) *
                         static_cast<uint64_t>(dst_h > 0 ? dst_h : 1080);
     const uint64_t est_vram = px * 16ULL + (opts.fruc_enabled ? 512ULL * 1024ULL * 1024ULL : 0ULL);
-    return {stages, n, est_vram, opts.vsr_before_fg};
+    return {stages, n, est_vram, vsr_first};
+}
+
+}  // namespace detail
+
+// Requested (card-model) plan: the AI stages in the requested order with
+// TrueHDR/LUT downstream of both.  This is what the UI validates against the
+// card track; it is not the execution authority.
+[[nodiscard]] inline PipelinePlan evaluatePipelinePlan(
+    const HwTranscodeOptions& opts, int src_w, int src_h, int dst_w, int dst_h) noexcept {
+    return detail::buildPipelinePlan(opts, opts.vsr_before_fg, false, src_w, src_h, dst_w, dst_h);
+}
+
+// Plan the engine actually executes.  RIFE always interpolates the
+// source-resolution NV12 frame before the remaster (FG-first), and in the
+// VSR-first branch the remaster -- VSR, TrueHDR, LUT/pack -- runs before
+// interpolation.  rife_requested mirrors RemasterPipeline's routing predicate
+// (FRUC enabled and a RIFE engine configured); this function only describes
+// execution, it never changes it.  The tuple's bool is the effective
+// VSR-first routing flag.
+[[nodiscard]] inline PipelinePlan effectivePipelinePlan(
+    const HwTranscodeOptions& opts, bool rife_requested,
+    int src_w, int src_h, int dst_w, int dst_h) noexcept {
+    const bool vsr_first = opts.vsr_before_fg && !rife_requested;
+    return detail::buildPipelinePlan(opts, vsr_first, true, src_w, src_h, dst_w, dst_h);
 }
 
 // Phase 14 (P-13): pipeline card editor model, shared by the Win32 GUI and the
@@ -239,14 +296,11 @@ inline constexpr std::string_view kPipelineRejectColorAfterAi = "color-after-ai"
 inline constexpr std::string_view kPipelineRejectColorOrder = "color-order";
 inline constexpr std::string_view kPipelineRejectUnknownStage = "unknown-stage";
 
-// Validates a requested card order against the executable plan that
-// evaluatePipelinePlan() derives from the same options.  Returns an empty view
-// when the order is executable, otherwise the first conflict token.  Stages
-// disabled in the plan are ignored, so a VSR/FG swap with VSR disabled is
-// accepted (it has no effect).
-[[nodiscard]] inline std::string_view pipelineOrderRejectReason(
-    const HwTranscodeOptions& opts, std::span<const PipelineStage> requested,
-    int src_w, int src_h, int dst_w, int dst_h) noexcept {
+// Structural part of the card-order check: fixed endpoints and exactly one
+// card per stage.  It needs neither source geometry nor a session, so callers
+// can run it before creating any GPU resource.
+[[nodiscard]] inline std::string_view pipelineOrderStructuralReason(
+    std::span<const PipelineStage> requested) noexcept {
     if (requested.size() != kPipelineCardCount || requested.front() != PipelineStage::Decode ||
         requested.back() != PipelineStage::Encode) {
         return kPipelineRejectEndpoints;
@@ -256,6 +310,25 @@ inline constexpr std::string_view kPipelineRejectUnknownStage = "unknown-stage";
         const auto index = static_cast<std::size_t>(stage);
         if (index >= seen.size() || seen[index]) return kPipelineRejectUnknownStage;
         seen[index] = true;
+    }
+    return {};
+}
+
+// Validates a requested card order against the REQUESTED plan that
+// evaluatePipelinePlan() derives from the same options.  Returns an empty view
+// when the order is consistent, otherwise the first conflict token.  Stages
+// disabled in the plan are ignored, so a VSR/FG swap with VSR disabled is
+// accepted (it has no effect).
+//
+// This is card-model validation, not a request-vs-execution check: the plan and
+// the track come from the same options, so it cannot detect the RIFE override.
+// The executed topology is effectivePipelinePlan().
+[[nodiscard]] inline std::string_view pipelineOrderRejectReason(
+    const HwTranscodeOptions& opts, std::span<const PipelineStage> requested,
+    int src_w, int src_h, int dst_w, int dst_h) noexcept {
+    if (const std::string_view structural = pipelineOrderStructuralReason(requested);
+        !structural.empty()) {
+        return structural;
     }
     const PipelinePlan plan = evaluatePipelinePlan(opts, src_w, src_h, dst_w, dst_h);
     const auto& stages = std::get<0>(plan);
@@ -288,8 +361,8 @@ inline constexpr std::string_view kPipelineRejectUnknownStage = "unknown-stage";
     return {};
 }
 
-// Canonical single-line topology, used by the engine log and by the UI
-// acceptance check that compares the card order with the executed plan.
+// Canonical single-line topology, used by the engine log and by tests that
+// compare the requested card order with the executed plan.
 [[nodiscard]] inline std::string formatPipelineTopology(const PipelinePlan& plan) {
     const auto& stages = std::get<0>(plan);
     const std::size_t count = std::get<1>(plan);

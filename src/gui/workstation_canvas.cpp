@@ -21,6 +21,7 @@
 #include "rtx/geometry.h"
 #include "rtx/logger.h"
 #include "rtx/ngx_remaster.h"
+#include "rtx/playback_enhance.h"
 #include "rtx/playback_session.h"
 #include "preview_viewport.h"
 #include "rtx/ui_node.h"
@@ -978,6 +979,8 @@ void autoFillOutputPath(HWND hwnd) {
                                            profile.auto_output);
     rtx::sys::setDlgItemTextW(hwnd, IDC_EDT_OUTPUT, utf8ToWide(profile.output).c_str());
 }
+void syncPlayerGearCombos(HWND hwnd);
+
 void populateComboBoxes(HWND hwnd) {
     constexpr UINT kCbSetMinVisible = 0x1701u;  // CB_SETMINVISIBLE (Win32 standard ABI)
     auto refillText = [&](int id, const std::vector<const wchar_t*>& labels, int defaultSel) {
@@ -1024,6 +1027,7 @@ void populateComboBoxes(HWND hwnd) {
            {rtx::StrId::PlayerOptOff, rtx::StrId::PlayerOptNvofa, rtx::StrId::PlayerOptRife}, 0);
     refillText(IDC_CMB_P_FACTOR, {L"2", L"3", L"4"}, 0);
     refillText(IDC_CMB_P_TARGET, {L"N/A", L"24", L"30", L"60", L"120"}, 3);
+    syncPlayerGearCombos(hwnd);
     const int fpsDefault = fpsModeIndexFromString(guiProfile(requireApp(hwnd)).fps_mode);
     refill(IDC_CMB_FPS,
            {rtx::StrId::OptFpsOriginal, rtx::StrId::OptFps60Nvofa, rtx::StrId::OptFps120Nvofa,
@@ -1207,14 +1211,17 @@ void createWorkstationControls(HWND hwnd, HFONT font) {
 
 void stopPlaybackSession(WorkstationApp& app) noexcept {
     app.playbackBorrow = nullptr;
-    app.playbackSession.reset();  // 1. 先 join 工作线程，切断一切 sink->present() 调用
-    if (app.pipelineReaper.joinable()) app.pipelineReaper.join();  // 上一段拆除须先完成：NGX 的 TrueHDR 是单实例
-    app.pipelineReaper = std::jthread([pipeline = std::move(app.playbackPipeline),
-                                       drain = app.previewViewport ? app.previewViewport->takeDrain() : nullptr,
-                                       pool = &app.deferredRetirement]() mutable {
-        if (drain) drain();  // 2. 视口 GPU 队列排空的等待放在 GUI 线程之外，错误停止不卡界面
+    // Teardown joins the playback workers, drains the viewport GPU queue and retires the bridge;
+    // all of it runs on the persistent reaper so the GUI thread only posts the request.
+    auto session = std::move(app.playbackSession);
+    auto pipeline = std::move(app.playbackPipeline);
+    auto drain = app.previewViewport ? app.previewViewport->takeDrain() : nullptr;
+    app.enqueueReaperJob([session = std::move(session), pipeline = std::move(pipeline), drain = std::move(drain),
+                          pool = &app.deferredRetirement]() mutable {
+        session.reset();  // joins the playback workers first
+        if (drain) drain();  // viewport GPU queue drain, off the GUI thread
         rtx::gui::drainDeferredRetirement(*pool);
-        pipeline.reset();    // 3. 排空后安全释放桥接与预览环
+        pipeline.reset();  // bridge and preview ring are safe to release after the drain
     });
     app.playbackLastSlot = 0xFFFFFFFFu;
 }
@@ -1232,13 +1239,15 @@ rtx::PlayerEnhancement collectPlayerEnhancement(HWND hwnd) {
     gears.vsr_quality = std::clamp(sel(IDC_CMB_P_VSR_Q), 0, 3) + 1;
     gears.truehdr = sel(IDC_CMB_P_TRUEHDR) == 1;
     gears.interp = kInterps[std::clamp(sel(IDC_CMB_P_INTERP), 0, 2)];
-    gears.interp_factor = std::clamp(sel(IDC_CMB_P_FACTOR), 0, 2) + 2;
+    gears.interp_factor =
+        std::clamp(sel(IDC_CMB_P_FACTOR), 0, rtx::kPlayerInterpFactorMax - rtx::kPlayerInterpFactorMin) +
+        rtx::kPlayerInterpFactorMin;
     constexpr int kTargets[] = {0, 24, 30, 60, 120};
     gears.target_fps = kTargets[std::clamp(sel(IDC_CMB_P_TARGET), 0, 4)];
 
     wchar_t peak[32]{};
     rtx::sys::getDlgItemTextW(hwnd, IDC_EDT_P_PEAK, peak, static_cast<int>(std::size(peak)));
-    const int32_t nits = std::clamp(_wtoi(peak), 400, 4000);
+    const int32_t nits = rtx::playerPeakNitsClamp(_wtoi(peak));
     gears.peak_nits = static_cast<double>(nits);
     rtx::sys::setDlgItemTextW(hwnd, IDC_EDT_P_PEAK, std::to_wstring(nits).c_str());
     return gears;
@@ -1248,6 +1257,34 @@ void showPlayerNote(HWND hwnd, const std::string& note) {
     if (!note.empty()) rtx::sys::setDlgItemTextW(hwnd, IDC_LBL_STATUS, utf8ToWide(note).c_str());
 }
 
+// Auto gears are engine-resolved: the gear combos are read-only and mirror the applied gears, or show no
+// selection while no pipeline runs. Manual gears hand them back to the user; a cleared selection is repaired.
+void syncPlayerGearCombos(HWND hwnd) {
+    WorkstationApp& app = requireApp(hwnd);
+    const int target = static_cast<int>(
+        rtx::sys::sendMessageW(rtx::sys::getDlgItem(hwnd, IDC_CMB_P_TARGET), CB_GETCURSEL, 0, 0));
+    const bool editable = playerGearsEditable(target);
+    constexpr int kGearCombos[] = {IDC_CMB_P_VSR, IDC_CMB_P_VSR_Q, IDC_CMB_P_INTERP, IDC_CMB_P_FACTOR};
+    std::array<int, 4> applied{-1, -1, -1, -1};
+    if (!editable && app.playbackPipeline) {
+        applied = playerGearComboIndices(app.playbackPipeline->applied());
+    }
+    for (std::size_t i = 0; i < std::size(kGearCombos); ++i) {
+        const HWND combo = rtx::sys::getDlgItem(hwnd, kGearCombos[i]);
+        rtx::sys::enableWindow(combo, editable);
+        const int current = static_cast<int>(rtx::sys::sendMessageW(combo, CB_GETCURSEL, 0, 0));
+        int wanted = current;
+        if (!editable) {
+            wanted = applied[i];
+        } else if (current < 0) {
+            wanted = 0;
+        }
+        if (wanted != current) {
+            rtx::sys::sendMessageW(combo, CB_SETCURSEL, static_cast<WPARAM>(wanted), 0);
+        }
+    }
+}
+
 // A manual gear pins the target to N/A so the explicit choice wins over auto gears.
 void onPlayerGearChanged(HWND hwnd, int changed_id) {
     WorkstationApp& app = requireApp(hwnd);
@@ -1255,6 +1292,7 @@ void onPlayerGearChanged(HWND hwnd, int changed_id) {
         changed_id == IDC_CMB_P_FACTOR) {
         rtx::sys::sendMessageW(rtx::sys::getDlgItem(hwnd, IDC_CMB_P_TARGET), CB_SETCURSEL, 0, 0);
     }
+    syncPlayerGearCombos(hwnd);
     if (!app.playbackPipeline) return;  // gears apply to the next Play
     const rtx::PlayerEnhancement gears = collectPlayerEnhancement(hwnd);
     app.playbackPipeline->request(gears);
@@ -1269,8 +1307,8 @@ void onPlayerGearChanged(HWND hwnd, int changed_id) {
 bool startPlaybackSession(HWND hwnd, const std::filesystem::path& path) {
     stopPlaybackSession(requireApp(hwnd));
     // NGX admits one live TrueHDR feature per process: the previous pipeline's bridge must be gone
-    // before the new one is built, so wait for the reaper that the stop launched.
-    if (requireApp(hwnd).pipelineReaper.joinable()) requireApp(hwnd).pipelineReaper.join();
+    // before the new one is built. The teardown runs on the reaper; starting waits for it to finish.
+    requireApp(hwnd).waitForReaperIdle();
     if (!requireApp(hwnd).previewViewport.has_value()) {
         return false;
     }
@@ -1309,6 +1347,7 @@ bool startPlaybackSession(HWND hwnd, const std::filesystem::path& path) {
         return false;
     }
     pipeline->setHold([player = session.value().get()](bool on) { player->hold(on); });
+    pipeline->setSessionId(session.value()->sessionId());
     uint32_t initial_factor = 1u;
     if (const uint32_t factor = rtx::PlaybackPipeline::interpolationFactor(gears, info.value()); factor > 1u) {
         initial_factor = factor;
@@ -1356,7 +1395,10 @@ void togglePlayback(HWND hwnd) {
 // At EOF the Play button returns to Play while the last frame stays on screen.
 void pollPlaybackStatus(HWND hwnd) {
     WorkstationApp& app = requireApp(hwnd);
-    if (!app.playbackSession || !app.playbackPipeline) return;
+    if (!app.playbackSession || !app.playbackPipeline) {
+        syncPlayerGearCombos(hwnd);
+        return;
+    }
     if (const rtx::Error error = app.playbackSession->lastError(); error.code != rtx::ErrorCode::Ok) {
         stopPlaybackSession(app);
         app.isPlaying = false;
@@ -1398,7 +1440,7 @@ void pollPlaybackStatus(HWND hwnd) {
 }
 void stepPlayback(HWND hwnd, int direction) {
     if (requireApp(hwnd).playbackSession) {
-        (void)requireApp(hwnd).playbackSession->stepFrame(direction);
+        requireApp(hwnd).playbackSession->requestStep(direction);
         requireApp(hwnd).playbackLastSlot = 0xFFFFFFFFu;
         presentPlaybackFrame(hwnd);
     }
@@ -1410,7 +1452,8 @@ void seekPlaybackFromSlider(HWND hwnd) {
     const LRESULT pos = rtx::sys::sendMessageW(rtx::sys::getDlgItem(hwnd, IDC_TRK_SCRUB), kTbmGetPos, 0, 0);
     const rtx::Flicks target_flicks = std::chrono::duration_cast<rtx::Flicks>(
         std::chrono::milliseconds(std::max<int64_t>(0, static_cast<int64_t>(pos))));
-    (void)requireApp(hwnd).playbackSession->seek(target_flicks.count());
+    // Post and return: the GUI thread must not wait for a rebuild. pollPlaybackStatus observes completion.
+    requireApp(hwnd).playbackSession->requestSeek(target_flicks.count());
     // Slot indices recycle, so the seek frame can land on the slot shown last; reset to force the borrow.
     requireApp(hwnd).playbackLastSlot = 0xFFFFFFFFu;
     presentPlaybackFrame(hwnd);

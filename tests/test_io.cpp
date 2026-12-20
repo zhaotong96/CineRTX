@@ -461,6 +461,7 @@ RTX_TEST(test_cpu_crf_encoder_10bit_hdr10) {
     auto enc = CpuVideoEncoder::create(VideoCodec::AV1, 128, 128, Rational{60, 1}, 20, 8, 0, hdr);
     if (!enc.has_value()) {
         RTX_CHECK(enc.error().code == ErrorCode::Unsupported || enc.error().code == ErrorCode::Internal);
+        RTX_SKIP("CPU AV1 encoder unavailable: static FFmpeg build has no libsvtav1; checks not exercised");
         return;
     }
     // The opened encoder identity and pixel format are what ffprobe would report.
@@ -487,7 +488,8 @@ RTX_TEST(test_cpu_crf_encoder_value_boundaries) {
         auto enc = CpuVideoEncoder::create(VideoCodec::AV1, 64, 64, Rational{30, 1}, crf, 8, 0, {});
         if (!enc.has_value()) {
             RTX_CHECK(enc.error().code == ErrorCode::Unsupported || enc.error().code == ErrorCode::Internal);
-            return;
+            RTX_SKIP("CPU AV1 encoder unavailable: static FFmpeg build has no libsvtav1; checks not exercised");
+            break;
         }
         RTX_CHECK_EQ(std::string(enc->codecName()), std::string("libsvtav1"));
         RTX_CHECK_EQ(std::string(enc->pixelFormatName()), std::string("yuv420p10le"));
@@ -506,6 +508,61 @@ RTX_TEST(test_cpu_crf_encoder_value_boundaries) {
     auto hevc = CpuVideoEncoder::create(VideoCodec::HEVC, 64, 64, Rational{30, 1}, 22, 8, 0, {});
     RTX_CHECK(!hevc.has_value());
     RTX_CHECK_EQ(hevc.error().code, ErrorCode::Unsupported);
+}
+
+RTX_TEST(test_cpu_crf_encoder_container_reports_av1_10bit) {
+    // File-level stand-in for the ffprobe check: mux the CPU output, then demux and read back the stream.
+    constexpr int kWidth = 128;
+    constexpr int kHeight = 64;
+    auto enc = CpuVideoEncoder::create(VideoCodec::AV1, kWidth, kHeight, Rational{30, 1}, 30, 8, 0, {});
+    if (!enc.has_value()) {
+        RTX_CHECK(enc.error().code == ErrorCode::Unsupported || enc.error().code == ErrorCode::Internal);
+        RTX_SKIP("CPU AV1 encoder unavailable: static FFmpeg build has no libsvtav1; checks not exercised");
+        return;
+    }
+    RTX_REQUIRE(!enc->extradata().empty());
+    std::vector<uint16_t> y(kWidth * kHeight, static_cast<uint16_t>(512 << 6));
+    std::vector<uint16_t> uv(kWidth * kHeight / 2, static_cast<uint16_t>(512 << 6));
+    std::vector<Packet> packets;
+    for (int f = 0; f < 4; ++f) {
+        auto pkts = enc->encodeP010Frame(y.data(), kWidth * 2, uv.data(), kWidth * 2, f * 3000, f == 0);
+        RTX_REQUIRE(pkts.has_value());
+        packets.insert(packets.end(), pkts->begin(), pkts->end());
+    }
+    auto flushed = enc->flush();
+    RTX_REQUIRE(flushed.has_value());
+    packets.insert(packets.end(), flushed->begin(), flushed->end());
+    RTX_REQUIRE(!packets.empty());
+
+    MediaInfo info{};
+    info.codec = VideoCodec::AV1;
+    info.video_codec = "av1";
+    info.width = kWidth;
+    info.height = kHeight;
+    info.bit_depth = 10;
+    info.frame_rate = Rational{30, 1};
+    info.time_base = Rational{1, 90000};
+    info.format_name = "matroska";
+    info.extradata.assign(enc->extradata().begin(), enc->extradata().end());
+
+    std::vector<uint8_t> container;
+    std::unique_ptr<FfmpegMuxer> muxer = makeMemoryMuxer(&container, "matroska");
+    RTX_REQUIRE(muxer != nullptr);
+    RTX_REQUIRE(muxer->open("av1_10bit.mkv", info, Hdr10Metadata{}).has_value());
+    for (auto& packet : packets) {
+        packet.stream_index = 0;
+        RTX_REQUIRE(muxer->writePacket(packet).has_value());
+    }
+    RTX_REQUIRE(muxer->finalize().has_value());
+
+    std::unique_ptr<FfmpegDemuxer> demuxer = makeMemoryDemuxer(container);
+    RTX_REQUIRE(demuxer != nullptr);
+    const Result<MediaInfo> probed = demuxer->open("av1_10bit.mkv");
+    RTX_REQUIRE(probed.has_value());
+    RTX_CHECK_EQ(probed->video_codec, std::string("av1"));
+    RTX_CHECK_EQ(probed->bit_depth, 10);
+    RTX_CHECK_EQ(probed->width, kWidth);
+    RTX_CHECK_EQ(probed->height, kHeight);
 }
 
 RTX_TEST(io_display_matrix_passthrough_roundtrip) {

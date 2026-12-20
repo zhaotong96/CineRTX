@@ -216,7 +216,7 @@ void nvofRelease(RtxNgxBridge& bridge) noexcept;
 // @rtx-type-justification
 // Category: C-ABI
 // Why-Std-Fails: ngx_bridge_abi.h 导出的不透明 C ABI 句柄 struct RtxNgxBridge 的唯一实体定义，由 extern "C" create/destroy 跨越 DLL 边界持有并析构。
-// Invariant: 所有成员变更与销毁受 remaster_mutex 或独占销毁周期保护；析构顺序先 flush NGX 再释放 CUDA 设备缓冲、事件与 NVOFA 会话。
+// Invariant: 所有成员变更与销毁受 remaster_mutex、metadata_mutex（error 与预览元数据）或独占销毁周期保护；锁序恒为 remaster_mutex -> metadata_mutex；析构顺序先 flush NGX 再释放 CUDA 设备缓冲、事件与 NVOFA 会话。
 struct RtxNgxBridge {
     RtxNgxBridgeConfig config{};
     std::unique_ptr<rtx_ngx::D3D12Interop> interop;
@@ -232,6 +232,9 @@ struct RtxNgxBridge {
     rtx_ngx::nv_cuda::NvCudaDriver cuda;
 
     std::mutex remaster_mutex;
+    // Guards error plus the preview publication metadata (preview_ring, preview_pitch,
+    // preview_ready, last_preview_ptr).  Acquired only after remaster_mutex, never before.
+    std::mutex metadata_mutex;
     uint64_t p010_ring[3] = {0, 0, 0};
     size_t p010_pitch = 0;
     uint64_t p010_bytes = 0;
@@ -240,7 +243,7 @@ struct RtxNgxBridge {
     bool remaster_events_ready = false;
     RtxNgxRemasterStats remaster_stats{};
     uint64_t stats_devptr = 0;
-    uint64_t preview_ring[3] = {0, 0, 0};
+    uint64_t preview_ring[RTX_PREVIEW_BUSY_FLAG_SLOTS] = {};
     uint32_t preview_pitch = 0;
     bool preview_ready = false;
     uint64_t last_preview_ptr = 0;
@@ -312,7 +315,24 @@ struct RtxNgxBridge {
     }
 };
 
+static_assert(sizeof(RtxNgxBridge::preview_ring) / sizeof(RtxNgxBridge::preview_ring[0]) ==
+                  RTX_PREVIEW_BUSY_FLAG_SLOTS,
+              "preview ring must match the busy-flag slot count");
+
 namespace {
+
+// Callers outside metadata_mutex use these helpers.  Code already inside the guard writes
+// `error` directly: calling a helper there would re-lock the non-recursive mutex (doc 09 §5.1).
+// Callers may already hold remaster_mutex.
+void setBridgeError(RtxNgxBridge& bridge, std::string text) {
+    std::lock_guard<std::mutex> lock(bridge.metadata_mutex);
+    bridge.error = std::move(text);
+}
+
+void clearBridgeError(RtxNgxBridge& bridge) {
+    std::lock_guard<std::mutex> lock(bridge.metadata_mutex);
+    bridge.error.clear();
+}
 
 // Layout of the driver API's CUDA_MEMCPY2D, spelled out so no CUDA header is needed.
 typedef struct CUDA_MEMCPY2D_st {
@@ -567,6 +587,25 @@ std::mutex g_bridge_error_mutex;
 std::string g_last_bridge_create_error;
 thread_local std::string g_bridge_error_text;
 
+// Records a failed rtx_ngx_bridge_create in the process-wide channel that
+// rtx_ngx_bridge_last_error(nullptr) reports.  The bridge instance is discarded on failure,
+// so an instance-only error would never reach the caller.
+void setBridgeCreateError(std::string text) {
+    std::lock_guard<std::mutex> lock(g_bridge_error_mutex);
+    g_last_bridge_create_error = std::move(text);
+}
+
+// Publishes the error already recorded on a bridge that is about to be destroyed.
+void publishBridgeCreateError(RtxNgxBridge& impl) {
+    std::string text;
+    {
+        std::lock_guard<std::mutex> lock(impl.metadata_mutex);
+        text = impl.error;
+    }
+    if (text.empty()) text = "rtx_ngx_bridge: creation failed without a recorded reason";
+    setBridgeCreateError(std::move(text));
+}
+
 constexpr const char* kSdkMissingDiagnostic =
     "rtx_ngx_bridge: the RTX Video SDK (linked nvsdk_ngx_s.lib plus "
     "nvngx_vsr.dll / nvngx_truehdr.dll) is not available, so VSR and TrueHDR cannot run.";
@@ -608,24 +647,48 @@ std::string missingComponents(const std::tuple<bool, bool, bool>& sdk, bool need
     return missing;
 }
 
-bool validConfig(const RtxNgxBridgeConfig* config) {
-    if (!config) return false;
+// Returns true when the configuration is usable; otherwise false with the concrete reason
+// in `reason` (when provided), so the create path can report it instead of a generic text.
+bool validConfig(const RtxNgxBridgeConfig* config, std::string* reason = nullptr) {
+    auto reject = [reason](std::string text) {
+        if (reason) *reason = std::move(text);
+        return false;
+    };
+    if (!config) return reject("the configuration pointer is null");
     if (config->input_width <= 0 || config->input_height <= 0 ||
-        config->output_width <= 0 || config->output_height <= 0) return false;
-    if (config->vsr_quality < 0 || config->vsr_quality > 4) return false;
-    if (config->output_width < config->input_width || config->output_height < config->input_height) return false;
-    return config->enable_truehdr == 0 || config->enable_truehdr == 1;
+        config->output_width <= 0 || config->output_height <= 0) {
+        return reject("the input/output geometry must be positive (input " +
+                      std::to_string(config->input_width) + "x" + std::to_string(config->input_height) +
+                      ", output " + std::to_string(config->output_width) + "x" +
+                      std::to_string(config->output_height) + ")");
+    }
+    if (config->vsr_quality < 0 || config->vsr_quality > 4) {
+        return reject("vsr_quality " + std::to_string(config->vsr_quality) +
+                      " is outside the supported range 0..4");
+    }
+    if (config->output_width < config->input_width || config->output_height < config->input_height) {
+        return reject("the output geometry " + std::to_string(config->output_width) + "x" +
+                      std::to_string(config->output_height) + " is smaller than the input " +
+                      std::to_string(config->input_width) + "x" + std::to_string(config->input_height));
+    }
+    if (config->enable_truehdr != 0 && config->enable_truehdr != 1) {
+        return reject("enable_truehdr must be 0 or 1, got " + std::to_string(config->enable_truehdr));
+    }
+    return true;
 }
 
 bool ensurePlaybackRing(RtxNgxBridge* impl) {
     rtx_ngx::D3D12Interop& interop = *impl->interop;
     std::string error;
-    if (!interop.create_shared_buffer_ring(3u, static_cast<uint32_t>(impl->config.output_width),
+    // Held across ring creation: the ring is published once and never rebuilt, so a
+    // concurrent borrow either sees the old complete ring or the new complete ring.
+    std::lock_guard<std::mutex> lock(impl->metadata_mutex);
+    if (!interop.create_shared_buffer_ring(RTX_PREVIEW_BUSY_FLAG_SLOTS, static_cast<uint32_t>(impl->config.output_width),
                                            static_cast<uint32_t>(impl->config.output_height), 4u, &error)) {
         impl->error = "rtx_ngx_bridge_create(playback): " + error;
         return false;
     }
-    for (uint32_t i = 0; i < 3u && i < interop.previewRingSize(); ++i) {
+    for (uint32_t i = 0; i < RTX_PREVIEW_BUSY_FLAG_SLOTS && i < interop.previewRingSize(); ++i) {
         impl->preview_ring[i] = interop.previewRingDevicePtr(i);
     }
     impl->preview_pitch = interop.previewRingRowBytes();
@@ -663,7 +726,7 @@ bool ensureRemasterResources(RtxNgxBridge* impl) {
                         allocated = 0;
                     }
                 }
-                impl->error = "rtx_ngx_bridge_remaster: " + error;
+                setBridgeError(*impl, "rtx_ngx_bridge_remaster: " + error);
                 return false;
             }
             buffer = pointer;
@@ -677,7 +740,7 @@ bool ensureRemasterResources(RtxNgxBridge* impl) {
         uint64_t pointer = 0;
         size_t pitch = 0;
         if (!interop.alloc_pitched(&pointer, &pitch, 4u * sizeof(uint32_t), 1, &error)) {
-            impl->error = "rtx_ngx_bridge_remaster: " + error;
+            setBridgeError(*impl, "rtx_ngx_bridge_remaster: " + error);
             return false;
         }
         impl->stats_devptr = pointer;
@@ -689,7 +752,7 @@ bool ensureRemasterResources(RtxNgxBridge* impl) {
                 for (void*& created : impl->remaster_event) {
                     if (created != nullptr) { interop.event_destroy(created); created = nullptr; }
                 }
-                impl->error = "rtx_ngx_bridge_remaster: " + error;
+                setBridgeError(*impl, "rtx_ngx_bridge_remaster: " + error);
                 return false;
             }
         }
@@ -699,11 +762,14 @@ bool ensureRemasterResources(RtxNgxBridge* impl) {
 }
 #endif
 
+// Caller holds remaster_mutex.  The metadata guard is the inner lock (doc 09 §5.1):
+// it keeps borrow_preview from observing a half-published ring.
 bool ensurePreviewResources(RtxNgxBridge* impl) {
+    std::lock_guard<std::mutex> lock(impl->metadata_mutex);
     if (impl->preview_ready) return true;
     rtx_ngx::D3D12Interop& interop = *impl->interop;
     std::string error;
-    constexpr uint32_t kPreviewSlots = 3;
+    constexpr uint32_t kPreviewSlots = RTX_PREVIEW_BUSY_FLAG_SLOTS;
     if (!interop.create_shared_buffer_ring(kPreviewSlots, RTX_PREVIEW_ENVELOPE, RTX_PREVIEW_ENVELOPE, 4u, &error)) {
         impl->error = "rtx_ngx_bridge_remaster: " + error;
         return false;
@@ -746,7 +812,7 @@ bool ensureInterpBuffer(RtxNgxBridge* impl, size_t needed) {
     // 8-bit NV12 (128/128) and P010 (0x8080 >> 6 = 514).
     if (impl->cuda.hasMemsetD32Async() && impl->interop->pack_stream() != nullptr) {
         if (impl->cuda.memsetD32Async(pointer, 0x80808080u, needed / 4u, impl->interop->pack_stream()) != 0) {
-            impl->error = "rtx_ngx_bridge_interp_buffer: cannot initialise the interpolation buffer";
+            setBridgeError(*impl, "rtx_ngx_bridge_interp_buffer: cannot initialise the interpolation buffer");
             return false;
         }
     }
@@ -771,7 +837,7 @@ bool ensureInterpSlot(RtxNgxBridge* impl, uint32_t slot, size_t needed) {
     // Neutral content before first use (see ensureInterpBuffer): gray, never the green of zeroed chroma.
     if (impl->cuda.hasMemsetD32Async() && impl->interop->pack_stream() != nullptr) {
         if (impl->cuda.memsetD32Async(pointer, 0x80808080u, needed / 4u, impl->interop->pack_stream()) != 0) {
-            impl->error = "rtx_ngx_bridge_interp_slot: cannot initialise the interpolation slot";
+            setBridgeError(*impl, "rtx_ngx_bridge_interp_slot: cannot initialise the interpolation slot");
             return false;
         }
     }
@@ -805,9 +871,16 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_query_caps(RtxNgxBridgeCaps*
 
 RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_create(const RtxNgxBridgeConfig* config,
                                                            RtxNgxBridge** bridge) {
-    if (!bridge) return RTX_ERR_INVALID_ARGUMENT;
+    if (!bridge) {
+        setBridgeCreateError("rtx_ngx_bridge_create: the bridge output pointer is null");
+        return RTX_ERR_INVALID_ARGUMENT;
+    }
     *bridge = nullptr;
-    if (!validConfig(config)) return RTX_ERR_INVALID_ARGUMENT;
+    std::string config_error;
+    if (!validConfig(config, &config_error)) {
+        setBridgeCreateError("rtx_ngx_bridge_create: " + config_error);
+        return RTX_ERR_INVALID_ARGUMENT;
+    }
 
     auto impl = std::make_unique<RtxNgxBridge>();
     impl->config = *config;
@@ -820,7 +893,10 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_create(const RtxNgxBridgeCon
             std::string lost_error;
             if (impl->interop->pollDeviceLost(&lost_error) && !lost_error.empty()) error = lost_error;
         }
-        impl->error = error.empty() ? "D3D12/CUDA interop initialisation failed" : error;
+        const std::string text =
+            error.empty() ? "D3D12/CUDA interop initialisation failed" : error;
+        setBridgeError(*impl, text);
+        setBridgeCreateError("rtx_ngx_bridge_create: " + text);
         return impl->interop->deviceLost() ? RTX_ERR_DEVICE_LOST : RTX_ERR_ARCH_UNSUPPORTED;
     }
     // Headless playback bridges skip the NGX evaluator unless the player asks for VSR or TrueHDR.
@@ -832,34 +908,56 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_create(const RtxNgxBridgeCon
     const bool needs_ngx = !headless || require_vsr || need_truehdr;
     impl->headless_playback = headless;
     if (!needs_ngx) {
-        if (!ensurePlaybackRing(impl.get())) return RTX_ERR_OUT_OF_MEMORY;
-        impl->error.clear();
+        if (!ensurePlaybackRing(impl.get())) {
+            publishBridgeCreateError(*impl);
+            return RTX_ERR_OUT_OF_MEMORY;
+        }
+        clearBridgeError(*impl);
         *bridge = impl.release();
         return RTX_OK;
     }
     if (const std::string missing = missingComponents(impl->sdk, require_vsr, need_truehdr); !missing.empty()) {
-        impl->error = "rtx_ngx_bridge: the RTX Video SDK is incomplete for this configuration; missing: " + missing + ".";
+        const std::string text =
+            "rtx_ngx_bridge: the RTX Video SDK is incomplete for this configuration; missing: " +
+            missing + ".";
+        setBridgeError(*impl, text);
+        setBridgeCreateError(text);
         return RTX_ERR_NGX;
     }
 #if defined(RTX_HAVE_NGX_SDK)
     impl->ngx = std::make_unique<rtx_ngx::NgxD3D12Bridge>();
     std::string ngx_error;
     if (!impl->ngx->create(*impl->interop, *config, &ngx_error)) {
-        impl->error = "rtx_ngx_bridge: NGX evaluator creation failed: " + ngx_error;
+        const std::string create_error = "rtx_ngx_bridge: NGX evaluator creation failed: " + ngx_error;
+        setBridgeError(*impl, create_error);
         {
             std::lock_guard<std::mutex> lock(g_bridge_error_mutex);
-            g_last_bridge_create_error = impl->error;
+            g_last_bridge_create_error = create_error;
         }
         return impl->interop->pollDeviceLost(nullptr) ? RTX_ERR_DEVICE_LOST : RTX_ERR_NGX;
     }
 #endif
-    if (headless && !ensurePlaybackRing(impl.get())) return RTX_ERR_OUT_OF_MEMORY;
-    impl->error.clear();
+    if (headless && !ensurePlaybackRing(impl.get())) {
+        publishBridgeCreateError(*impl);
+        return RTX_ERR_OUT_OF_MEMORY;
+    }
+    clearBridgeError(*impl);
     *bridge = impl.release();
     return RTX_OK;
 }
 
-RTX_SHIM_API void RTX_SHIM_CALL rtx_ngx_bridge_destroy(RtxNgxBridge* bridge) { delete bridge; }
+RTX_SHIM_API void RTX_SHIM_CALL rtx_ngx_bridge_destroy(RtxNgxBridge* bridge) {
+    if (!bridge) return;
+    // The destructor releases TensorRT, NGX and CUDA objects; several of those steps do
+    // not bind the context themselves (doc 09 §2.5).  Make the bridge's CUDA context
+    // current on the retiring thread before any of them runs.  A bind failure is not
+    // fatal: teardown continues and the process reclaims whatever leaks.
+    if (bridge->interop && bridge->interop->valid()) {
+        std::string ignored;
+        (void)bridge->interop->bind_context(&ignored);
+    }
+    delete bridge;
+}
 
 RTX_SHIM_API const char* RTX_SHIM_CALL rtx_ngx_bridge_last_error(RtxNgxBridge* bridge) {
     if (!bridge) {
@@ -868,7 +966,11 @@ RTX_SHIM_API const char* RTX_SHIM_CALL rtx_ngx_bridge_last_error(RtxNgxBridge* b
             g_last_bridge_create_error.empty() ? kSdkMissingDiagnostic : g_last_bridge_create_error;
         return g_bridge_error_text.c_str();
     }
-    return bridge->error.c_str();
+    // Copy under the guard: the returned pointer is a thread-local buffer valid until the
+    // next last_error call on this thread (the bridge error may change meanwhile).
+    std::lock_guard<std::mutex> lock(bridge->metadata_mutex);
+    g_bridge_error_text = bridge->error;
+    return g_bridge_error_text.c_str();
 }
 
 RTX_SHIM_API uint32_t RTX_SHIM_CALL rtx_ngx_bridge_abi_version(void) { return RTX_NGX_BRIDGE_ABI_VERSION; }
@@ -887,9 +989,15 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
     // stats is an optional out-parameter (null is accepted, written back at the end); no value is ignored.
     (void)stats;
     if (!bridge || !validRemasterInput(input) || !output) return RTX_ERR_INVALID_ARGUMENT;
+    // FD-3: the input pitch must cover the configured input width that the
+    // preprocess kernel consumes.  (Frame/session geometry equality is FD-4.)
+    if (!rtxPitchCoversWidth(input->format, bridge->config.input_width, input->y_pitch) ||
+        !rtxPitchCoversWidth(input->format, bridge->config.input_width, input->uv_pitch)) {
+        return RTX_ERR_INVALID_ARGUMENT;
+    }
     if (!bridge->interop || !bridge->interop->valid()) return RTX_ERR_INVALID_ARGUMENT;
     if (!bridge->ngx) {
-        bridge->error = "rtx_ngx_bridge_remaster: the NGX evaluator is not initialised";
+        setBridgeError(*bridge, "rtx_ngx_bridge_remaster: the NGX evaluator is not initialised");
         return RTX_ERR_NGX;
     }
     rtx_ngx::D3D12Interop& interop = *bridge->interop;
@@ -897,24 +1005,24 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
 
     std::string error;
     if (!interop.bind_context(&error)) {
-        bridge->error = "rtx_ngx_bridge_remaster: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
         return interop.pollDeviceLost(nullptr) ? RTX_ERR_DEVICE_LOST : RTX_ERR_INTERNAL;
     }
     if (!ensureRemasterResources(bridge)) return RTX_ERR_OUT_OF_MEMORY;
     if (input->preview_rgba10_ptr != 0 && !ensurePreviewResources(bridge)) return RTX_ERR_OUT_OF_MEMORY;
     void* const stream = interop.pack_stream();
     if (!stream) {
-        bridge->error = "rtx_ngx_bridge_remaster: the pack stream is unavailable";
+        setBridgeError(*bridge, "rtx_ngx_bridge_remaster: the pack stream is unavailable");
         return RTX_ERR_INTERNAL;
     }
     const uint64_t v = interop.advance_timeline();
 
     if (bridge->stats_devptr != 0 && !interop.memset_d32_async(bridge->stats_devptr, 0, 4, stream, &error)) {
-        bridge->error = "rtx_ngx_bridge_remaster: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
         return RTX_ERR_INTERNAL;
     }
     if (!interop.event_record(bridge->remaster_event[0], stream, &error)) {
-        bridge->error = "rtx_ngx_bridge_remaster: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
         return RTX_ERR_INTERNAL;
     }
     int normalized_matrix = input->matrix;
@@ -929,41 +1037,41 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
                         input->format, input->full_range, normalized_matrix),
         stream);
     if (launched != RTX_OK) {
-        bridge->error = std::string("rtx_ngx_bridge_remaster: ") + rtx_ngx::packLastError();
+        setBridgeError(*bridge, std::string("rtx_ngx_bridge_remaster: ") + rtx_ngx::packLastError());
         return launched;
     }
     if (!interop.event_record(bridge->remaster_event[1], stream, &error)) {
-        bridge->error = "rtx_ngx_bridge_remaster: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
         return RTX_ERR_INTERNAL;
     }
     const bool semaphore = interop.semaphore_ready();
     if (semaphore) {
         if (!interop.fence_signal_cuda(stream, v, &error)) {
-            bridge->error = "rtx_ngx_bridge_remaster: " + error;
+            setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
             return RTX_ERR_INTERNAL;
         }
     } else {
         if (!interop.stream_synchronize(stream, &error) || !interop.queue_signal_fence(v, &error)) {
-            bridge->error = "rtx_ngx_bridge_remaster: " + error;
+            setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
             return RTX_ERR_INTERNAL;
         }
     }
     const auto ngx_started = std::chrono::steady_clock::now();
     if (!bridge->ngx->process(v, &error, input->reset_temporal != 0)) {
-        bridge->error = "rtx_ngx_bridge_remaster: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
         return interop.pollDeviceLost(nullptr) ? RTX_ERR_DEVICE_LOST : RTX_ERR_NGX;
     }
     if (semaphore) {
         if (!interop.fence_wait_cuda(stream, v + 1, &error)) {
-            bridge->error = "rtx_ngx_bridge_remaster: " + error;
+            setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
             return RTX_ERR_INTERNAL;
         }
     } else if (!interop.wait_for_fence_value(v + 1, std::chrono::milliseconds(10000), &error)) {
-        bridge->error = "rtx_ngx_bridge_remaster: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
         return RTX_ERR_INTERNAL;
     }
     if (!interop.event_record(bridge->remaster_event[2], stream, &error)) {
-        bridge->error = "rtx_ngx_bridge_remaster: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
         return RTX_ERR_INTERNAL;
     }
     const uint64_t p010_buffer = bridge->p010_ring[bridge->remaster_frames_issued % 3u];
@@ -974,7 +1082,11 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
     const uint64_t preview_ptr = input->preview_rgba10_ptr;
     const int32_t preview_w = preview_ptr ? static_cast<int32_t>(bridge->interop->previewRingWidth()) : 0;
     const int32_t preview_h = preview_ptr ? static_cast<int32_t>(bridge->interop->previewRingHeight()) : 0;
-    const int32_t preview_pitch_px = preview_ptr ? static_cast<int32_t>(bridge->preview_pitch / 4u) : 0;
+    int32_t preview_pitch_px = 0;
+    if (preview_ptr) {
+        std::lock_guard<std::mutex> metadata(bridge->metadata_mutex);
+        preview_pitch_px = static_cast<int32_t>(bridge->preview_pitch / 4u);
+    }
     const float split_x = preview_ptr ? input->split_x_norm : -1.0f;
     const uint64_t src_surface =
         (preview_ptr && bridge->config.input_width == bridge->config.output_width &&
@@ -994,24 +1106,24 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
                         preview_pitch_px, split_x, src_surface),
         stream);
     if (launched != RTX_OK) {
-        bridge->error = std::string("rtx_ngx_bridge_remaster: ") + rtx_ngx::packLastError();
+        setBridgeError(*bridge, std::string("rtx_ngx_bridge_remaster: ") + rtx_ngx::packLastError());
         return launched;
     }
     if (!interop.event_record(bridge->remaster_event[3], stream, &error) ||
         !interop.stream_synchronize(stream, &error)) {
-        bridge->error = "rtx_ngx_bridge_remaster: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
         return RTX_ERR_INTERNAL;
     }
     double preprocess_ms = 0.0, ngx_ms = 0.0, pack_ms = 0.0, frame_ms = 0.0;
     if (!interop.event_elapsed(&preprocess_ms, bridge->remaster_event[0], bridge->remaster_event[1], &error) ||
         !interop.event_elapsed(&pack_ms, bridge->remaster_event[2], bridge->remaster_event[3], &error) ||
         !interop.event_elapsed(&frame_ms, bridge->remaster_event[0], bridge->remaster_event[3], &error)) {
-        bridge->error = "rtx_ngx_bridge_remaster: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
         return RTX_ERR_INTERNAL;
     }
     if (semaphore) {
         if (!interop.event_elapsed(&ngx_ms, bridge->remaster_event[1], bridge->remaster_event[2], &error)) {
-            bridge->error = "rtx_ngx_bridge_remaster: " + error;
+            setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
             return RTX_ERR_INTERNAL;
         }
     } else {
@@ -1045,9 +1157,12 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
             adaptive.p_high = std::clamp<double>(static_cast<double>(stats_host[2]) / static_cast<double>(samples), 0.0, 1.0);
             bridge->ngx->set_frame_stats(adaptive);
         }
-        bridge->last_preview_ptr = input->preview_rgba10_ptr;
+        {
+            std::lock_guard<std::mutex> metadata(bridge->metadata_mutex);
+            bridge->last_preview_ptr = input->preview_rgba10_ptr;
+        }
     } else if (bridge->stats_devptr != 0) {
-        bridge->error = "rtx_ngx_bridge_remaster: statistic readback failed: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_remaster: statistic readback failed: " + error);
         return RTX_ERR_INTERNAL;
     }
     bridge->remaster_stats.preprocess_ms += preprocess_ms;
@@ -1058,7 +1173,7 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
     bridge->remaster_stats.pack_launches += 1;
     bridge->remaster_frames_issued += 1;
     if (stats) *stats = bridge->remaster_stats;
-    bridge->error.clear();
+    clearBridgeError(*bridge);
     return RTX_OK;
 }
 
@@ -1078,7 +1193,7 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_set_lut3d(
     void* array = nullptr;
     std::string error;
     if (!bridge->interop->create_lut_texture(lut_half4_data, grid_size, &texture_object, &array, &error)) {
-        bridge->error = "rtx_ngx_bridge_set_lut3d: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_set_lut3d: " + error);
         return RTX_ERR_NGX;
     }
     void* old_tex = bridge->lut_tex;
@@ -1097,8 +1212,11 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_preview_buffer(
     if (!bridge->interop || !bridge->interop->valid()) return RTX_ERR_INVALID_ARGUMENT;
     std::lock_guard<std::mutex> lock(bridge->remaster_mutex);
     if (!ensurePreviewResources(bridge)) return RTX_ERR_OUT_OF_MEMORY;
-    *device_ptr = bridge->preview_ring[slot];
-    *pitch = bridge->preview_pitch;
+    {
+        std::lock_guard<std::mutex> metadata(bridge->metadata_mutex);
+        *device_ptr = bridge->preview_ring[slot];
+        *pitch = bridge->preview_pitch;
+    }
     return RTX_OK;
 }
 
@@ -1106,24 +1224,31 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_download_preview(
     RtxNgxBridge* bridge, void* destination, size_t destination_bytes) {
     if (!bridge || !destination || !bridge->interop || !bridge->interop->valid()) return RTX_ERR_INVALID_ARGUMENT;
     std::lock_guard<std::mutex> lock(bridge->remaster_mutex);
-    if (bridge->last_preview_ptr == 0 || bridge->preview_pitch == 0) {
-        bridge->error = "rtx_ngx_bridge_download_preview: no preview frame was produced yet";
+    uint64_t preview_ptr = 0;
+    uint32_t preview_pitch = 0;
+    {
+        std::lock_guard<std::mutex> metadata(bridge->metadata_mutex);
+        preview_ptr = bridge->last_preview_ptr;
+        preview_pitch = bridge->preview_pitch;
+    }
+    if (preview_ptr == 0 || preview_pitch == 0) {
+        setBridgeError(*bridge, "rtx_ngx_bridge_download_preview: no preview frame was produced yet");
         return RTX_ERR_UNSUPPORTED;
     }
     const uint32_t ring_h = bridge->interop->previewRingHeight() > 0u
         ? bridge->interop->previewRingHeight()
         : RTX_PREVIEW_ENVELOPE;
-    const size_t needed = static_cast<size_t>(bridge->preview_pitch) * static_cast<size_t>(ring_h);
+    const size_t needed = static_cast<size_t>(preview_pitch) * static_cast<size_t>(ring_h);
     if (destination_bytes < needed) {
-        bridge->error = "rtx_ngx_bridge_download_preview: destination is too small";
+        setBridgeError(*bridge, "rtx_ngx_bridge_download_preview: destination is too small");
         return RTX_ERR_INVALID_ARGUMENT;
     }
     std::string error;
-    if (!bridge->interop->memcpy_dtoh(destination, bridge->last_preview_ptr, needed, &error)) {
-        bridge->error = "rtx_ngx_bridge_download_preview: " + error;
+    if (!bridge->interop->memcpy_dtoh(destination, preview_ptr, needed, &error)) {
+        setBridgeError(*bridge, "rtx_ngx_bridge_download_preview: " + error);
         return RTX_ERR_INTERNAL;
     }
-    bridge->error.clear();
+    clearBridgeError(*bridge);
     return RTX_OK;
 }
 
@@ -1151,7 +1276,7 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_upload_frame(
         }
         uint64_t pointer = 0; size_t pitch = 0; std::string error;
         if (!interop.alloc_pitched(&pointer, &pitch, needed, 1, &error)) {
-            bridge->error = "rtx_ngx_bridge_upload_frame: " + error;
+            setBridgeError(*bridge, "rtx_ngx_bridge_upload_frame: " + error);
             return RTX_ERR_OUT_OF_MEMORY;
         }
         bridge->upload_buffer = pointer;
@@ -1160,12 +1285,12 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_upload_frame(
     std::string error;
     if (!interop.memcpy_htod(bridge->upload_buffer, y_plane, y_bytes, &error) ||
         !interop.memcpy_htod(bridge->upload_buffer + y_bytes, uv_plane, uv_bytes, &error)) {
-        bridge->error = "rtx_ngx_bridge_upload_frame: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_upload_frame: " + error);
         return RTX_ERR_INTERNAL;
     }
     *y_device = bridge->upload_buffer;
     *uv_device = bridge->upload_buffer + y_bytes;
-    bridge->error.clear();
+    clearBridgeError(*bridge);
     return RTX_OK;
 }
 
@@ -1200,7 +1325,7 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
     std::lock_guard<std::mutex> lock(bridge->remaster_mutex);
     std::string ctx_err;
     if (!bridge->interop->bind_context(&ctx_err)) {
-        bridge->error = "rtx_ngx_bridge_nvof: " + ctx_err;
+        setBridgeError(*bridge, "rtx_ngx_bridge_nvof: " + ctx_err);
         return RTX_ERR_INTERNAL;
     }
     const uint32_t width = bridge->config.input_width ? static_cast<uint32_t>(bridge->config.input_width) : pitch;
@@ -1215,7 +1340,7 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
         nvofRelease(*bridge);
         std::string of_err;
         if (!nvofInit(*bridge, width, height, &of_err)) {
-            bridge->error = "rtx_ngx_bridge_interpolate_nv12: " + of_err;
+            setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: " + of_err);
             return RTX_ERR_NGX;
         }
     }
@@ -1225,7 +1350,7 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
     if (width >= 16u && height >= 16u && bridge->cuda.loaded()) {
         if (bridge->nvof_d_block_sad == 0) {
             if (bridge->cuda.memAlloc(&bridge->nvof_d_block_sad, 64u * sizeof(uint32_t)) != 0) {
-                bridge->error = "rtx_ngx_bridge_interpolate_nv12: cannot allocate the block-SAD buffer";
+                setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: cannot allocate the block-SAD buffer");
                 return RTX_ERR_OUT_OF_MEMORY;
             }
         }
@@ -1234,12 +1359,12 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
             if (bridge->cuda.memsetD32Async(bridge->nvof_d_block_sad, 0, 64u, stream) != 0 ||
                 rtx_ngx::launchEvalBlockSad8x8(bridge->cuda, prev_nv12, curr_nv12, pitch, width, height,
                                               bridge->nvof_d_block_sad, stream) != RTX_OK) {
-                bridge->error = "rtx_ngx_bridge_interpolate_nv12: block-SAD detection failed";
+                setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: block-SAD detection failed");
                 return RTX_ERR_INTERNAL;
             }
             std::string sync_err;
             if (!bridge->interop->stream_synchronize(stream, &sync_err)) {
-                bridge->error = "rtx_ngx_bridge_interpolate_nv12: " + sync_err;
+                setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: " + sync_err);
                 return RTX_ERR_INTERNAL;
             }
             std::array<uint32_t, 64> block_sad{};
@@ -1252,7 +1377,7 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
                 const size_t nv12_bytes = static_cast<size_t>(pitch) * height * 3u / 2u;
                 if (bridge->cuda.memcpyDtoDAsync(out_nv12, clean_src, nv12_bytes, stream) != 0 ||
                     !bridge->interop->stream_synchronize(stream, &sync_err)) {
-                    bridge->error = "rtx_ngx_bridge_interpolate_nv12: endpoint copy failed";
+                    setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: endpoint copy failed");
                     return RTX_ERR_INTERNAL;
                 }
                 return RTX_OK;
@@ -1263,7 +1388,7 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
     std::string exec_err;
     if (!nvofExecute(*bridge, prev_nv12, curr_nv12, pitch, bridge->interop->pack_stream(),
                      &fwd_flow, &bwd_flow, &cost_buffer, &exec_err, disable_temporal_hints)) {
-        bridge->error = "rtx_ngx_bridge_interpolate_nv12: " + exec_err;
+        setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: " + exec_err);
         return RTX_ERR_NGX;
     }
     const RtxResult res = rtx_ngx::launchNvofWarpNv12(bridge->cuda, prev_nv12, curr_nv12, fwd_flow, bwd_flow, cost_buffer, pitch, width, height,
@@ -1273,7 +1398,7 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
     if (res == RTX_OK) {
         std::string sync_err;
         if (!bridge->interop->stream_synchronize(bridge->interop->pack_stream(), &sync_err)) {
-            bridge->error = "rtx_ngx_bridge_interpolate_nv12: " + sync_err;
+            setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: " + sync_err);
             return RTX_ERR_INTERNAL;
         }
     }
@@ -1323,14 +1448,14 @@ static int32_t interpolateP010Bridge(RtxNgxBridge* bridge, uint64_t prev_y, uint
     std::lock_guard<std::mutex> lock(bridge->remaster_mutex);
     std::string ctx_err;
     if (!bridge->interop->bind_context(&ctx_err)) {
-        bridge->error = "rtx_ngx_bridge_nvof_p010: " + ctx_err;
+        setBridgeError(*bridge, "rtx_ngx_bridge_nvof_p010: " + ctx_err);
         return RTX_ERR_INTERNAL;
     }
     if (!bridge->nvof_handle || bridge->nvof_width != width || bridge->nvof_height != height) {
         nvofRelease(*bridge);
         std::string of_err;
         if (!nvofInit(*bridge, width, height, &of_err)) {
-            bridge->error = "rtx_ngx_bridge_nvof_p010: " + of_err;
+            setBridgeError(*bridge, "rtx_ngx_bridge_nvof_p010: " + of_err);
             return RTX_ERR_NGX;
         }
     }
@@ -1347,7 +1472,7 @@ static int32_t interpolateP010Bridge(RtxNgxBridge* bridge, uint64_t prev_y, uint
         res = rtx_ngx::launchP010ToNv12(bridge->cuda, curr_y, curr_uv, ref_y, ref_uv, pitch, dst_pitch, width, height, stream);
     }
     if (res != RTX_OK) {
-        bridge->error = std::string("rtx_ngx_bridge_nvof_p010: ") + rtx_ngx::interpLastError();
+        setBridgeError(*bridge, std::string("rtx_ngx_bridge_nvof_p010: ") + rtx_ngx::interpLastError());
         return res;
     }
     // Phase 13 (Wave A-1): GPU 8x8 block-SAD detector on the staged 8-bit views.  The bridge
@@ -1355,7 +1480,7 @@ static int32_t interpolateP010Bridge(RtxNgxBridge* bridge, uint64_t prev_y, uint
     if (width >= 16u && height >= 16u && bridge->cuda.loaded()) {
         if (bridge->nvof_d_block_sad == 0) {
             if (bridge->cuda.memAlloc(&bridge->nvof_d_block_sad, 64u * sizeof(uint32_t)) != 0) {
-                bridge->error = "rtx_ngx_bridge_nvof_p010: cannot allocate the block-SAD buffer";
+                setBridgeError(*bridge, "rtx_ngx_bridge_nvof_p010: cannot allocate the block-SAD buffer");
                 return RTX_ERR_OUT_OF_MEMORY;
             }
         }
@@ -1363,12 +1488,12 @@ static int32_t interpolateP010Bridge(RtxNgxBridge* bridge, uint64_t prev_y, uint
             if (bridge->cuda.memsetD32Async(bridge->nvof_d_block_sad, 0, 64u, stream) != 0 ||
                 rtx_ngx::launchEvalBlockSad8x8(bridge->cuda, in_y, ref_y, dst_pitch, width, height,
                                               bridge->nvof_d_block_sad, stream) != RTX_OK) {
-                bridge->error = "rtx_ngx_bridge_nvof_p010: block-SAD detection failed";
+                setBridgeError(*bridge, "rtx_ngx_bridge_nvof_p010: block-SAD detection failed");
                 return RTX_ERR_INTERNAL;
             }
             std::string sync_err;
             if (!bridge->interop->stream_synchronize(stream, &sync_err)) {
-                bridge->error = "rtx_ngx_bridge_nvof_p010: " + sync_err;
+                setBridgeError(*bridge, "rtx_ngx_bridge_nvof_p010: " + sync_err);
                 return RTX_ERR_INTERNAL;
             }
             std::array<uint32_t, 64> block_sad{};
@@ -1381,7 +1506,7 @@ static int32_t interpolateP010Bridge(RtxNgxBridge* bridge, uint64_t prev_y, uint
     uint64_t fwd_flow = 0, bwd_flow = 0, cost_buffer = 0;
     std::string exec_err;
     if (!nvofRun(*bridge, stream, &fwd_flow, &bwd_flow, &cost_buffer, &exec_err, disable_temporal_hints)) {
-        bridge->error = "rtx_ngx_bridge_nvof_p010: " + exec_err;
+        setBridgeError(*bridge, "rtx_ngx_bridge_nvof_p010: " + exec_err);
         return RTX_ERR_NGX;
     }
     // Only the forward flow is estimated; it steers both warp directions, as the NV12 kernel does with one flow.
@@ -1391,12 +1516,12 @@ static int32_t interpolateP010Bridge(RtxNgxBridge* bridge, uint64_t prev_y, uint
                                       bridge->nvof_cost_devptr, bridge->nvof_cost_stride_bytes,
                                       alpha, out_y, out_uv, stream);
     if (res != RTX_OK) {
-        bridge->error = std::string("rtx_ngx_bridge_nvof_p010: ") + rtx_ngx::interpLastError();
+        setBridgeError(*bridge, std::string("rtx_ngx_bridge_nvof_p010: ") + rtx_ngx::interpLastError());
         return res;
     }
     std::string sync_err;
     if (!bridge->interop->stream_synchronize(stream, &sync_err)) {
-        bridge->error = "rtx_ngx_bridge_nvof_p010: " + sync_err;
+        setBridgeError(*bridge, "rtx_ngx_bridge_nvof_p010: " + sync_err);
         return RTX_ERR_INTERNAL;
     }
     return RTX_OK;
@@ -1420,16 +1545,16 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_init_rife(
     std::lock_guard<std::mutex> lock(bridge->remaster_mutex);
     std::string err;
     if (!bridge->interop->bind_context(&err)) {
-        bridge->error = "rtx_ngx_bridge_init_rife: " + err;
+        setBridgeError(*bridge, "rtx_ngx_bridge_init_rife: " + err);
         return RTX_ERR_INTERNAL;
     }
     if (!bridge->rife_engine) bridge->rife_engine = std::make_unique<rtx_ngx::RifeEngine>();
     bridge->rife_engine->bindCuda(bridge->cuda);
     if (!bridge->rife_engine->loadEngine(engine_path, width, height, &err)) {
-        bridge->error = "rtx_ngx_bridge_init_rife: " + err;
+        setBridgeError(*bridge, "rtx_ngx_bridge_init_rife: " + err);
         return RTX_ERR_DLL_MISSING;
     }
-    bridge->error.clear();
+    clearBridgeError(*bridge);
     return RTX_OK;
 }
 
@@ -1442,7 +1567,7 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_init_rife_ex(
     std::lock_guard<std::mutex> lock(bridge->remaster_mutex);
     std::string err;
     if (!bridge->interop->bind_context(&err)) {
-        bridge->error = "rtx_ngx_bridge_init_rife_ex: " + err;
+        setBridgeError(*bridge, "rtx_ngx_bridge_init_rife_ex: " + err);
         return RTX_ERR_INTERNAL;
     }
     if (!bridge->rife_engine) bridge->rife_engine = std::make_unique<rtx_ngx::RifeEngine>();
@@ -1451,10 +1576,10 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_init_rife_ex(
     const uint32_t align_mod = (config->align_mod > 0u) ? config->align_mod : 128u;
     if (!bridge->rife_engine->loadEngineEx(engine_path, config->width, config->height, scale, align_mod,
                                            config->reflect_padding != 0, out_trt_peak_bytes, &err)) {
-        bridge->error = "rtx_ngx_bridge_init_rife_ex: " + err;
+        setBridgeError(*bridge, "rtx_ngx_bridge_init_rife_ex: " + err);
         return RTX_ERR_DLL_MISSING;
     }
-    bridge->error.clear();
+    clearBridgeError(*bridge);
     return RTX_OK;
 }
 
@@ -1468,14 +1593,14 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_rife(
     std::lock_guard<std::mutex> lock(bridge->remaster_mutex);
     std::string ctx_err;
     if (!bridge->interop->bind_context(&ctx_err)) {
-        bridge->error = "rtx_ngx_bridge_interpolate_rife: " + ctx_err;
+        setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_rife: " + ctx_err);
         return RTX_ERR_INTERNAL;
     }
     // Doc 57 (Task 1): Fail-fast geometry & pitch guard against initialized RIFE engine dimensions.
     const uint32_t engine_w = bridge->rife_engine->width();
     const uint32_t engine_h = bridge->rife_engine->height();
     if (engine_w == 0u || engine_h == 0u || pitch < engine_w || (pitch & 1u) != 0u) {
-        bridge->error = "rtx_ngx_bridge_interpolate_rife: geometry/pitch mismatch with initialized RIFE engine";
+        setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_rife: geometry/pitch mismatch with initialized RIFE engine");
         return RTX_ERR_INVALID_ARGUMENT;
     }
     const size_t needed = static_cast<size_t>(pitch) * engine_h * 3u / 2u;
@@ -1490,11 +1615,11 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_rife(
     if (rife_res == RTX_OK) {
         std::string sync_err;
         if (!bridge->interop->stream_synchronize(bridge->interop->pack_stream(), &sync_err)) {
-            bridge->error = "rtx_ngx_bridge_interpolate_rife: " + sync_err;
+            setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_rife: " + sync_err);
             return RTX_ERR_INTERNAL;
         }
     } else {
-        bridge->error = "rtx_ngx_bridge_interpolate_rife: TensorRT RIFE inference failed";
+        setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_rife: TensorRT RIFE inference failed");
     }
     return rife_res;
 }
@@ -1510,15 +1635,23 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_borrow_preview(
     if (!bridge || !out_d3d12_device || !out_d3d12_resource || !out_pitch || slot > 2u) return RTX_ERR_INVALID_ARGUMENT;
     *out_d3d12_device = nullptr; *out_d3d12_resource = nullptr; *out_pitch = 0;
     if (!bridge->interop || !bridge->interop->valid()) return RTX_ERR_INVALID_ARGUMENT;
-    void* resource = bridge->interop->previewRingResource(slot);
+    void* resource = nullptr;
+    {
+        // Held while reading the published ring so a first-time ring creation on the
+        // remaster thread cannot replace it mid-borrow.  After that the ring is immutable.
+        std::lock_guard<std::mutex> metadata(bridge->metadata_mutex);
+        resource = bridge->interop->previewRingResource(slot);
+        if (resource) {
+            *out_d3d12_device = bridge->interop->device();
+            *out_d3d12_resource = resource;
+            *out_pitch = bridge->interop->previewRingRowBytes();
+            bridge->error.clear();
+        }
+    }
     if (!resource) {
-        bridge->error = "rtx_ngx_bridge_borrow_preview: the preview ring is unavailable";
+        setBridgeError(*bridge, "rtx_ngx_bridge_borrow_preview: the preview ring is unavailable");
         return RTX_ERR_UNSUPPORTED;
     }
-    *out_d3d12_device = bridge->interop->device();
-    *out_d3d12_resource = resource;
-    *out_pitch = bridge->interop->previewRingRowBytes();
-    bridge->error.clear();
     return RTX_OK;
 }
 
@@ -1531,31 +1664,35 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_playback_pack(
         return RTX_ERR_INVALID_ARGUMENT;
     }
     if (!bridge->headless_playback) {
-        bridge->error = "rtx_ngx_bridge_playback_pack: requires the headless playback bridge";
+        setBridgeError(*bridge, "rtx_ngx_bridge_playback_pack: requires the headless playback bridge");
         return RTX_ERR_UNSUPPORTED;
     }
     void* stream = bridge->interop->pack_stream();
     if (!stream) {
-        bridge->error = "rtx_ngx_bridge_playback_pack: the pack stream is unavailable";
+        setBridgeError(*bridge, "rtx_ngx_bridge_playback_pack: the pack stream is unavailable");
         return RTX_ERR_INTERNAL;
     }
     std::string error;
     if (!bridge->interop->bind_context(&error)) {
-        bridge->error = "rtx_ngx_bridge_playback_pack: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_playback_pack: " + error);
         return bridge->interop->pollDeviceLost(nullptr) ? RTX_ERR_DEVICE_LOST : RTX_ERR_INTERNAL;
     }
     if (bridge->interop->previewRingWidth() < width ||
         bridge->interop->previewRingHeight() < height ||
         bridge->interop->previewRingRowBytes() < width * 4u) {
+        // Guarded rebuild (doc 09 §5.1 item 3): borrow_preview takes the same
+        // metadata guard, so it never observes a half-replaced ring.  The GPU
+        // synchronisation stays outside the guard.
         if (!bridge->interop->stream_synchronize(stream, &error)) {
+            setBridgeError(*bridge, "rtx_ngx_bridge_playback_pack: " + error);
+            return RTX_ERR_INTERNAL;
+        }
+        std::lock_guard<std::mutex> metadata(bridge->metadata_mutex);
+        if (!bridge->interop->create_shared_buffer_ring(RTX_PREVIEW_BUSY_FLAG_SLOTS, width, height, 4u, &error)) {
             bridge->error = "rtx_ngx_bridge_playback_pack: " + error;
             return RTX_ERR_INTERNAL;
         }
-        if (!bridge->interop->create_shared_buffer_ring(3u, width, height, 4u, &error)) {
-            bridge->error = "rtx_ngx_bridge_playback_pack: " + error;
-            return RTX_ERR_INTERNAL;
-        }
-        for (uint32_t i = 0; i < 3u && i < bridge->interop->previewRingSize(); ++i) {
+        for (uint32_t i = 0; i < RTX_PREVIEW_BUSY_FLAG_SLOTS && i < bridge->interop->previewRingSize(); ++i) {
             bridge->preview_ring[i] = bridge->interop->previewRingDevicePtr(i);
         }
         bridge->preview_pitch = bridge->interop->previewRingRowBytes();
@@ -1563,7 +1700,7 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_playback_pack(
     }
     const uint64_t out_ptr = bridge->interop->previewRingDevicePtr(slot);
     if (out_ptr == 0) {
-        bridge->error = "rtx_ngx_bridge_playback_pack: the preview ring is unavailable";
+        setBridgeError(*bridge, "rtx_ngx_bridge_playback_pack: the preview ring is unavailable");
         return RTX_ERR_UNSUPPORTED;
     }
     const RtxResult packed = rtx_ngx::launchPreprocessBuffer(
@@ -1574,15 +1711,18 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_playback_pack(
                         format, full_range, matrix),
         stream);
     if (packed != RTX_OK) {
-        bridge->error = "rtx_ngx_bridge_playback_pack: " + std::string(rtx_ngx::packLastError());
+        setBridgeError(*bridge, "rtx_ngx_bridge_playback_pack: " + std::string(rtx_ngx::packLastError()));
         return packed;
     }
     if (!bridge->interop->stream_synchronize(stream, &error)) {
-        bridge->error = "rtx_ngx_bridge_playback_pack: " + error;
+        setBridgeError(*bridge, "rtx_ngx_bridge_playback_pack: " + error);
         return RTX_ERR_INTERNAL;
     }
-    bridge->last_preview_ptr = out_ptr;
-    bridge->error.clear();
+    {
+        std::lock_guard<std::mutex> metadata(bridge->metadata_mutex);
+        bridge->last_preview_ptr = out_ptr;
+    }
+    clearBridgeError(*bridge);
     return RTX_OK;
 }
 

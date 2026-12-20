@@ -294,6 +294,9 @@ std::string_view validateProfilePipeline(const rtx::TranscodeProfile& profile) {
     // The token is the only user-controlled topology input; the plan comparison
     // below is structural (both orders are executable, P-5), so reject a token
     // that profileToHwOptions would otherwise silently coerce to vsr-first.
+    // PP-6: this validates the card model against the REQUESTED plan derived
+    // from the same profile -- it is not a request-vs-execution check (the RIFE
+    // override is described by effectivePipelinePlan()).
     if (profile.pipeline_order != "vsr-first" && profile.pipeline_order != "fg-first") {
         return rtx::kPipelineRejectUnknownStage;
     }

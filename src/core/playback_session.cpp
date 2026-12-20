@@ -5,32 +5,89 @@
 #include "rtx/playback_session.h"
 
 #include <algorithm>
+#include <atomic>
+#include <format>
 
 #include "rtx/flicks.h"
 #include "rtx/logger.h"
 #include "rtx/status.h"
+#include "rtx/time_model.h"
+
+#include "hw_transcode_internal.h"
 
 namespace rtx {
 
 namespace {
 
-int32_t shimCodec(VideoCodec codec) noexcept {
-    switch (codec) {
-        case VideoCodec::H264: return RTX_CODEC_H264;
-        case VideoCodec::HEVC: return RTX_CODEC_HEVC;
-        case VideoCodec::AV1: return RTX_CODEC_AV1;
-        default: return RTX_CODEC_UNKNOWN;
+// Stable wire names of PlaybackState: the transition event carries them, so a
+// filter never depends on the numeric enumerator values.
+const char* playbackStateName(PlaybackState state) noexcept {
+    switch (state) {
+        case PlaybackState::Idle: return "Idle";
+        case PlaybackState::Playing: return "Playing";
+        case PlaybackState::Paused: return "Paused";
+        case PlaybackState::Seeking: return "Seeking";
+        case PlaybackState::Ended: return "Ended";
+        case PlaybackState::Failed: return "Failed";
     }
+    return "Unknown";
+}
+
+[[nodiscard]] int64_t steadyMs() noexcept {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+               std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 }  // namespace
 
+uint64_t MediaPlaybackSession::nextSessionId() noexcept {
+    // Function-local counter: the only mutable process state this file owns.
+    static std::atomic<uint64_t> next{1};
+    return next.fetch_add(1, std::memory_order_relaxed);
+}
+
+// One playback.transition line per real state change (doc 13 §5.2).
+void MediaPlaybackSession::logTransition(PlaybackState from, PlaybackState to, const char* reason,
+                                         uint64_t generation, ErrorCode code) noexcept {
+    if (from == to) return;
+    const std::thread::id self = std::this_thread::get_id();
+    const char* role = self == video_worker.get_id() ? "video"
+                     : (self == audio_worker.get_id() ? "audio" : "control");
+    logEvent(logger_, "playback.transition",
+             "sid={} thr={} from={} to={} reason={} sgen={} err={}",
+             sid_, role, playbackStateName(from), playbackStateName(to), reason, generation,
+             errorCodeName(code));
+}
+
+void MediaPlaybackSession::recordCommand(const char* name, PlaybackState from, PlaybackState to,
+                                         bool hold) noexcept {
+    const std::size_t index = cmd_ring_next_++ % kCommandRingSize;
+    cmd_ring_ms_[index] = steadyMs();
+    cmd_ring_name_[index] = name;
+    cmd_ring_from_[index] = static_cast<uint8_t>(from);
+    cmd_ring_to_[index] = static_cast<uint8_t>(to);
+    cmd_ring_hold_[index] = hold ? 1u : 0u;
+}
+
 void MediaPlaybackSession::fail(ErrorCode code, const std::string& message, const std::string& detail) {
+    PlaybackState from = PlaybackState::Idle;
+    uint64_t generation = 0;
+    uint64_t fails = 0;
     {
         std::lock_guard<std::mutex> lock(ctl_mutex);
+        from = ctl_state;
+        generation = ctl_seek_generation;
+        fails = ++fail_count;
         ctl_last_error = Error{code, message, detail};
+        ctl_state = PlaybackState::Failed;
     }
-    logError(logger_, "playback: " + message + (detail.empty() ? "" : " [" + detail + "]"));
+    const std::string text = detail.empty() ? message : message + " [" + detail + "]";
+    logError(logger_, std::format(
+        "ev=playback.fail sid={} stage=session err={} n={} first={} detail=\"{}\"",
+        sid_, errorCodeName(code), fails, fails == 1 ? 1 : 0, logEventText(text)));
+    logTransition(from, PlaybackState::Failed, "fatal", generation, code);
+    ctl_cv.notify_all();
+    ctl_done.notify_all();
 }
 
 Result<std::unique_ptr<MediaPlaybackSession>> MediaPlaybackSession::create(
@@ -53,7 +110,7 @@ Result<std::unique_ptr<MediaPlaybackSession>> MediaPlaybackSession::create(
     config.height = info.height;
     config.bit_depth = info.bit_depth;
     config.output_format = info.bit_depth > 8 ? RTX_PIXEL_P010 : RTX_PIXEL_NV12;
-    config.clock_rate = 90000;
+    config.clock_rate = kClockRate90k;
     config.max_surfaces = 32;
     config.pool_slots = 16;
     auto& [opt_fps, opt_speed, opt_ahead, opt_dev, opt_audio, opt_null_sink, opt_gain] = options;
@@ -139,23 +196,39 @@ void MediaPlaybackSession::setClockPaused(bool paused) noexcept {
 }
 
 Result<void> MediaPlaybackSession::dispatchControl(MediaPlaybackSession& session, Request request,
-                                                    int64_t target, bool resume,
-                                                    const char* timeout_message) {
+                                                    int64_t target, const char* timeout_message) {
     std::unique_lock<std::mutex> lock(session.ctl_mutex);
+    if (session.ctl_state == PlaybackState::Failed) {
+        return std::unexpected(session.ctl_last_error);
+    }
+    const PlaybackState from = session.ctl_state;
+    // A newer request supersedes an older one; the older waiter must not receive the newer result.
+    if (session.ctl_seek_completed < session.ctl_seek_generation) {
+        session.ctl_seek_superseded = session.ctl_seek_generation;
+    }
     session.ctl_request = request;
     if (request == Request::Seek) {
         session.ctl_seek_target = std::max<int64_t>(0, target);
-        session.ctl_resume_after_seek = (session.ctl_state == PlaybackState::Playing);
     } else {
-        session.ctl_resume_after_seek = resume;
+        // A step is a paused operation; a later play() still wins through ctl_desired_state.
+        session.ctl_desired_state = PlaybackState::Paused;
     }
     session.ctl_state = PlaybackState::Seeking;
+    session.recordCommand(request == Request::Seek ? "seek" : "step", from, PlaybackState::Seeking,
+                          session.ctl_hold);
     const uint64_t generation = ++session.ctl_seek_generation;
-    session.ctl_last_error = Error{ErrorCode::Ok, {}};
+    session.logTransition(from, PlaybackState::Seeking, request == Request::Seek ? "seek" : "step",
+                          generation, session.ctl_last_error.code);
     session.ctl_cv.notify_all();
-    if (!session.ctl_done.wait_for(lock, std::chrono::seconds(10),
-                                   [&] { return session.ctl_seek_completed >= generation; })) {
+    if (!session.ctl_done.wait_for(lock, std::chrono::seconds(10), [&] {
+            return session.ctl_seek_completed == generation ||
+                   session.ctl_seek_superseded >= generation ||
+                   session.ctl_state == PlaybackState::Failed;
+        })) {
         return err(ErrorCode::Timeout, timeout_message);
+    }
+    if (session.ctl_seek_superseded >= generation) {
+        return err(ErrorCode::State, "playback request superseded by a newer one");
     }
     if (session.ctl_last_error.code != ErrorCode::Ok) {
         return std::unexpected(session.ctl_last_error);
@@ -163,15 +236,46 @@ Result<void> MediaPlaybackSession::dispatchControl(MediaPlaybackSession& session
     return {};
 }
 
+// Non-blocking control for UI threads: post and return. The GUI observes completion through state()/lastError().
+void MediaPlaybackSession::postControl(Request request, int64_t target) noexcept {
+    std::lock_guard<std::mutex> lock(ctl_mutex);
+    if (ctl_state == PlaybackState::Failed) return;
+    if (ctl_seek_completed < ctl_seek_generation) {
+        ctl_seek_superseded = ctl_seek_generation;
+    }
+    ctl_request = request;
+    if (request == Request::Seek) {
+        ctl_seek_target = std::max<int64_t>(0, target);
+    } else {
+        ctl_desired_state = PlaybackState::Paused;
+    }
+    const PlaybackState from = ctl_state;
+    ctl_state = PlaybackState::Seeking;
+    recordCommand(request == Request::Seek ? "seek-post" : "step-post", from, PlaybackState::Seeking,
+                  ctl_hold);
+    const uint64_t generation = ++ctl_seek_generation;
+    logTransition(from, PlaybackState::Seeking, request == Request::Seek ? "seek-posted" : "step-posted",
+                  generation, ctl_last_error.code);
+    ctl_cv.notify_all();
+}
+
 Result<void> MediaPlaybackSession::play() {
     std::lock_guard<std::mutex> lock(ctl_mutex);
+    if (ctl_state == PlaybackState::Failed) {
+        return std::unexpected(ctl_last_error);
+    }
+    const PlaybackState from = ctl_state;
+    ctl_desired_state = PlaybackState::Playing;
     if (ctl_state == PlaybackState::Ended) {
         ctl_request = Request::Seek;
         ctl_seek_target = 0;
-        ctl_resume_after_seek = true;
         ++ctl_seek_generation;
     }
-    ctl_state = PlaybackState::Playing;
+    if (ctl_state != PlaybackState::Seeking) {
+        ctl_state = PlaybackState::Playing;
+    }
+    logTransition(from, ctl_state, "play", ctl_seek_generation, ctl_last_error.code);
+    recordCommand("play", from, ctl_state, ctl_hold);
     setClockPaused(ctl_hold);
     ctl_cv.notify_all();
     return {};
@@ -181,6 +285,7 @@ void MediaPlaybackSession::hold(bool on) noexcept {
     std::lock_guard<std::mutex> lock(ctl_mutex);
     if (ctl_hold == on) return;
     ctl_hold = on;
+    recordCommand(on ? "hold on" : "hold off", ctl_state, ctl_state, on);
     rtx::logInfo(logger_, std::format("session: hold {} state={}", on ? "on" : "off", static_cast<int>(ctl_state)));
     setClockPaused(on || ctl_state != PlaybackState::Playing);
     ctl_cv.notify_all();
@@ -188,23 +293,39 @@ void MediaPlaybackSession::hold(bool on) noexcept {
 
 void MediaPlaybackSession::pause() noexcept {
     std::lock_guard<std::mutex> lock(ctl_mutex);
-    ctl_state = PlaybackState::Paused;
+    if (ctl_state == PlaybackState::Failed) return;
+    const PlaybackState from = ctl_state;
+    ctl_desired_state = PlaybackState::Paused;
+    if (ctl_state != PlaybackState::Seeking) {
+        ctl_state = PlaybackState::Paused;
+    }
+    logTransition(from, ctl_state, "pause", ctl_seek_generation, ctl_last_error.code);
+    recordCommand("pause", from, ctl_state, ctl_hold);
     setClockPaused(true);
     ctl_cv.notify_all();
 }
 
 Result<void> MediaPlaybackSession::seek(int64_t target_flicks) {
-    return dispatchControl(*this, Request::Seek, target_flicks, true, "playback seek timed out");
+    return dispatchControl(*this, Request::Seek, target_flicks, "playback seek timed out");
 }
 
 Result<void> MediaPlaybackSession::stepFrame(int direction) {
     return dispatchControl(*this, direction < 0 ? Request::StepBackward : Request::StepForward,
-                           0, false, "playback frame step timed out");
+                           0, "playback frame step timed out");
+}
+
+void MediaPlaybackSession::requestSeek(int64_t target_flicks) noexcept {
+    postControl(Request::Seek, target_flicks);
+}
+
+void MediaPlaybackSession::requestStep(int direction) noexcept {
+    postControl(direction < 0 ? Request::StepBackward : Request::StepForward, 0);
 }
 
 void MediaPlaybackSession::setSpeed(double speed) noexcept {
     std::lock_guard<std::mutex> lock(ctl_mutex);
     ctl_speed = clampPlaybackSpeed(speed);
+    recordCommand("setSpeed", ctl_state, ctl_state, ctl_hold);
     ctl_cv.notify_all();
 }
 

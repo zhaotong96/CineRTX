@@ -22,6 +22,7 @@
 #include "workstation_canvas.h"
 #include "rtx/geometry.h"
 #include "rtx/json.h"
+#include "rtx/string_utils.h"
 #include "rtx/sys_dynload.h"
 #include "rtx/ui_node.h"
 
@@ -420,6 +421,128 @@ RTX_TEST(test_encoder_job_queue_heterogeneous_dynamic_mutation) {
     }
 }
 
+// E-2 (ISSUE-034): the Win32 GUI leaves auto_output at its default (true) while
+// the Output File field carries the user's choice. The job snapshot must freeze
+// that path at enqueue time and the worker must not re-derive it.
+RTX_TEST(gui_job_queue_explicit_output_survives_auto_output) {
+    std::mutex exec_mtx;
+    std::vector<std::filesystem::path> executed_outputs;
+    rtx::Logger logger = rtx::makeLogger();
+    rtx::EncoderJobQueue queue(logger,
+        [&](const rtx::HwTranscodeOptions& opts) -> rtx::Result<rtx::HwTranscodeReport> {
+            {
+                std::lock_guard<std::mutex> lk(exec_mtx);
+                executed_outputs.push_back(opts.output_path);
+            }
+            rtx::HwTranscodeReport report{};
+            report.frames_encoded = 1;
+            return report;
+        });
+
+    const std::filesystem::path input =
+        std::filesystem::temp_directory_path() / "cinertx_e2_auto_in.mp4";
+    const std::filesystem::path chosen =
+        std::filesystem::temp_directory_path() / "cinertx_e2_chosen_out.mp4";
+    rtx::TranscodeProfile profile{};
+    profile.input = rtx::str::pathToUtf8(input);
+    profile.output = rtx::str::pathToUtf8(chosen);
+    profile.codec = "av1";
+    RTX_CHECK(profile.auto_output);  // the GUI job path never clears the flag
+    auto enq = queue.enqueueJob({input}, profile, input.parent_path());
+    RTX_REQUIRE(enq.has_value());
+    queue.startWorker();
+    for (int i = 0; i < 600 && queue.isWorkerRunning(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    queue.stopQueue(true);
+
+    std::lock_guard<std::mutex> lk(exec_mtx);
+    RTX_REQUIRE_EQ(executed_outputs.size(), 1u);
+    RTX_CHECK_EQ(executed_outputs.front(), chosen);
+}
+
+// E-2: editing a Pending job's output must refresh the frozen snapshot path
+// instead of keeping the stale one (the GUI syncs UI edits through updatePendingJob).
+RTX_TEST(gui_job_queue_update_refreshes_frozen_output) {
+    std::mutex exec_mtx;
+    std::vector<std::filesystem::path> executed_outputs;
+    rtx::Logger logger = rtx::makeLogger();
+    rtx::EncoderJobQueue queue(logger,
+        [&](const rtx::HwTranscodeOptions& opts) -> rtx::Result<rtx::HwTranscodeReport> {
+            {
+                std::lock_guard<std::mutex> lk(exec_mtx);
+                executed_outputs.push_back(opts.output_path);
+            }
+            rtx::HwTranscodeReport report{};
+            report.frames_encoded = 1;
+            return report;
+        });
+
+    const std::filesystem::path input =
+        std::filesystem::temp_directory_path() / "cinertx_e2_update_in.mp4";
+    const std::filesystem::path first =
+        std::filesystem::temp_directory_path() / "cinertx_e2_first_out.mp4";
+    const std::filesystem::path second =
+        std::filesystem::temp_directory_path() / "cinertx_e2_second_out.mp4";
+    rtx::TranscodeProfile profile{};
+    profile.input = rtx::str::pathToUtf8(input);
+    profile.output = rtx::str::pathToUtf8(first);
+    profile.codec = "av1";
+    auto enq = queue.enqueueJob({input}, profile, input.parent_path());
+    RTX_REQUIRE(enq.has_value());
+    rtx::TranscodeProfile updated = profile;
+    updated.output = rtx::str::pathToUtf8(second);
+    RTX_REQUIRE(queue.updatePendingJob(*enq, updated).has_value());
+    queue.startWorker();
+    for (int i = 0; i < 600 && queue.isWorkerRunning(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    queue.stopQueue(true);
+
+    std::lock_guard<std::mutex> lk(exec_mtx);
+    RTX_REQUIRE_EQ(executed_outputs.size(), 1u);
+    RTX_CHECK_EQ(executed_outputs.front(), second);
+}
+
+// Non-regression: with no explicit output, the worker still derives the name
+// from the input and places it in the job's output directory (WebUI auto path).
+RTX_TEST(gui_job_queue_auto_output_still_derives_into_output_dir) {
+    std::mutex exec_mtx;
+    std::vector<std::filesystem::path> executed_outputs;
+    rtx::Logger logger = rtx::makeLogger();
+    rtx::EncoderJobQueue queue(logger,
+        [&](const rtx::HwTranscodeOptions& opts) -> rtx::Result<rtx::HwTranscodeReport> {
+            {
+                std::lock_guard<std::mutex> lk(exec_mtx);
+                executed_outputs.push_back(opts.output_path);
+            }
+            rtx::HwTranscodeReport report{};
+            report.frames_encoded = 1;
+            return report;
+        });
+
+    const std::filesystem::path input =
+        std::filesystem::temp_directory_path() / "cinertx_e2_plain_in.mp4";
+    const std::filesystem::path out_dir =
+        std::filesystem::temp_directory_path() / "cinertx_e2_auto_out_dir";
+    rtx::TranscodeProfile profile{};
+    profile.input = rtx::str::pathToUtf8(input);
+    profile.output.clear();
+    profile.auto_output = true;
+    profile.codec = "av1";
+    auto enq = queue.enqueueJob({input}, profile, out_dir);
+    RTX_REQUIRE(enq.has_value());
+    queue.startWorker();
+    for (int i = 0; i < 600 && queue.isWorkerRunning(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    queue.stopQueue(true);
+
+    std::lock_guard<std::mutex> lk(exec_mtx);
+    RTX_REQUIRE_EQ(executed_outputs.size(), 1u);
+    RTX_CHECK_EQ(executed_outputs.front(), out_dir / "cinertx_e2_plain_in_remaster_av1.mp4");
+}
+
 #if defined(_WIN32)
 #include "preview_viewport.h"
 #include "rtx/string_utils.h"
@@ -537,8 +660,10 @@ RTX_TEST(gui_play_button_returns_to_play_at_eof) {
     using rtx::PlaybackState;
     RTX_CHECK(rtx::gui::playbackUiPlaying(true, PlaybackState::Playing));
     RTX_CHECK(rtx::gui::playbackUiPlaying(true, PlaybackState::Seeking));
-    // EOF: the button returns to Play; the session stays alive with its last frame.
+    // EOF: the button returns to Play; the session stays alive with its last frame. A failed session also
+    // returns to Play because the status poll stops it.
     RTX_CHECK(!rtx::gui::playbackUiPlaying(true, PlaybackState::Ended));
+    RTX_CHECK(!rtx::gui::playbackUiPlaying(true, PlaybackState::Failed));
     RTX_CHECK(!rtx::gui::playbackUiPlaying(false, PlaybackState::Paused));
     RTX_CHECK(!rtx::gui::playbackUiPlaying(false, PlaybackState::Ended));
 }
@@ -571,6 +696,13 @@ RTX_TEST(gui_auto_gears_show_in_player_combos) {
                           factor >= 0 && factor < 3);
             }
         }
+    }
+}
+
+RTX_TEST(gui_player_gears_editable_only_in_manual_mode) {
+    RTX_CHECK(rtx::gui::playerGearsEditable(0));
+    for (int index = 1; index <= 4; ++index) {
+        RTX_CHECK(!rtx::gui::playerGearsEditable(index));
     }
 }
 
@@ -927,6 +1059,139 @@ RTX_TEST(pipeline_card_track_matches_engine_plan_topology) {
     // The requested order lives in the profile, not in the source geometry.
     profile.pipeline_order = "fg-first";
     RTX_CHECK(rtx::gui::pipelineTrackStages(profile)[1] == rtx::PipelineStage::Fruc);
+}
+
+RTX_TEST(effective_pipeline_plan_matches_executed_order) {
+    rtx::TranscodeProfile profile{};
+    profile.lut = "grade.cube";  // LUT enabled so the plan carries every stage
+    profile.peak_nits = 1000;
+    profile.vsr_enabled = true;
+    profile.fps_mode = "60-nvofa";  // NVOFA: both AI branches are real
+    const int src_w = 1280, src_h = 720, dst_w = 3840, dst_h = 2160;
+
+    // VSR-first: the remaster (VSR, TrueHDR, LUT/pack) runs before interpolation.
+    profile.pipeline_order = "vsr-first";
+    {
+        const auto plan = rtx::effectivePipelinePlan(rtx::profileToHwOptions(profile), false,
+                                                    src_w, src_h, dst_w, dst_h);
+        RTX_CHECK_EQ(std::get<3>(plan), true);
+        RTX_CHECK_EQ(rtx::formatPipelineTopology(plan),
+                     std::string("[Pipeline] Topology: decode > vsr > truehdr > lut3d > fruc > encode"));
+    }
+    // FG-first: interpolation runs first, then the remaster.
+    profile.pipeline_order = "fg-first";
+    {
+        const auto plan = rtx::effectivePipelinePlan(rtx::profileToHwOptions(profile), false,
+                                                    src_w, src_h, dst_w, dst_h);
+        RTX_CHECK_EQ(std::get<3>(plan), false);
+        RTX_CHECK_EQ(rtx::formatPipelineTopology(plan),
+                     std::string("[Pipeline] Topology: decode > fruc > vsr > truehdr > lut3d > encode"));
+    }
+    // RIFE always interpolates source-resolution NV12 before the remaster, even when the
+    // profile asks for VSR-first: the effective plan says FG-first (the request is only logged).
+    profile.pipeline_order = "vsr-first";
+    profile.fps_mode = "60-rife";
+    {
+        const auto plan = rtx::effectivePipelinePlan(rtx::profileToHwOptions(profile), true,
+                                                    src_w, src_h, dst_w, dst_h);
+        RTX_CHECK_EQ(std::get<3>(plan), false);
+        RTX_CHECK_EQ(rtx::formatPipelineTopology(plan),
+                     std::string("[Pipeline] Topology: decode > fruc > vsr > truehdr > lut3d > encode"));
+    }
+    // The card track still shows the request: PP-3 owns changing the UI.
+    RTX_CHECK(rtx::gui::pipelineTrackStages(profile)[1] == rtx::PipelineStage::Vsr);
+}
+
+RTX_TEST(effective_pipeline_plan_table_covers_all_routing_combinations) {
+    // 2^6 combinations: requested order x FRUC x VSR x TrueHDR x LUT x RIFE.
+    for (int mask = 0; mask < 64; ++mask) {
+        rtx::HwTranscodeOptions opts{};
+        opts.vsr_before_fg = (mask & 1) != 0;
+        opts.fruc_enabled = (mask & 2) != 0;
+        opts.vsr_enabled = (mask & 4) != 0;
+        opts.peak_nits = (mask & 8) != 0 ? 1000 : 0;
+        opts.lut_path = (mask & 16) != 0 ? std::filesystem::path("grade.cube") : std::filesystem::path{};
+        const bool rife = (mask & 32) != 0;
+        const auto plan = rtx::effectivePipelinePlan(opts, rife, 1280, 720, 3840, 2160);
+        const bool expected_vsr_first = opts.vsr_before_fg && !rife;
+
+        // The plan's routing flag is exactly the branch the engine takes.
+        RTX_CHECK_EQ(std::get<3>(plan), expected_vsr_first);
+
+        const auto& stages = std::get<0>(plan);
+        const std::size_t count = std::get<1>(plan);
+        RTX_CHECK(count >= 2);
+        RTX_CHECK(stages[0] == rtx::PipelineStage::Decode);
+        RTX_CHECK(stages[count - 1] == rtx::PipelineStage::Encode);
+        std::size_t vsr = count, fruc = count, truehdr = count, lut = count;
+        for (std::size_t i = 0; i < count; ++i) {
+            switch (stages[i]) {
+                case rtx::PipelineStage::Vsr: vsr = i; break;
+                case rtx::PipelineStage::Fruc: fruc = i; break;
+                case rtx::PipelineStage::TrueHdr: truehdr = i; break;
+                case rtx::PipelineStage::Lut3D: lut = i; break;
+                default: break;
+            }
+        }
+        // AI order in the plan equals the executed branch whenever both are present.
+        if (vsr < count && fruc < count) RTX_CHECK_EQ(vsr < fruc, expected_vsr_first);
+        // Colour stages sit at the remaster call point: after VSR, and on the
+        // interpolation side the branch actually runs on.
+        for (const std::size_t color : {truehdr, lut}) {
+            if (color >= count) continue;
+            if (vsr < count) RTX_CHECK(color > vsr);
+            if (fruc < count) RTX_CHECK_EQ(color < fruc, expected_vsr_first);
+        }
+        // A RIFE request produces the same plan as an explicit FG-first request.
+        if (rife) {
+            rtx::HwTranscodeOptions fg = opts;
+            fg.vsr_before_fg = false;
+            RTX_CHECK_EQ(rtx::formatPipelineTopology(plan),
+                         rtx::formatPipelineTopology(
+                             rtx::effectivePipelinePlan(fg, false, 1280, 720, 3840, 2160)));
+        }
+    }
+}
+
+RTX_TEST(pipeline_plan_append_is_bounded) {
+    // PP-2: the fixed six-stage array refuses a seventh stage instead of writing past it.
+    std::array<rtx::PipelineStage, rtx::kPipelinePlanCapacity> stages{};
+    stages.fill(rtx::PipelineStage::Encode);
+    uint8_t count = 0;
+    for (std::size_t i = 0; i < rtx::kPipelinePlanCapacity; ++i) {
+        RTX_CHECK(rtx::appendPipelineStage(stages, count, static_cast<rtx::PipelineStage>(i)));
+    }
+    RTX_CHECK_EQ(count, rtx::kPipelinePlanCapacity);
+    RTX_CHECK(!rtx::appendPipelineStage(stages, count, rtx::PipelineStage::Encode));
+    RTX_CHECK_EQ(count, rtx::kPipelinePlanCapacity);
+}
+
+RTX_TEST(pipeline_order_structural_reason_rejects_bad_tracks) {
+    using rtx::PipelineStage;
+    const std::array<PipelineStage, 6> valid{
+        PipelineStage::Decode, PipelineStage::Vsr, PipelineStage::Fruc,
+        PipelineStage::TrueHdr, PipelineStage::Lut3D, PipelineStage::Encode};
+    RTX_CHECK(rtx::pipelineOrderStructuralReason(valid).empty());
+
+    auto bad = valid;
+    bad[0] = PipelineStage::Vsr;
+    RTX_CHECK_EQ(rtx::pipelineOrderStructuralReason(bad), rtx::kPipelineRejectEndpoints);
+    bad = valid;
+    bad[5] = PipelineStage::Lut3D;
+    RTX_CHECK_EQ(rtx::pipelineOrderStructuralReason(bad), rtx::kPipelineRejectEndpoints);
+    bad = valid;
+    bad[1] = PipelineStage::Fruc;
+    bad[2] = PipelineStage::Fruc;
+    RTX_CHECK_EQ(rtx::pipelineOrderStructuralReason(bad), rtx::kPipelineRejectUnknownStage);
+    bad = valid;
+    bad[3] = static_cast<PipelineStage>(99);
+    RTX_CHECK_EQ(rtx::pipelineOrderStructuralReason(bad), rtx::kPipelineRejectUnknownStage);
+
+    const std::array<PipelineStage, 5> short_track{
+        PipelineStage::Decode, PipelineStage::Vsr, PipelineStage::Fruc,
+        PipelineStage::TrueHdr, PipelineStage::Encode};
+    RTX_CHECK_EQ(rtx::pipelineOrderStructuralReason(short_track), rtx::kPipelineRejectEndpoints);
+    RTX_CHECK_EQ(rtx::pipelineOrderStructuralReason({}), rtx::kPipelineRejectEndpoints);
 }
 
 RTX_TEST(pipeline_profile_gate_rejects_unknown_order_token) {

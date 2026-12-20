@@ -496,4 +496,19 @@ RTX_TEST(param_schema_export_schema_json_covers_table) {
     RTX_REQUIRE(defaults_json.has_value());
     RTX_CHECK((*doc)["defaults"] == *defaults_json);
 }
+RTX_TEST(param_schema_pipeline_orders_are_marked_card_track) {
+    // PP-5: pipeline.orders are card-track options, not the order the engine will execute.
+    auto doc = rtx::json::parseJson(exportSchemaJson());
+    RTX_REQUIRE(doc.has_value());
+    RTX_REQUIRE((*doc).contains("pipeline"));
+    const rtx::json::Json& pipeline = (*doc)["pipeline"];
+    RTX_REQUIRE(pipeline.contains("ordersKind"));
+    RTX_CHECK_EQ(pipeline["ordersKind"].get<std::string>(), std::string("card-track"));
+    RTX_REQUIRE(pipeline.contains("orders"));
+    const rtx::json::Json& orders = pipeline["orders"];
+    RTX_REQUIRE(orders.contains("vsr-first"));
+    RTX_REQUIRE(orders.contains("fg-first"));
+    RTX_CHECK(orders["vsr-first"].is_array());
+    RTX_CHECK(orders["fg-first"].is_array());
+}
 // The defaults block is itself a generated round trip.

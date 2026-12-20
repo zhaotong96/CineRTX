@@ -4,7 +4,7 @@
 
 - **版本**：1.1
 - **更新日期**：2026-12-18
-- **批准**：项目负责人批准；附 [03 号外部专家评审](phase14/03_CineRTX_Phase14_外部专家架构评审报告.md) 作为 Phase 14 专项裁决记录（见 §2）
+- **批准**：项目负责人批准；附 03 号外部专家评审（已移出工作区，见 git 提交 `a434e14` 的 `docs/phase14/03_CineRTX_Phase14_外部专家架构评审报告.md`）作为 Phase 14 专项裁决记录（见 §2）
 - **适用范围**：CineRTX 全项目跨阶段稳定的产品边界、架构、接口、工程和文档治理规约
 - **纳入范围**：经项目负责人批准的项目级规则、稳定接口契约及跨阶段架构约束；阶段施工状态与验收证据由对应文档维护
 
@@ -26,7 +26,7 @@
 3. 经项目负责人明确批准、并注明替代本文条款的专项裁决。
 4. 当前代码、构建配置和 CI：确认当前实现状态；门禁数值以配置为唯一来源（见 §4.2、§6），其余工程要求按本文及获批专项裁决执行。
 5. [`docs/ISSUES.md`](./ISSUES.md)：提供已复核的问题根因与历史证据；持续有效的规约集中记录在本文。
-6. [`docs/HISTORY_SUMMARY.md`](./HISTORY_SUMMARY.md)：Phase 1–13 的唯一完整历史单册，提供当时目标、裁决、验收链、实测边界与后续影响。当前阶段的入口为该阶段目录下的工作清单（当前为 `docs/phase17/01_Phase17_工作清单.md`）；历史阶段文档（如 `docs/phase14/`）只作为证据保留。当前任务按本文确定执行要求。
+6. [`docs/HISTORY_SUMMARY.md`](./HISTORY_SUMMARY.md)：Phase 1–13 的唯一完整历史单册，提供当时目标、裁决、验收链、实测边界与后续影响。当前阶段的入口为该阶段目录下的工作清单（当前为 `docs/phase17/01_Phase17_工作清单.md`）；历史阶段文档（`docs/phase14/`、`docs/phase15/`）已移出工作区，历史版本见 git 提交 `a434e14`。当前任务按本文确定执行要求。
 
 本文维护跨阶段稳定规则；当前 Phase 过程文档按阶段归档并保存方案与当期证据，Phase 1–13 历史统一见 [`docs/HISTORY_SUMMARY.md`](./HISTORY_SUMMARY.md)。数值指标、源码坐标、执行命令、接口版本、测试数量和实施状态由对应的配置、接口材料、[docs/TODO.md](./TODO.md) 与验收记录维护，任务开始时按代码、CI 和实机证据核对。项目级新规约统一登记在本文；专项契约记录适用范围、状态、优先级和替代条款。
 
@@ -86,7 +86,7 @@ CLI headless 路径按命令需求初始化 CLI 能力和媒体资源。WebUI �
 - 自动模式的峰值亮度 <code>player_peak_nits</code> 由显示器检测（DXGI 输出描述）；检测失败时使用默认 1000 并记录日志。
 - 播放器打开视频的默认状态：全屏、输出目标 3840×2160@60、TrueHDR 开启；超分倍率依据源高度（而非宽度）推算，横屏与竖屏规则一致。
 - 未显式指定 RIFE 引擎路径（空值）时，引擎按源的实际宽高比例（超宽、宽、方、竖）选择对应 RIFE 引擎；显式路径按原样使用。选择在运行时以真实源尺寸完成，不在参数校验阶段写死。
-- 播放链顺序为“解码 → 插帧 → 超分与 TrueHDR → 预览打包 → 呈现”。插帧在源分辨率 NV12 上为每对相邻解码帧生成 <code>factor − 1</code> 个中间帧，时间位置为 <code>k / factor</code>；超分输出尺寸为源尺寸乘以超分倍率并偶数对齐，输出经 bridge remaster 成为 P010 HDR10，再打包为 R10G10B10A2 预览。
+- 播放链顺序为“解码 → 插帧 → 超分与 TrueHDR → 预览打包 → 呈现”。插帧在源分辨率的 NV12（8 位）或 P010（10 位）帧上为每对相邻解码帧生成 <code>factor − 1</code> 个中间帧，时间位置为 <code>k / factor</code>；超分输出尺寸为源尺寸乘以超分倍率并偶数对齐，输出经 bridge remaster 成为 P010 HDR10，再打包为 R10G10B10A2 预览。
 - 10 位（P010）源同样支持插帧（P-3i），不设界面提示，不保留按位深判定的临时门控。RIFE 模型文件缺失时，手动选择 RIFE 挡位须报告失败，不得静默改用 NVOFA；自动模式仅在可用方法中选择起始插帧方法，生效方法显示于挡位下拉框。
 - 暂停态单步：插帧关闭时，向前单步呈现下一源帧。插帧开启时，向前单步依次呈现当前源帧与下一源帧之间的 <code>factor − 1</code> 个插帧帧，再呈现下一源帧；seek 后的目标源帧按插帧开启状态入队区间插帧。若当前源帧在插帧开启前已退役，首次向前单步直接呈现下一源帧，不补生成区间插帧。向后单步恒为源帧，不生成插帧。源帧栅栏未完成时，单步等待其退役后再呈现下一源帧，不得无效果返回；等待上限 5 s，超时以 `Timeout` 报告给调用方，不得无限挂起。暂停态不做期限判定（时钟静止）。插帧挡位在暂停态变更后于下一次 seek 或单步生效。
 - 播放链的时域记忆（NGX 超分与 TrueHDR、插帧参考帧）在 seek、单步、断流、挡位变化及源几何变化后复位；播放时间戳跳变超过一帧间隔也视为不连续。
@@ -188,8 +188,8 @@ ABI 版本、布局与导出以当前 shim 头文件为准；源文件、loader�
 ### 5.2 参数与 WebUI
 
 - WebUI 配色由 <code>data-theme</code>（位于 <code>html</code> 元素）选择，取值为 graphite（默认）、cinema、daylight、midnight；选择存于本地存储键 <code>cinertx.webui.theme</code>；名称与标签经 schema i18n（<code>WuiTheme*</code>）输出。
-- 前端经 C++ 内嵌服务的 <code>/api/schema</code>（内部调用 <code>CineRTX --schema-json</code>）读取由 <code>kParamDescriptors</code> 导出的字段名、默认值、类型、范围和 CLI flag。
-- 前端不内置静态文案或默认值副本：界面文本与默认值只来自 schema 导出的 <code>i18n</code> 与默认值数据，不回退到静态文案。WebUI 服务启动时以 <code>--schema-json</code> 校验引擎 schema（须含 <code>params</code> 与 <code>i18n</code>），校验失败则拒绝启动。浏览器端 schema 加载完成前界面主体保持隐藏；加载失败时仅显示错误横幅，不显示键名。
+- 前端经 C++ 内嵌服务的 <code>/api/schema</code>（服务端进程内调用 <code>exportSchemaJson()</code>，与 <code>CineRTX --schema-json</code> 同一来源）读取由 <code>kParamDescriptors</code> 导出的字段名、默认值、类型、范围和 CLI flag。
+- 前端不内置静态文案或默认值副本：界面文本与默认值只来自 schema 导出的 <code>i18n</code> 与默认值数据，不回退到静态文案。WebUI 服务启动时以引擎 schema（<code>exportSchemaJson()</code>）校验（须含 <code>params</code> 与 <code>i18n</code>），校验失败则拒绝启动。浏览器端 schema 加载完成前界面主体保持隐藏；加载失败时仅显示错误横幅，不显示键名。
 - <code>CineRTX --schema-json</code> 是 CLI/WebUI 当前 schema 与默认值的机器接口；接口演进时，同一交付同步更新 JSON 键、枚举值、状态 token 和全部消费者。
 - WebUI 浏览器通过内嵌 C++ 服务（<code>src/web/webui_server.cpp</code>）提供的 HTTP API（<code>/api/schema</code>、<code>/api/state</code>）与 SSE 事件消费引擎导出的契约；Profile 校验、Job 状态机和媒体默认值统一由核心实现。
 - 状态 JSON 的所有权按 <code>webui/README.md</code> 中的 API 划分；单字段变更经对应 API 处理，状态写入由单一所有者串行协调。
@@ -199,12 +199,20 @@ ABI 版本、布局与导出以当前 shim 头文件为准；源文件、loader�
 
 - 构建、测试、静态审计与发布检查按当前 CMake、Preset 和 CI 配置执行；适用阈值、脚本参数、目标名与平台矩阵由这些配置维护，阶段施工清单记录任务需要的执行命令和快照。
 - 每项代码与构建变更由对应自动化门禁验证；发布候选基于最终源码和最终打包目录完成 CI、授权、隐私、二进制依赖、隔离启动与发布包检查。
-- GPU 画质、性能、像素回读、HDR 显示、音视频漂移和长时间资源稳定性由项目负责人登记的测试设备（下称“指定硬件”）验收。报告记录设备、驱动、SDK、素材、参数、预热、统计窗口和测试轮次。当前登记的指定硬件及其驱动、SDK 与工具链版本见 <code>docs/phase14/05_CineRTX_Phase14_当前施工基线与动态验收清单.md</code> §4.1。
+- GPU 画质、性能、像素回读、HDR 显示、音视频漂移和长时间资源稳定性由项目负责人登记的测试设备（下称“指定硬件”）验收。报告记录设备、驱动、SDK、素材、参数、预热、统计窗口和测试轮次。当前登记的指定硬件及其驱动、SDK 与工具链版本见 git 提交 `a434e14` 中的 <code>docs/phase14/05_CineRTX_Phase14_当前施工基线与动态验收清单.md</code> §4.1。
 - 每项验收记录环境、方法与 <code>PASS</code>/<code>FAIL</code>/<code>SKIP</code> 结果；静态审查、自动化和实机证据分别陈述。
 - README 与发布说明中的性能、资源、测试规模和质量结论由当前候选的测量与验收记录支持。
 - 隐私门禁（<code>cmake/AuditPrivacy.cmake</code>）PASS 不代表无泄露；提交前须对跟踪文件做独立扫描（已知漏报与行号错位，见 <code>docs/ISSUES.md</code> ISSUE-013）。
 - <code>webui/state.json</code> 为默认状态文档，其 <code>profile</code> 与 schema 默认值一致；WebUI 运行产生的改动不得提交，提交前还原该文件。
 - Windows 本地构建须在 MSVC 开发环境中执行（<code>build.bat</code>，或已加载 Visual Studio 开发环境的 shell）；未加载时 <code>cl</code> 与 <code>ninja</code> 不可用。
+- 工具链分级（证据见 <code>docs/phase17/15_工具链与可复现构建调研.md</code> §2.4、§5.1）：
+
+  | 工具链 | 定位 | 验收范围 |
+  |---|---|---|
+  | MSVC（已安装 Visual Studio 的 <code>cl</code>） | 主生产 | 全量构建、测试、PE 审计、发布候选；实际版本记入工具链基线记录 |
+  | Zig 0.13.0（便携包，SHA-256 固定） | 次要 CI | 构建与测试；不宣称硬件功能 |
+  | GCC 16.2.0（winlibs 归档，SHA-256 固定） | 实验 | 仅构建；不支持运行时（TensorRT 初始化失败，见 ISSUE-050） |
+  | Clang | 不承诺 | 无构建证据；仅在显式指定时尝试 |
 
 ## 7. 工程师协作与交付
 

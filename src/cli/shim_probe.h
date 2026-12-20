@@ -7,7 +7,9 @@
 #pragma once
 
 #include <cstdint>
+#include <initializer_list>
 #include <string>
+#include <string_view>
 #include <tuple>
 
 #include "rtx/i18n.h"
@@ -26,6 +28,9 @@ std::string formatProbeJson(const ShimProbeResult& probe);
 // --probe --json document: the shim probe fields plus the NGX bridge capability block.
 std::string formatCombinedProbeJson(const ShimProbeResult& probe);
 std::string escapeJson(const std::string& value);
+std::string localizedMessage(
+    const LanguageState& language, StrId id,
+    std::initializer_list<std::pair<std::string_view, std::string_view>> args);
 
 std::string capabilityList(uint32_t caps);
 

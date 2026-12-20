@@ -523,7 +523,7 @@ function renderStatus() {
   const line = document.getElementById("status-line");
   if (job.status === "running") {
     line.textContent = tr("StatusWorking");
-  } else if ((job.status === "done" || job.status === "completed")) {
+  } else if (job.status === "completed") {
     const report = job.report || {};
     line.textContent = `${tr("StatusDonePrefix")} · ${report.output_codec || ""} ${report.output_width || "?"}x${report.output_height || "?"} · ${formatElapsed(report.elapsed_ms)}`;
   } else if (job.status === "failed") {
@@ -569,7 +569,7 @@ function renderStatus() {
     gpStatus.textContent = tr("StatusWorking");
     gpPct.textContent = `${Math.round(pct)}%`;
     gpDetail.textContent = `${prog.fps || 0} FPS · ${prog.frames || 0}f`;
-  } else if ((job.status === "done" || job.status === "completed")) {
+  } else if (job.status === "completed") {
     gpStatus.textContent = tr("StatusDonePrefix");
     gpPct.textContent = "✓";
     gpDetail.textContent = formatElapsed((job.report || {}).elapsed_ms);
@@ -594,7 +594,7 @@ function renderProgress() {
     text = prog.total > 0
       ? `${pct.toFixed(1)}% · ${prog.frames}/${prog.total} · ${prog.fps || 0} FPS`
       : `${prog.frames || 0} frames · ${prog.fps || 0} FPS`;
-  } else if ((job.status === "done" || job.status === "completed")) {
+  } else if (job.status === "completed") {
     text = "100%";
   } else {
     text = tr("ProgressIdle");
@@ -951,7 +951,7 @@ function queueRow(item) {
   const rcText = String((item.profile && item.profile.rateControl) || item.rateControl || "cq").toUpperCase();
   const qpVal = (item.profile && item.profile.qp) ?? item.qp ?? 22;
   const pipeOrder = (item.profile && item.profile.pipelineOrder) || item.pipelineOrder || "vsr-first";
-  const subStep = fileCount > 1 ? ` [${Math.min(fileCount, (item.currentFileIndex || 0) + ((item.status === "done" || item.status === "completed") ? 0 : 1))}/${fileCount}]` : "";
+  const subStep = fileCount > 1 ? ` [${Math.min(fileCount, (item.currentFileIndex || 0) + (item.status === "completed" ? 0 : 1))}/${fileCount}]` : "";
   return `<tr data-queue-id="${esc(item.id)}"${cls}>`
     + `<td><span class="badge badge-${esc(item.status)}">${esc(item.status)}</span></td>`
     + `<td class="cell-name" title="${esc(inputs.join("\n"))}">${esc(inputLabel)}</td>`

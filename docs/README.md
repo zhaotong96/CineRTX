@@ -3,10 +3,10 @@
 ## 当前项目文件
 
 - [统一规格与工程规约](SPEC.md)：全项目唯一的现行 SPEC，涵盖架构、接口、构建、合规、验收和文档治理。
-- [多语言 README 目录](readme/README.md)：各语言的项目介绍分开维护；目前有[简体中文 README](readme/README_zh.md)。
+- [多语言 README 目录](readme/README.md)：各语言的项目介绍分开维护，共 18 种语言（英文源 + 17 个翻译版本）。
 - [TODO](TODO.md)：当前开放工作及 WebUI/译者交接清单。
-- [Phase 14 当前施工基线与动态验收](phase14/05_CineRTX_Phase14_当前施工基线与动态验收清单.md)：当前阶段工作项、i18n 入口、门禁快照和验收状态。
-- [Phase 14 i18n 接口契约与工程师交接](phase14/06_CineRTX_Phase14_i18n_接口契约与工程师交接.md)：当前阶段的 locale 资产、运行时接口、跨端接线与验收约定。
+- Phase 14 当前施工基线与动态验收（已移出工作区，历史版本见 git 提交 `a434e14` 的 `docs/phase14/05_CineRTX_Phase14_当前施工基线与动态验收清单.md`）：当前阶段工作项、i18n 入口、门禁快照和验收状态。
+- Phase 14 i18n 接口契约与工程师交接（已移出工作区，历史版本见 git 提交 `a434e14` 的 `docs/phase14/06_CineRTX_Phase14_i18n_接口契约与工程师交接.md`）：当前阶段的 locale 资产、运行时接口、跨端接线与验收约定。
 - [问题根因记录](ISSUES.md)：经复核的跨阶段系统性教训。
 - [WebUI 工程说明](../webui/README.md)：WebUI 现有 API、状态和运行边界。
 

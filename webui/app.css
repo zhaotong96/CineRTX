@@ -368,7 +368,7 @@ body[data-workspace="nle"]     [data-workspace-tab="nle"] svg {
 .gp-detail { font-size: 10px; color: var(--text-muted); font-family: var(--mono); }
 
 body[data-status="running"] .gp-status { color: var(--accent); text-shadow: 0 0 8px var(--accent-glow); }
-body[data-status="done"] .gp-status { color: var(--ok); }
+body[data-status="completed"] .gp-status { color: var(--ok); }
 body[data-status="failed"] .gp-status,
 body[data-status="cancelled"] .gp-status { color: var(--warn); }
 body[data-status="running"] .gp-ring { filter: drop-shadow(0 0 6px var(--accent-glow)); }
@@ -701,7 +701,7 @@ input[type="checkbox"] {
 
 .status-text { font-size: 11px; color: var(--text-2); min-width: 0; flex-shrink: 0; transition: color 0.3s; }
 body[data-status="running"] .status-text { color: var(--accent); }
-body[data-status="done"] .status-text { color: var(--ok); }
+body[data-status="completed"] .status-text { color: var(--ok); }
 body[data-status="failed"] .status-text,
 body[data-status="cancelled"] .status-text { color: var(--warn); }
 

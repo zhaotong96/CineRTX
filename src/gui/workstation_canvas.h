@@ -24,9 +24,13 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -368,7 +372,7 @@ constexpr int kBaselineSrcHeight = 1080;
 // @rtx-type-justification
 // Category: Domain-Model
 // Why-Std-Fails: Win32 GUI 根聚合宿主，按值持有 NleProject/EditStacks，并跨转码队列、导出线程、播放会话与 DirectComposition 视口协调严格逆序析构。
-// Invariant: 成员声明序即析构逆序——previewViewport 最先排空析构，exportThread、pipelineReaper 与 playbackSession 显式 join 后再释放 playbackPipeline 与 GDI 资源。
+// Invariant: 成员声明序即析构逆序——previewViewport 最先排空析构，exportThread 与 playbackSession 显式 join 后再释放 playbackPipeline 与 GDI 资源；playbackReaper 在析构时排空已入队任务。
 struct WorkstationApp {
     // Owned logging dependency: the GUI entry point built this app, so every
     // GUI component logs through this one logger. Declared first so it outlives
@@ -408,7 +412,13 @@ struct WorkstationApp {
 
     std::shared_ptr<rtx::PlaybackPipeline> playbackPipeline;     // 先声明，逆序最后析构
     std::unique_ptr<rtx::MediaPlaybackSession> playbackSession;  // 后声明，逆序先析构（join 工作线程）
-    std::jthread pipelineReaper;  // 释放上一段播放的流水线：GPU 排空等待不落在 GUI 线程
+    // One persistent reaper: session/pipeline teardown and GPU drain run off the GUI thread.
+    // The jthread is declared after the queue it serves so it is joined before they are destroyed.
+    std::mutex reaperMutex;
+    std::condition_variable_any reaperCv;
+    std::deque<std::move_only_function<void()>> reaperJobs;
+    bool reaperBusy = false;
+    std::jthread pipelineReaper;
     rtx::PlaybackFrameBorrow playbackBorrow;
     rtx::BorrowCallback transcodeBorrow;
     rtx::MediaInfo playbackInfo{};
@@ -430,7 +440,40 @@ struct WorkstationApp {
     rtx::UniqueFont hFont;
     std::optional<PreviewViewport> previewViewport;
 
-    WorkstationApp() : jobQueue(logger) {}
+    WorkstationApp() : jobQueue(logger) {
+        pipelineReaper = std::jthread([this](std::stop_token stop) { reaperLoop(stop); });
+    }
+    ~WorkstationApp() { waitForReaperIdle(); }
+    void reaperLoop(std::stop_token stop) noexcept {
+        for (;;) {
+            std::move_only_function<void()> job;
+            {
+                std::unique_lock<std::mutex> lock(reaperMutex);
+                reaperCv.wait(lock, stop, [&] { return !reaperJobs.empty(); });
+                if (reaperJobs.empty()) return;
+                job = std::move(reaperJobs.front());
+                reaperJobs.pop_front();
+                reaperBusy = true;
+            }
+            job();
+            {
+                std::lock_guard<std::mutex> lock(reaperMutex);
+                reaperBusy = false;
+            }
+            reaperCv.notify_all();
+        }
+    }
+    void enqueueReaperJob(std::move_only_function<void()> job) {
+        {
+            std::lock_guard<std::mutex> lock(reaperMutex);
+            reaperJobs.emplace_back(std::move(job));
+        }
+        reaperCv.notify_all();
+    }
+    void waitForReaperIdle() {
+        std::unique_lock<std::mutex> lock(reaperMutex);
+        reaperCv.wait(lock, [&] { return reaperJobs.empty() && !reaperBusy; });
+    }
 };
 
 // Phase 12 (HYG-P12-05): Zero mutable global app singleton; WorkstationApp is owned by wWinMain
@@ -449,17 +492,21 @@ struct WorkstationApp {
 
 void installTranscodeBorrow(WorkstationApp& app);
 void stopPlaybackSession(WorkstationApp& app) noexcept;
-// Play/Pause button state after a status poll: EOF clears "playing" so the button returns to Play. The next Play
-// restarts the file (MediaPlaybackSession::play() seeks to 0 once the session is Ended).
+// Play/Pause button state after a status poll: EOF and a failed session clear "playing" so the button returns to
+// Play. The next Play on an Ended session restarts the file; a Failed session is stopped by the status poll.
 [[nodiscard]] constexpr bool playbackUiPlaying(bool is_playing, rtx::PlaybackState state) noexcept {
-    return is_playing && state != rtx::PlaybackState::Ended;
+    return is_playing && state != rtx::PlaybackState::Ended && state != rtx::PlaybackState::Failed;
 }
 // Combo selections (CB_SETCURSEL indices) of the gears the engine runs: {VSR scale, VSR quality, interpolation,
 // interpolation factor}, in the order the combos list their options.
 [[nodiscard]] constexpr std::array<int, 4> playerGearComboIndices(
     const rtx::PlayerEnhancement& gears) noexcept {
     return {static_cast<int>(gears.vsr_scale), static_cast<int>(gears.vsr_quality) - 1,
-            static_cast<int>(gears.interp), static_cast<int>(gears.interp_factor) - 2};
+            static_cast<int>(gears.interp), static_cast<int>(gears.interp_factor) - rtx::kPlayerInterpFactorMin};
+}
+// Auto gears (a target frame rate is selected) are engine-resolved: the gear combos are read-only.
+[[nodiscard]] constexpr bool playerGearsEditable(int target_combo_index) noexcept {
+    return target_combo_index == 0;
 }
 bool startPlaybackSession(HWND hwnd, const std::filesystem::path& path);
 void togglePlayback(HWND hwnd);

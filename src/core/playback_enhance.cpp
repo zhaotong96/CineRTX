@@ -82,7 +82,7 @@ std::optional<PlayerInterp> parsePlayerInterp(std::string_view token) noexcept {
 }
 
 bool validPlayerInterpFactor(int32_t factor) noexcept {
-    return factor >= 2 && factor <= 4;
+    return factor >= kPlayerInterpFactorMin && factor <= kPlayerInterpFactorMax;
 }
 
 std::string_view playerVsrScaleToken(PlayerVsrScale scale) noexcept {
@@ -174,7 +174,8 @@ double playerPeakNits(std::optional<double> display_nits) noexcept {
 std::optional<double> playerPeakNitsFromDisplay(float max_full_frame_luminance, float max_luminance) noexcept {
     const float nits = max_full_frame_luminance > 0.0f ? max_full_frame_luminance : max_luminance;
     if (!(nits >= 400.0f)) return std::nullopt;  // also rejects NaN
-    return std::clamp(static_cast<double>(nits), 400.0, 4000.0);
+    return std::clamp(static_cast<double>(nits), static_cast<double>(kPlayerPeakNitsMin),
+                      static_cast<double>(kPlayerPeakNitsMax));
 }
 
 std::string exportPlayerSchemaJson() {
@@ -209,7 +210,7 @@ std::string formatPlayerCliHelp(const LanguageState& language) {
            line("--player-truehdr <on|off>", StrId::ParamTrueHdr) +
            line("--player-interp <" + joinedWireNames(kPlayerInterpWireNames) + ">", StrId::PlayerInterp) +
            line("--player-interp-factor <2|3|4>", StrId::PlayerInterpFactor) +
-           line("--player-peak-nits <400-4000>", StrId::ParamPeakNits) +
+           line(std::format("--player-peak-nits <{}-{}>", kPlayerPeakNitsMin, kPlayerPeakNitsMax), StrId::ParamPeakNits) +
            line("--player-target-fps <0-240>", StrId::WuiParamFps) +
            line("--player-rife-engine <path>", StrId::WuiParamRifeEngine);
 }

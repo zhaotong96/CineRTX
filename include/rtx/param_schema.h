@@ -32,6 +32,7 @@
 #include "rtx/hw_transcode.h"
 #include "rtx/i18n.h"
 #include "rtx/status.h"
+#include "rtx/types.h"
 
 namespace rtx {
 
@@ -129,7 +130,7 @@ inline constexpr std::array<std::pair<ParamMeta, ProfileMemberPtr>, 20> kParamDe
     {makeParamMeta("geometry",      "--pillarbox",      ParamKind::Enum,   StrId::ParamAspect, 0, 0, 0, false, "auto", "auto,pillarbox", true), &TranscodeProfile::geometry},
     {makeParamMeta("vsrEnabled",    "--no-vsr",         ParamKind::Bool,   StrId::ParamVsr, 0, 0, 0, true), &TranscodeProfile::vsr_enabled},
     {makeParamMeta("vsrQuality",    "--vsr-quality",    ParamKind::Int,    StrId::ParamVsrQuality, 1, 4, 4), &TranscodeProfile::vsr_quality},
-    {makeParamMeta("peakNits",      "--peak-nits",      ParamKind::Int,    StrId::ParamPeakNits, 400, 4000, 1000), &TranscodeProfile::peak_nits},
+    {makeParamMeta("peakNits",      "--peak-nits",      ParamKind::Int,    StrId::ParamPeakNits, kPlayerPeakNitsMin, kPlayerPeakNitsMax, 1000), &TranscodeProfile::peak_nits},
     {makeParamMeta("fpsMode",       "--target-fps",     ParamKind::Enum,   StrId::WuiParamFps, 0, 0, 0, false, "60-nvofa", "original,60-nvofa,120-nvofa,60-rife,120-rife", true), &TranscodeProfile::fps_mode},
     // Note: the `options` above are the profile/JSON tokens consumed by the WebUI.  The CLI
     // `--target-fps` flag accepts the strict literal set in kTargetFpsCliOptions below.

@@ -35,9 +35,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 
 #include "d3d12_interop.h"
@@ -60,6 +62,17 @@ const GUID kIidPipelineState = {0x765a30f3, 0xf624, 0x4c6f, {0xa8, 0x28, 0xac, 0
 const GUID kIidDescriptorHeap = {0x8efb471d, 0x616c, 0x4f49, {0x90, 0xf7, 0x12, 0x7b, 0xb7, 0x63, 0xfa, 0x51}};
 
 constexpr auto kFenceTimeout = std::chrono::milliseconds(10000);
+constexpr auto kTrueHdrHandoffTimeout = std::chrono::milliseconds(10000);
+
+// Process-wide NGX owner (doc 09 §5.1 item 4).  NGX is initialised once per
+// process and admits one live TrueHDR feature; every Init / feature create /
+// feature release runs under this mutex, and a TrueHDR creator waits until the
+// previous feature was released.  The NGX runtime itself is never shut down
+// (see release()), so this owner lives until process exit.
+std::mutex g_ngx_process_mutex;
+std::condition_variable g_truehdr_released;
+int g_truehdr_live = 0;
+
 constexpr double kDefaultSmoothing = 0.92;
 constexpr double kDarkY = 0.18;
 constexpr double kHighP = 0.05;
@@ -261,26 +274,52 @@ bool NgxD3D12Bridge::create(D3D12Interop& interop, const RtxNgxBridgeConfig& con
     common.LoggingInfo.MinimumLoggingLevel = NVSDK_NGX_LOGGING_LEVEL_OFF;
     common.LoggingInfo.DisableOtherLoggingSinks = false;
 
-    NVSDK_NGX_Result status = NVSDK_NGX_D3D12_Init(
-        static_cast<unsigned long long>(config.project_id), app_data_dir_.c_str(), device,
-        &common, NVSDK_NGX_Version_API);
-    if (NVSDK_NGX_FAILED(status)) {
-        return fail(ngxResultText("NVSDK_NGX_D3D12_Init", status));
+    NVSDK_NGX_Result status{};
+    bool features_ready = true;
+    std::string owner_error;
+    {
+        // One owner for the whole Init + feature-create handoff: TrueHDR is a
+        // process-wide singleton, so the wait for its predecessor and the new
+        // creation must be atomic with respect to other bridges.
+        std::unique_lock<std::mutex> owner(g_ngx_process_mutex);
+        if (needs_truehdr_ &&
+            !g_truehdr_released.wait_for(owner, kTrueHdrHandoffTimeout,
+                                         []() { return g_truehdr_live == 0; })) {
+            features_ready = false;
+            owner_error =
+                "timed out waiting for the previous process-wide TrueHDR instance to be released";
+        }
+        if (features_ready) {
+            status = NVSDK_NGX_D3D12_Init(
+                static_cast<unsigned long long>(config.project_id), app_data_dir_.c_str(), device,
+                &common, NVSDK_NGX_Version_API);
+            if (NVSDK_NGX_FAILED(status)) {
+                features_ready = false;
+                owner_error = ngxResultText("NVSDK_NGX_D3D12_Init", status);
+            } else {
+                ngx_initialized_ = true;
+                NVSDK_NGX_Parameter* params = nullptr;
+                status = NVSDK_NGX_D3D12_GetCapabilityParameters(&params);
+                if (NVSDK_NGX_FAILED(status) || params == nullptr) {
+                    features_ready = false;
+                    owner_error = ngxResultText("NVSDK_NGX_D3D12_GetCapabilityParameters", status);
+                } else {
+                    ngx_params_ = params;
+                }
+            }
+        }
+        if (features_ready) {
+            if (FAILED(allocator->Reset()) || FAILED(list->Reset(allocator, nullptr))) {
+                features_ready = false;
+                owner_error = "resetting the NGX command list for feature creation failed";
+            } else if (!create_features(&owner_error)) {
+                features_ready = false;
+            }
+        }
     }
-    ngx_initialized_ = true;
-
-    NVSDK_NGX_Parameter* params = nullptr;
-    status = NVSDK_NGX_D3D12_GetCapabilityParameters(&params);
-    if (NVSDK_NGX_FAILED(status) || params == nullptr) {
-        return fail(ngxResultText("NVSDK_NGX_D3D12_GetCapabilityParameters", status));
-    }
-    ngx_params_ = params;
-
-    if (FAILED(allocator->Reset()) || FAILED(list->Reset(allocator, nullptr))) {
-        return fail("resetting the NGX command list for feature creation failed");
-    }
-    if (!create_features(error)) {
+    if (!features_ready) {
         cleanup();
+        *error = owner_error;
         return false;
     }
     if (needs_vsr_ && !needs_truehdr_) {
@@ -352,6 +391,8 @@ bool NgxD3D12Bridge::create_features(std::string* error) {
                      std::to_string(output_offset_y_) + "]";
             return false;
         }
+        // The caller holds g_ngx_process_mutex; release_features() decrements it.
+        if (truehdr) ++g_truehdr_live;
         return true;
     };
 
@@ -712,19 +753,27 @@ void NgxD3D12Bridge::release_sdr_blit() {
 void NgxD3D12Bridge::release_features() {
 // Descriptor 1: UAV for output texture (RGBA16F)
     release_sdr_blit();
-    if (vsr_handle_ != nullptr) {
-        (void)NVSDK_NGX_D3D12_ReleaseFeature(as<NVSDK_NGX_Handle>(vsr_handle_));
-        vsr_handle_ = nullptr;
+    bool truehdr_released = false;
+    {
+        // Same process-wide owner as create: feature handles are process state.
+        std::lock_guard<std::mutex> owner(g_ngx_process_mutex);
+        if (vsr_handle_ != nullptr) {
+            (void)NVSDK_NGX_D3D12_ReleaseFeature(as<NVSDK_NGX_Handle>(vsr_handle_));
+            vsr_handle_ = nullptr;
+        }
+        if (truehdr_handle_ != nullptr) {
+            (void)NVSDK_NGX_D3D12_ReleaseFeature(as<NVSDK_NGX_Handle>(truehdr_handle_));
+            truehdr_handle_ = nullptr;
+            if (g_truehdr_live > 0) --g_truehdr_live;
+            truehdr_released = true;
+        }
+        if (ngx_params_ != nullptr) {
+            (void)NVSDK_NGX_D3D12_DestroyParameters(as<NVSDK_NGX_Parameter>(ngx_params_));
+            ngx_params_ = nullptr;
+        }
+        ngx_initialized_ = false;
     }
-    if (truehdr_handle_ != nullptr) {
-        (void)NVSDK_NGX_D3D12_ReleaseFeature(as<NVSDK_NGX_Handle>(truehdr_handle_));
-        truehdr_handle_ = nullptr;
-    }
-    if (ngx_params_ != nullptr) {
-        (void)NVSDK_NGX_D3D12_DestroyParameters(as<NVSDK_NGX_Parameter>(ngx_params_));
-        ngx_params_ = nullptr;
-    }
-    ngx_initialized_ = false;
+    if (truehdr_released) g_truehdr_released.notify_all();
 }
 void NgxD3D12Bridge::release() {
     std::lock_guard<std::mutex> lock(mutex_);

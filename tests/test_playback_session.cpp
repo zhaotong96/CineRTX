@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -36,6 +37,7 @@
 #include "rtx/io.h"
 #include "rtx/ngx_remaster.h"
 #include "rtx/nvidia_shim.h"
+#include "rtx/param_schema.h"
 #include "rtx/shot_segmenter.h"
 #include "rtx/playback_enhance.h"
 #include "rtx/playback_pipeline.h"
@@ -131,6 +133,32 @@ const char* fixtureName(VideoCodec codec) {
     }
     return buffer;
 }
+// One key=value token of an ev= event line (values carry no spaces; detail is last).
+std::optional<std::string> eventField(std::string_view line, std::string_view key) {
+    const std::string needle = std::string(key) + "=";
+    std::size_t pos = line.find(needle);
+    while (pos != std::string_view::npos) {
+        if (pos == 0 || line[pos - 1] == ' ') {
+            const std::size_t end = line.find(' ', pos);
+            return std::string(line.substr(pos + needle.size(),
+                                           (end == std::string_view::npos ? line.size() : end) -
+                                               (pos + needle.size())));
+        }
+        pos = line.find(needle, pos + 1);
+    }
+    return std::nullopt;
+}
+
+std::optional<double> eventNumber(std::string_view line, std::string_view key) {
+    const auto text = eventField(line, key);
+    if (!text.has_value()) return std::nullopt;
+    try {
+        return std::stod(*text);
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
 struct FakeAudioClock {
     int64_t value = 0;
     bool active = false;
@@ -156,14 +184,14 @@ struct FakeDemuxer {
 };
 
 struct CountingSink {
-    Result<void> presentFrame(const RtxFrameDesc& frame, int64_t deadline_flicks, uint64_t retire_fence) {
+    Result<PresentDisposition> presentFrame(const RtxFrameDesc& frame, int64_t deadline_flicks, uint64_t retire_fence) {
         std::lock_guard<std::mutex> lock(mutex);
         ++presented;
         last_deadline = deadline_flicks;
         last_pts = frame.pts;
         last_fence = retire_fence;
         deadlines.push_back(deadline_flicks);
-        return {};
+        return PresentDisposition::Presented;
     }
     uint64_t completedFence() const noexcept { return UINT64_MAX; }
     // Non-owning proxy: the test keeps the sink alive longer than the session it feeds, and inspects it after.
@@ -177,11 +205,11 @@ struct CountingSink {
 };
 
 struct GatedFenceSink {
-    Result<void> presentFrame(const RtxFrameDesc&, int64_t, uint64_t retire_fence) {
+    Result<PresentDisposition> presentFrame(const RtxFrameDesc&, int64_t, uint64_t retire_fence) {
         std::lock_guard<std::mutex> lock(mutex);
         issued = retire_fence;
         ++presented;
-        return {};
+        return PresentDisposition::Presented;
     }
     uint64_t completedFence() const noexcept { return released.load(std::memory_order_acquire); }
     // Non-owning proxy: the test keeps the sink alive longer than the session it feeds, and releases the fence.
@@ -192,6 +220,71 @@ struct GatedFenceSink {
     std::atomic<uint64_t> issued{0};
     uint64_t presented = 0;
     std::atomic<uint64_t> released{0};
+};
+
+// Blocks the video worker inside present until the test releases it, to exercise control requests that
+// arrive while the session is busy.
+struct BlockingSink {
+    Result<PresentDisposition> presentFrame(const RtxFrameDesc&, int64_t, uint64_t) {
+        std::unique_lock<std::mutex> lock(mutex);
+        in_present = true;
+        cv.notify_all();
+        cv.wait(lock, [&] { return open; });
+        in_present = false;
+        ++presented;
+        return PresentDisposition::Presented;
+    }
+    uint64_t completedFence() const noexcept { return UINT64_MAX; }
+    VideoFrameSink asSink() noexcept { return this; }
+    bool waitInPresent(int timeout_ms) {
+        std::unique_lock<std::mutex> lock(mutex);
+        return cv.wait_for(lock, std::chrono::milliseconds(timeout_ms), [&] { return in_present; });
+    }
+    void release() {
+        std::lock_guard<std::mutex> lock(mutex);
+        open = true;
+        cv.notify_all();
+    }
+    void close() {
+        std::lock_guard<std::mutex> lock(mutex);
+        open = false;
+    }
+
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool in_present = false;
+    bool open = false;
+    uint64_t presented = 0;
+};
+
+// Reports every present as a recoverable drop.
+struct DroppingSink {
+    Result<PresentDisposition> presentFrame(const RtxFrameDesc&, int64_t, uint64_t) {
+        std::lock_guard<std::mutex> lock(mutex);
+        ++calls;
+        return PresentDisposition::DroppedRecoverable;
+    }
+    uint64_t completedFence() const noexcept { return UINT64_MAX; }
+    VideoFrameSink asSink() noexcept { return this; }
+
+    std::mutex mutex;
+    uint64_t calls = 0;
+};
+
+// Fails the first present with the given error code.
+struct FatalSink {
+    explicit FatalSink(ErrorCode failure = ErrorCode::DeviceLost) : code(failure) {}
+    Result<PresentDisposition> presentFrame(const RtxFrameDesc&, int64_t, uint64_t) {
+        std::lock_guard<std::mutex> lock(mutex);
+        ++calls;
+        return std::unexpected(Error{code, "injected present failure"});
+    }
+    uint64_t completedFence() const noexcept { return UINT64_MAX; }
+    VideoFrameSink asSink() noexcept { return this; }
+
+    ErrorCode code;
+    std::mutex mutex;
+    uint64_t calls = 0;
 };
 
 bool waitFor(const std::function<bool()>& predicate, int timeout_ms) {
@@ -274,6 +367,16 @@ RTX_TEST(playback_frame_deadline_verdicts) {
     RTX_CHECK_EQ(dropToleranceFlicks(kSecond / 120), kSecond / 240);
     RTX_CHECK_EQ(dropToleranceFlicks(1), 1LL);
     RTX_CHECK_EQ(dropToleranceFlicks(0), 1LL);
+}
+RTX_TEST(playback_synthetic_frame_generation_gate) {
+    // Current generation, no rebuild during present: the frame still views a live interp slot.
+    RTX_CHECK(rtx::acceptFrameGeneration(7, 7, 7, true));
+    // Frame produced by an older bridge (e.g. the auto-gear governor rebuilt without clearing the queue).
+    RTX_CHECK(!rtx::acceptFrameGeneration(6, 7, 7, true));
+    // Rebuild triggered by this very frame (TrueHDR hands the old bridge over inside present).
+    RTX_CHECK(!rtx::acceptFrameGeneration(7, 7, 8, true));
+    // Source frames are owned by the decoder, not by the bridge, and are never gated.
+    RTX_CHECK(rtx::acceptFrameGeneration(0, 7, 8, false));
 }
 RTX_TEST(playback_enhance_gear_tokens_and_output_size) {
     RTX_CHECK(rtx::PlayerEnhancement{}.truehdr);
@@ -382,11 +485,29 @@ RTX_TEST(playback_peak_nits_from_display_or_default) {
     RTX_CHECK(!rtx::playerPeakNitsFromDisplay(std::numeric_limits<float>::quiet_NaN(), 0.0f).has_value());
     RTX_CHECK_EQ(rtx::playerPeakNits(std::optional<double>(1400.0)), 1400.0);
     RTX_CHECK_EQ(rtx::playerPeakNits(std::nullopt), 1000.0);
+    // Explicit values clamp into the one shared range.
+    RTX_CHECK_EQ(rtx::playerPeakNitsClamp(399), rtx::kPlayerPeakNitsMin);
+    RTX_CHECK_EQ(rtx::playerPeakNitsClamp(400), 400);
+    RTX_CHECK_EQ(rtx::playerPeakNitsClamp(4000), 4000);
+    RTX_CHECK_EQ(rtx::playerPeakNitsClamp(4001), rtx::kPlayerPeakNitsMax);
+    // The parameter schema publishes the same range the clamp enforces.
+    const auto peak_meta = std::find_if(rtx::kParamDescriptors.begin(), rtx::kParamDescriptors.end(),
+        [](const auto& entry) { return std::get<0>(std::get<0>(entry)) == "peakNits"; });
+    RTX_REQUIRE(peak_meta != rtx::kParamDescriptors.end());
+    RTX_CHECK_EQ(std::get<4>(std::get<0>(*peak_meta)), rtx::kPlayerPeakNitsMin);
+    RTX_CHECK_EQ(std::get<5>(std::get<0>(*peak_meta)), rtx::kPlayerPeakNitsMax);
     // The probe itself is well-formed whenever this host reports a value (no output here: nothing reported).
     rtx::Logger logger = rtx::makeLogger();
     const std::optional<double> detected = rtx::PlaybackPipeline::detectDisplayPeakNits(logger, nullptr, nullptr);
     std::printf("[PLAYBACK] display peak nits: %s\n", detected ? std::to_string(*detected).c_str() : "not reported");
     RTX_CHECK(!detected || (*detected >= 400.0 && *detected <= 4000.0));
+}
+
+RTX_TEST(playback_heartbeat_stall_predicate) {
+    RTX_CHECK(rtx::playbackHeartbeatStalled(10'000, 6'000, true, false, 3'000));
+    RTX_CHECK(!rtx::playbackHeartbeatStalled(10'000, 6'000, false, false, 3'000));
+    RTX_CHECK(!rtx::playbackHeartbeatStalled(10'000, 6'000, true, true, 3'000));
+    RTX_CHECK(!rtx::playbackHeartbeatStalled(8'000, 6'000, true, false, 3'000));
 }
 // A GUI-style consumer for pipeline tests: polls the latest slot at the UI cadence and returns each ticket after
 // a GPU delay, as PreviewViewport does through the retirement queue.
@@ -526,6 +647,36 @@ RTX_TEST(playback_gear_change_rebuilds_under_hold) {
 
     ui.request_stop();
     session.reset();
+}
+
+RTX_TEST(playback_stale_synthetic_frame_is_rejected) {
+    // ARCH-07: a synthetic frame views the bridge's interp slot, so the present boundary must reject one whose
+    // producing bridge generation is no longer active - before any plane is handed to the bridge.
+    auto bytes = readFixture(fixtureName(VideoCodec::H264));
+    RTX_REQUIRE(bytes.has_value());
+    std::unique_ptr<FfmpegDemuxer> demuxer = makeMemoryDemuxer(std::move(*bytes));
+    RTX_REQUIRE(demuxer != nullptr);
+    Result<MediaInfo> opened = demuxer->open("fixture.mkv");
+    RTX_REQUIRE(opened.has_value());
+    PlayerEnhancement gears;  // plain bridge: no VSR, no TrueHDR, no interpolation
+    gears.target_fps = 0;
+    gears.truehdr = false;
+    rtx::Logger logger = rtx::makeLogger();
+    Result<std::shared_ptr<PlaybackPipeline>> created = PlaybackPipeline::create(logger, opened.value(), {}, gears, true);
+    if (!created.has_value()) {
+        RTX_SKIP("[SKIP-GPU] stale_synthetic_frame: pipeline unavailable (%s)\n", created.error().message.c_str());
+        return;
+    }
+    std::shared_ptr<PlaybackPipeline> pipeline = std::move(created.value());
+    RtxFrameDesc stale{};
+    stale.slot_index = kSyntheticSlot;
+    stale.fence_value = 0;  // the first bridge build already advanced the generation past 0
+    stale.pitches[0] = 64;
+    stale.pitches[1] = 64;
+    stale.format = static_cast<int32_t>(RTX_PIXEL_NV12);
+    const uint64_t before = pipeline->framesStale();
+    RTX_CHECK(pipeline->presentFrame(stale, 0, 0).has_value());
+    RTX_CHECK_EQ(pipeline->framesStale(), before + 1u);
 }
 
 RTX_TEST(playback_interpolation_factor_independent_of_bit_depth) {
@@ -1130,7 +1281,7 @@ RTX_TEST(playback_session_native_decode_h264_hevc_av1) {
 
         std::atomic<int> interp_calls{0};
         session->setFrameInterpolation(3, [&interp_calls](const RtxFrameDesc& prev, const RtxFrameDesc&, uint32_t factor,
-                                                          std::span<RtxFrameDesc> out) {
+                                                          std::span<RtxFrameDesc> out) -> std::expected<uint32_t, FrameOutcome> {
             interp_calls.fetch_add(1);
             for (auto& frame : out) frame = prev;
             return factor;
@@ -1186,11 +1337,23 @@ RTX_TEST(playback_session_native_decode_h264_hevc_av1) {
         return;
     }
     RTX_REQUIRE(corrupt_session.value()->play().has_value());
-    RTX_CHECK(waitFor([&] { return corrupt_session.value()->state() == PlaybackState::Ended; }, 15000));
-    std::printf("[PLAYBACK] corrupt-h264 decoded=%llu rendered=%llu ended=%d\n",
+    RTX_CHECK(waitFor([&] {
+        const PlaybackState state = corrupt_session.value()->state();
+        return state == PlaybackState::Ended || state == PlaybackState::Failed;
+    }, 15000));
+    const Error corrupt_error = corrupt_session.value()->lastError();
+    std::printf("[PLAYBACK] corrupt-h264 decoded=%llu rendered=%llu state=%d error=%s\n",
                 static_cast<unsigned long long>(telemetryU64(corrupt_session.value()->telemetry(), TelemetrySlot::FramesDecoded)),
                 static_cast<unsigned long long>(telemetryU64(corrupt_session.value()->telemetry(), TelemetrySlot::FramesRendered)),
-                corrupt_session.value()->state() == PlaybackState::Ended ? 1 : 0);
+                static_cast<int>(corrupt_session.value()->state()), corrupt_error.toString().c_str());
+    // NVDEC tolerates this fixture's bit flips and a truncated container just reaches EOF, so the test cannot
+    // force a decode error; what it can prove is that the two end states never mix: EOF carries Ok, failure Io.
+    if (corrupt_session.value()->state() == PlaybackState::Failed) {
+        RTX_CHECK(corrupt_error.code == ErrorCode::Io);
+    } else {
+        RTX_CHECK(corrupt_session.value()->state() == PlaybackState::Ended);
+        RTX_CHECK(corrupt_error.code == ErrorCode::Ok);
+    }
 
     if (!any_ran) {
         RTX_SKIP("[SKIP-GPU] playback_session_native_decode_h264_hevc_av1: no NVDEC host\n");
@@ -1246,6 +1409,191 @@ RTX_TEST(playback_session_fence_gated_slot_retirement) {
     RTX_CHECK(telemetryU64(session->telemetry(), TelemetrySlot::FramesRendered) >= 4);
 }
 
+RTX_TEST(playback_fatal_present_enters_failed_and_stays) {
+    auto bytes = readFixture(fixtureName(VideoCodec::H264));
+    RTX_REQUIRE(bytes.has_value());
+    std::unique_ptr<FfmpegDemuxer> demuxer = makeMemoryDemuxer(std::move(*bytes));
+    RTX_REQUIRE(demuxer != nullptr);
+    Result<MediaInfo> opened = demuxer->open("fixture.mkv");
+    RTX_REQUIRE(opened.has_value());
+
+    FatalSink sink;
+    PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, false, /*null_sink=*/true, /*audio_gain=*/0.0f};
+    rtx::Logger logger = rtx::makeLogger();
+    Result<std::unique_ptr<MediaPlaybackSession>> created =
+        MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), sink.asSink(), options);
+    if (!created.has_value()) {
+        RTX_SKIP("[SKIP-GPU] fatal present: NVDEC session unavailable (%s)\n", created.error().message.c_str());
+        return;
+    }
+    std::unique_ptr<MediaPlaybackSession> session = std::move(created.value());
+    RTX_REQUIRE(session->play().has_value());
+    RTX_CHECK(waitFor([&] { return session->state() == PlaybackState::Failed; }, 10000));
+    RTX_CHECK(session->lastError().code == ErrorCode::DeviceLost);
+    RTX_CHECK_EQ(telemetryU64(session->telemetry(), TelemetrySlot::FramesRendered), 0ull);
+    // Failed is terminal: control commands neither clear the error nor move the state.
+    RTX_CHECK(!session->play().has_value());
+    RTX_CHECK(!session->seek(0).has_value());
+    session->pause();
+    RTX_CHECK(session->state() == PlaybackState::Failed);
+    RTX_CHECK(session->lastError().code == ErrorCode::DeviceLost);
+}
+
+RTX_TEST(playback_io_present_enters_failed) {
+    auto bytes = readFixture(fixtureName(VideoCodec::H264));
+    RTX_REQUIRE(bytes.has_value());
+    std::unique_ptr<FfmpegDemuxer> demuxer = makeMemoryDemuxer(std::move(*bytes));
+    RTX_REQUIRE(demuxer != nullptr);
+    Result<MediaInfo> opened = demuxer->open("fixture.mkv");
+    RTX_REQUIRE(opened.has_value());
+
+    FatalSink sink(ErrorCode::Io);
+    PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, false, /*null_sink=*/true, /*audio_gain=*/0.0f};
+    rtx::Logger logger = rtx::makeLogger();
+    Result<std::unique_ptr<MediaPlaybackSession>> created =
+        MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), sink.asSink(), options);
+    if (!created.has_value()) {
+        RTX_SKIP("[SKIP-GPU] io present: NVDEC session unavailable (%s)\n", created.error().message.c_str());
+        return;
+    }
+    std::unique_ptr<MediaPlaybackSession> session = std::move(created.value());
+    RTX_REQUIRE(session->play().has_value());
+    RTX_CHECK(waitFor([&] { return session->state() == PlaybackState::Failed; }, 10000));
+    RTX_CHECK(session->lastError().code == ErrorCode::Io);
+    RTX_CHECK_EQ(telemetryU64(session->telemetry(), TelemetrySlot::FramesRendered), 0ull);
+}
+
+RTX_TEST(playback_recoverable_present_drop_is_not_rendered) {
+    auto bytes = readFixture(fixtureName(VideoCodec::H264));
+    RTX_REQUIRE(bytes.has_value());
+    std::unique_ptr<FfmpegDemuxer> demuxer = makeMemoryDemuxer(std::move(*bytes));
+    RTX_REQUIRE(demuxer != nullptr);
+    Result<MediaInfo> opened = demuxer->open("fixture.mkv");
+    RTX_REQUIRE(opened.has_value());
+
+    DroppingSink sink;
+    PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, false, /*null_sink=*/true, /*audio_gain=*/0.0f};
+    rtx::Logger logger = rtx::makeLogger();
+    Result<std::unique_ptr<MediaPlaybackSession>> created =
+        MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), sink.asSink(), options);
+    if (!created.has_value()) {
+        RTX_SKIP("[SKIP-GPU] recoverable drop: NVDEC session unavailable (%s)\n", created.error().message.c_str());
+        return;
+    }
+    std::unique_ptr<MediaPlaybackSession> session = std::move(created.value());
+    RTX_REQUIRE(session->play().has_value());
+    RTX_CHECK(waitFor([&] {
+        return telemetryU64(session->telemetry(), TelemetrySlot::FramesPresentDropped) > 0;
+    }, 10000));
+    RTX_CHECK_EQ(telemetryU64(session->telemetry(), TelemetrySlot::FramesRendered), 0ull);
+    RTX_CHECK_EQ(session->playheadFlicks(), 0LL);
+    RTX_CHECK(session->state() != PlaybackState::Failed);
+    RTX_CHECK(session->lastError().code == ErrorCode::Ok);
+}
+
+RTX_TEST(playback_interp_outcomes_are_counted_and_fatal_stops) {
+    auto bytes = readFixture(fixtureName(VideoCodec::H264));
+    RTX_REQUIRE(bytes.has_value());
+    std::unique_ptr<FfmpegDemuxer> demuxer = makeMemoryDemuxer(std::move(*bytes));
+    RTX_REQUIRE(demuxer != nullptr);
+    Result<MediaInfo> opened = demuxer->open("fixture.mkv");
+    RTX_REQUIRE(opened.has_value());
+
+    CountingSink sink;
+    PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, false, /*null_sink=*/true, /*audio_gain=*/0.0f};
+    rtx::Logger logger = rtx::makeLogger();
+    Result<std::unique_ptr<MediaPlaybackSession>> created =
+        MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), sink.asSink(), options);
+    if (!created.has_value()) {
+        RTX_SKIP("[SKIP-GPU] interp outcomes: NVDEC session unavailable (%s)\n", created.error().message.c_str());
+        return;
+    }
+    std::unique_ptr<MediaPlaybackSession> session = std::move(created.value());
+    RTX_REQUIRE(session->play().has_value());
+
+    const auto install = [&](FrameOutcome outcome) {
+        session->setFrameInterpolation(2, [outcome](const RtxFrameDesc&, const RtxFrameDesc&, uint32_t,
+                                                    std::span<RtxFrameDesc>) -> std::expected<uint32_t, FrameOutcome> {
+            return std::unexpected(outcome);
+        });
+    };
+    const auto reached = [&](TelemetrySlot slot, uint64_t before) {
+        return waitFor([&] { return telemetryU64(session->telemetry(), slot) > before; }, 10000);
+    };
+    install(FrameOutcome::SceneBoundary);
+    RTX_CHECK(reached(TelemetrySlot::InterpSceneBoundary, 0));
+    install(FrameOutcome::CapabilityBypass);
+    RTX_CHECK(reached(TelemetrySlot::InterpCapabilityBypass, 0));
+    install(FrameOutcome::RecoverableDrop);
+    RTX_CHECK(reached(TelemetrySlot::InterpRecoverableDrop, 0));
+    install(FrameOutcome::Fatal);
+    RTX_CHECK(waitFor([&] { return session->state() == PlaybackState::Failed; }, 10000));
+    RTX_CHECK(session->lastError().code == ErrorCode::DeviceLost);
+}
+
+RTX_TEST(playback_seek_completion_uses_latest_intent) {
+    auto bytes = readFixture(fixtureName(VideoCodec::H264));
+    RTX_REQUIRE(bytes.has_value());
+    std::unique_ptr<FfmpegDemuxer> demuxer = makeMemoryDemuxer(std::move(*bytes));
+    RTX_REQUIRE(demuxer != nullptr);
+    Result<MediaInfo> opened = demuxer->open("fixture.mkv");
+    RTX_REQUIRE(opened.has_value());
+
+    BlockingSink sink;
+    PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, false, /*null_sink=*/true, /*audio_gain=*/0.0f};
+    rtx::Logger logger = rtx::makeLogger();
+    Result<std::unique_ptr<MediaPlaybackSession>> created =
+        MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), sink.asSink(), options);
+    if (!created.has_value()) {
+        RTX_SKIP("[SKIP-GPU] latest intent: NVDEC session unavailable (%s)\n", created.error().message.c_str());
+        return;
+    }
+    std::unique_ptr<MediaPlaybackSession> session = std::move(created.value());
+    RTX_REQUIRE(session->play().has_value());
+    RTX_REQUIRE(sink.waitInPresent(10000));
+
+    // Pause during a seek: completion must restore the latest intent (Paused), not the dispatch snapshot.
+    Result<void> first = err(ErrorCode::Internal, "not run");
+    std::thread seeker([&] { first = session->seek(kSecond / 2); });
+    RTX_REQUIRE(waitFor([&] { return session->state() == PlaybackState::Seeking; }, 2000));
+    session->pause();
+    sink.release();
+    seeker.join();
+    RTX_CHECK(first.has_value());
+    RTX_CHECK(session->state() == PlaybackState::Paused);
+
+    // Play during a seek: completion must end Playing.
+    sink.close();
+    RTX_REQUIRE(session->play().has_value());
+    RTX_REQUIRE(sink.waitInPresent(10000));
+    Result<void> second = err(ErrorCode::Internal, "not run");
+    std::thread seeker2([&] { second = session->seek(0); });
+    RTX_REQUIRE(waitFor([&] { return session->state() == PlaybackState::Seeking; }, 2000));
+    RTX_REQUIRE(session->play().has_value());
+    sink.release();
+    seeker2.join();
+    RTX_CHECK(second.has_value());
+    RTX_CHECK(session->state() == PlaybackState::Playing);
+
+    // Consecutive seeks: the older waiter is told it was superseded, and the newer completion restores
+    // Playing instead of applying a stale resume snapshot captured while Seeking.
+    sink.close();
+    RTX_REQUIRE(sink.waitInPresent(10000));
+    Result<void> third = err(ErrorCode::Internal, "not run");
+    Result<void> fourth = err(ErrorCode::Internal, "not run");
+    std::thread seeker3([&] { third = session->seek(kSecond / 3); });
+    RTX_REQUIRE(waitFor([&] { return session->state() == PlaybackState::Seeking; }, 2000));
+    std::thread seeker4([&] { fourth = session->seek(kSecond / 2); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    sink.release();
+    seeker3.join();
+    seeker4.join();
+    RTX_CHECK(fourth.has_value());
+    RTX_CHECK(!third.has_value());
+    RTX_CHECK(third.error().code == ErrorCode::State);
+    RTX_CHECK(session->state() == PlaybackState::Playing);
+}
+
 RTX_TEST(playback_session_paused_step_waits_for_fence) {
     auto bytes = readFixture(fixtureName(VideoCodec::H264));
     RTX_REQUIRE(bytes.has_value());
@@ -1267,7 +1615,7 @@ RTX_TEST(playback_session_paused_step_waits_for_fence) {
     std::unique_ptr<MediaPlaybackSession> session = std::move(created.value());
     RTX_REQUIRE(session->seek(kSecond / 2).has_value());
     session->setFrameInterpolation(2, [](const RtxFrameDesc& prev, const RtxFrameDesc&, uint32_t factor,
-                                         std::span<RtxFrameDesc> out) {
+                                         std::span<RtxFrameDesc> out) -> std::expected<uint32_t, FrameOutcome> {
         for (auto& frame : out) frame = prev;
         return factor;
     });
@@ -1295,6 +1643,22 @@ RTX_TEST(playback_session_paused_step_waits_for_fence) {
     RTX_CHECK(session->playheadFlicks() > midpoint);
     std::lock_guard<std::mutex> lock(sink.mutex);
     RTX_CHECK(sink.presented > presented_before);
+}
+
+RTX_TEST(preview_keepalive_requires_device_and_bridge) {
+    // P3N-6/P3N-7: a cleared monitor and a missing device must both fail the borrow instead of
+    // handing out a resource without a COM pin.
+    NgxRemasterBridge loader;
+    RTX_CHECK(loader.retainPreview(nullptr, nullptr) == nullptr);
+    rtx::ActivePreviewMonitor monitor{};
+    void* device = nullptr;
+    void* resource = nullptr;
+    uint32_t pitch = 0u;
+    std::shared_ptr<void> keepalive;
+    RTX_CHECK(!NgxRemasterBridge::borrowActivePreview(monitor, 0u, &device, &resource, &pitch));
+    RTX_CHECK(!NgxRemasterBridge::borrowAndRetainActivePreview(monitor, 0u, &device, &resource,
+                                                               &pitch, nullptr, &keepalive));
+    RTX_CHECK(keepalive == nullptr);
 }
 
 RTX_TEST(playback_session_2d_preview_ring_integrity) {
@@ -1375,6 +1739,16 @@ RTX_TEST(playback_session_2d_preview_ring_integrity) {
     auto active_keepalive = NgxRemasterBridge::retainActivePreview(monitor, active_dev, active_res);
     RTX_CHECK(active_keepalive != nullptr);
     NgxRemasterBridge::clearActivePreviewBridge(monitor, &loader);
+    // P3N-6: after clear the loader's raw bridge pointer is retired too, so every borrow entry
+    // point must fail instead of dereferencing the bridge that is about to be released.
+    void* cleared_dev = nullptr;
+    void* cleared_res = nullptr;
+    uint32_t cleared_pitch = 0u;
+    RTX_CHECK(!loader.borrowPreviewSlot(0u, &cleared_dev, &cleared_res, &cleared_pitch));
+    std::shared_ptr<void> cleared_keepalive;
+    RTX_CHECK(!NgxRemasterBridge::borrowAndRetainActivePreview(monitor, 0u, &cleared_dev, &cleared_res,
+                                                               &cleared_pitch, nullptr, &cleared_keepalive));
+    RTX_CHECK(cleared_keepalive == nullptr);
     loader.releaseBridge(bridge);
     auto* resource = static_cast<IUnknown*>(d3d_res);
     RTX_CHECK(resource->AddRef() >= 2u);
@@ -1610,4 +1984,198 @@ RTX_TEST(playback_pause_resume_does_not_trip_the_governor) {
         RTX_CHECK_EQ(holds.load(), settled_holds);
         RTX_CHECK(session->lastError().code == ErrorCode::Ok);
     }
+}
+
+// A2 decision table (doc 13 §2.5): every zero-FPS reason has one unique signature.
+RTX_TEST(playback_stage_zero_reasons_are_distinct) {
+    const std::array<std::string_view, 6> reasons{
+        stageZeroReason(false, false, 2000.0, 5, 5, 0, 1, 0, false, 100, "pump.wait"),        // other_state
+        stageZeroReason(true, false, 500.0, 5, 5, 0, 1, 0, false, 100, "pump.wait"),         // window_short
+        stageZeroReason(true, false, 2000.0, 0, 0, 0, 0, 0, false, 100, "decoder.receive"),  // decoder_stalled
+        stageZeroReason(true, false, 2000.0, 5, 0, 0, 2, 0, true, 100, "pump.wait"),         // output_not_consumed
+        stageZeroReason(true, false, 2000.0, 5, 1, 0, 1, 0, false, 0, "pump.wait"),          // clock_stalled
+        stageZeroReason(true, false, 2000.0, 0, 0, 0, 0, 0, false, 100, "pump.wait"),        // no_new_frames
+    };
+    const std::array<std::string_view, 6> expected{
+        "other_state", "window_short", "decoder_stalled",
+        "output_not_consumed", "clock_stalled", "no_new_frames"};
+    for (std::size_t i = 0; i < reasons.size(); ++i) {
+        RTX_CHECK_EQ(reasons[i], expected[i]);
+        for (std::size_t j = i + 1; j < reasons.size(); ++j) RTX_CHECK(reasons[i] != reasons[j]);
+    }
+    // A held session is the "other state" case even while nominally playing.
+    RTX_CHECK_EQ(stageZeroReason(true, true, 2000.0, 5, 5, 0, 1, 0, false, 100, "pump.wait"),
+                 std::string_view("other_state"));
+    // Frames flowing: no zero-FPS row applies (the caller writes "none" only when fps is not zero).
+    RTX_CHECK_EQ(stageZeroReason(true, false, 2000.0, 5, 1, 0, 1, 0, false, 100, "pump.wait"),
+                 std::string_view("nomatch"));
+}
+
+// A1/A3/A7/A8 (doc 13 §5.5): the pause -> seek -> rebuild -> resume chain carries the
+// documented fields, every ev= line stays inside the 512-character budget, and the
+// steady-state rate stays at or below 3 lines/s (one rebuild at or below 20 ev lines).
+RTX_TEST(playback_event_chain_fields_and_log_budget) {
+    auto bytes = readFixture(fixtureName(VideoCodec::H264));
+    RTX_REQUIRE(bytes.has_value());
+    std::unique_ptr<FfmpegDemuxer> demuxer = makeMemoryDemuxer(std::move(*bytes));
+    RTX_REQUIRE(demuxer != nullptr);
+    Result<MediaInfo> opened = demuxer->open("fixture.mkv");
+    RTX_REQUIRE(opened.has_value());
+    PlayerEnhancement gears;  // manual gears, plain bridge: no VSR, no TrueHDR, no interpolation
+    gears.target_fps = 0;
+    gears.truehdr = false;
+    rtx::Logger logger = rtx::makeLogger();
+    Result<std::shared_ptr<PlaybackPipeline>> created = PlaybackPipeline::create(logger, opened.value(), {}, gears, false);
+    if (!created.has_value()) {
+        RTX_SKIP("[SKIP-GPU] event_chain: pipeline unavailable (%s)\n", created.error().message.c_str());
+        return;
+    }
+    std::shared_ptr<PlaybackPipeline> pipeline = std::move(created.value());
+    PlaybackOptions options{Rational{25, 1}, 1.0, 5u, 0, /*enable_audio=*/false, /*null_sink=*/true, 0.0f};
+    Result<std::unique_ptr<MediaPlaybackSession>> session_result =
+        MediaPlaybackSession::create(logger, std::move(demuxer), opened.value(), pipeline->sink(), options);
+    if (!session_result.has_value()) {
+        RTX_SKIP("[SKIP-GPU] event_chain: NVDEC session unavailable (%s)\n", session_result.error().message.c_str());
+        return;
+    }
+    std::unique_ptr<MediaPlaybackSession> session = std::move(session_result.value());
+    pipeline->setHold([player = session.get()](bool on) { player->hold(on); });
+    pipeline->setSessionId(session->sessionId());
+
+    std::mutex log_mutex;
+    std::vector<std::string> pending_lines;
+    setLogCallback(logger, [&](LogLevel, std::string_view message) {
+        std::lock_guard<std::mutex> lock(log_mutex);
+        pending_lines.emplace_back(message);
+    });
+    std::vector<std::string> captured;
+    const auto drain = [&] {
+        std::lock_guard<std::mutex> lock(log_mutex);
+        const std::size_t count = pending_lines.size();
+        for (std::string& line : pending_lines) captured.push_back(std::move(line));
+        pending_lines.clear();
+        return count;
+    };
+    const auto restart_at_end = [&] { if (session->state() == PlaybackState::Ended) (void)session->play(); };
+    const auto wait_for = [&](const std::function<bool()>& done, int milliseconds) {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(milliseconds);
+        while (!done()) {
+            if (std::chrono::steady_clock::now() > deadline) return false;
+            restart_at_end();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return true;
+    };
+    RTX_REQUIRE(session->play().has_value());
+    RTX_REQUIRE(wait_for([&] { return pipeline->framesPresented() >= 5u; }, 8000));
+
+    // pause -> seek -> rebuild (gear change) -> resume
+    session->pause();
+    RTX_REQUIRE(session->seek(kSecond / 2).has_value());
+    (void)drain();
+    const std::size_t rebuild_mark = captured.size();
+    PlayerEnhancement vsr = gears;
+    vsr.vsr_scale = PlayerVsrScale::X1_5;
+    vsr.vsr_quality = 1;
+    pipeline->request(vsr);
+    session->setFrameInterpolation(PlaybackPipeline::interpolationFactor(vsr, opened.value()),
+                                   pipeline->interpolator());
+    // The rebuild runs on the video worker at the next presented frame, so resume first.
+    RTX_REQUIRE(session->play().has_value());
+    RTX_REQUIRE(wait_for([&] { return pipeline->applied().vsr_scale == PlayerVsrScale::X1_5; }, 20000));
+    RTX_REQUIRE(wait_for([&] { return pipeline->framesPresented() >= 10u; }, 8000));
+    (void)drain();
+    const std::size_t rebuild_ev_lines = static_cast<std::size_t>(std::count_if(
+        captured.begin() + static_cast<std::ptrdiff_t>(rebuild_mark), captured.end(),
+        [](const std::string& line) { return line.rfind("ev=", 0) == 0; }));
+    RTX_CHECK(rebuild_ev_lines <= 20u);
+
+    // Steady state at 0.25x speed from the top: the 1 s fixture lasts four seconds, so this
+    // 2 s window has no rebuild and no restart.
+    session->pause();
+    RTX_REQUIRE(session->seek(0).has_value());
+    session->setSpeed(0.25);
+    (void)drain();
+    RTX_REQUIRE(session->play().has_value());
+    std::this_thread::sleep_for(std::chrono::seconds(2));
+    const std::size_t steady_lines = drain();
+    RTX_CHECK(steady_lines <= 6u);
+    setLogCallback(logger, nullptr);
+
+    // A1/A3/A7: parse every captured ev= line.
+    std::size_t stage_lines = 0;
+    std::size_t bridge_lines = 0;
+    std::size_t gear_lines = 0;
+    bool saw_seek_transition = false;
+    bool saw_resume_transition = false;
+    bool saw_build_begin = false;
+    bool saw_build_end = false;
+    bool saw_session_sid = false;
+    int64_t last_bgen = -1;
+    const std::string session_sid = std::to_string(session->sessionId());
+    for (const std::string& line : captured) {
+        if (line.rfind("ev=", 0) != 0) continue;
+        RTX_CHECK(line.size() <= 512u);
+        if (line.rfind("ev=playback.transition", 0) == 0) {
+            RTX_CHECK(eventField(line, "from").has_value());
+            RTX_CHECK(eventField(line, "to").has_value());
+            RTX_CHECK(eventField(line, "reason").has_value());
+            if (eventField(line, "from") == std::optional<std::string>("Paused") &&
+                eventField(line, "to") == std::optional<std::string>("Seeking") &&
+                eventField(line, "reason") == std::optional<std::string>("seek")) {
+                saw_seek_transition = true;
+            }
+            if (eventField(line, "to") == std::optional<std::string>("Playing")) saw_resume_transition = true;
+        } else if (line.rfind("ev=playback.bridge", 0) == 0) {
+            ++bridge_lines;
+            const auto bgen = eventNumber(line, "bgen");
+            RTX_CHECK(bgen.has_value());
+            if (bgen.has_value()) {
+                RTX_CHECK(*bgen >= static_cast<double>(last_bgen));
+                last_bgen = static_cast<int64_t>(*bgen);
+            }
+            if (eventField(line, "sid") == std::optional<std::string>(session_sid)) saw_session_sid = true;
+            const bool end = eventField(line, "phase") == std::optional<std::string>("end");
+            if (end) {
+                const auto ms = eventNumber(line, "ms");
+                RTX_CHECK(ms.has_value());
+                if (ms.has_value()) RTX_CHECK(*ms >= 0.0);
+            }
+            if (eventField(line, "op") == std::optional<std::string>("build")) {
+                if (end) saw_build_end = true;
+                else saw_build_begin = true;
+            }
+        } else if (line.rfind("ev=playback.gear", 0) == 0) {
+            ++gear_lines;
+            RTX_CHECK(eventField(line, "req").has_value());
+            RTX_CHECK(eventField(line, "app").has_value());
+        } else if (line.rfind("ev=playback.fail", 0) == 0) {
+            RTX_CHECK(eventField(line, "err").has_value());
+        } else if (line.rfind("ev=playback.stage", 0) == 0) {
+            ++stage_lines;
+            const auto win_ms = eventNumber(line, "win_ms");
+            RTX_CHECK(win_ms.has_value());
+            if (win_ms.has_value()) {
+                RTX_CHECK(*win_ms > 0.0);
+                const double used = eventNumber(line, "dec_ms").value_or(0.0) +
+                                    eventNumber(line, "pres_ms").value_or(0.0) +
+                                    eventNumber(line, "interp_ms").value_or(0.0);
+                RTX_CHECK(used <= *win_ms + 1.0);
+            }
+            for (const char* key : {"fps", "dec_n", "pres_n", "interp_n", "drop_n", "fail_n"}) {
+                const auto value = eventNumber(line, key);
+                RTX_CHECK(value.has_value());
+                if (value.has_value()) RTX_CHECK(*value >= 0.0);
+            }
+            RTX_CHECK(eventField(line, "zero_reason").has_value());
+        }
+    }
+    RTX_CHECK(stage_lines >= 2u);
+    RTX_CHECK(bridge_lines >= 2u);
+    RTX_CHECK(gear_lines >= 1u);
+    RTX_CHECK(saw_seek_transition);
+    RTX_CHECK(saw_resume_transition);
+    RTX_CHECK(saw_build_begin);
+    RTX_CHECK(saw_build_end);
+    RTX_CHECK(saw_session_sid);
 }

@@ -646,15 +646,22 @@ rtx_shim_decoder_download(RtxDecoder* decoder, const RtxFrameDesc* frame, uint8_
     if (frame->slot_index >= decoder->slots.size()) {
         return RTX_ERR_INVALID_ARGUMENT;
     }
-    const auto& [slot_ptr, slot_pitch, slot_bytes, slot_in_use, slot_evt, slot_pending] =
-        decoder->slots[static_cast<size_t>(frame->slot_index)];
-    (void)slot_bytes; (void)slot_evt; (void)slot_pending;
-    if (!slot_in_use) return RTX_ERR_INVALID_ARGUMENT;
     if (frame->width <= 0 || frame->height <= 0) {
         return RTX_ERR_INVALID_ARGUMENT;
     }
     const size_t sample_bytes = frame->format == RTX_PIXEL_P010 ? 2u : 1u;
     const size_t row_bytes = static_cast<size_t>(frame->width) * sample_bytes;
+    // Descriptor source pitch first (pure validation), then the slot's real pitch.
+    if (!rtxPitchCoversWidth(frame->format, frame->width, frame->pitches[0])) {
+        return RTX_ERR_INVALID_ARGUMENT;
+    }
+    const auto& [slot_ptr, slot_pitch, slot_bytes, slot_in_use, slot_evt, slot_pending] =
+        decoder->slots[static_cast<size_t>(frame->slot_index)];
+    (void)slot_bytes; (void)slot_evt; (void)slot_pending;
+    if (!slot_in_use) return RTX_ERR_INVALID_ARGUMENT;
+    if (slot_pitch < row_bytes) {
+        return RTX_ERR_INVALID_ARGUMENT;
+    }
     if (destination_pitch == 0) {
         destination_pitch = row_bytes;
     }

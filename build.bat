@@ -82,6 +82,8 @@ if errorlevel 1 exit /b 1
 REM ---- 4. Post-build binary & architecture audit gates ----------------------
 "!CMAKE_EXE!" -P "!REPO!\cmake\AuditTypes.cmake"
 if errorlevel 1 exit /b 1
+"!CMAKE_EXE!" -P "!REPO!\cmake\AuditLayers.cmake"
+if errorlevel 1 exit /b 1
 if exist "!BDIR!\CineRTX.exe" (
     "!CMAKE_EXE!" "-DTARGET_BIN=!BDIR!\CineRTX.exe" -P "!REPO!\cmake\AuditImports.cmake"
     if errorlevel 1 exit /b 1

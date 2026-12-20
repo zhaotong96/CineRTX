@@ -14,6 +14,7 @@
 #include <fstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -30,32 +31,45 @@
 
 namespace {
 
-std::string httpRequest(std::uint16_t port, const std::string& request) {
+std::uintptr_t connectRaw(std::uint16_t port) {
     const std::uintptr_t socket = rtx::sys::wsSocket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    if (socket == static_cast<std::uintptr_t>(INVALID_SOCKET)) return {};
+    if (socket == static_cast<std::uintptr_t>(INVALID_SOCKET)) return socket;
     sockaddr_in address{};
     address.sin_family = AF_INET;
     // Byte-order literals avoid htons/htonl, which would statically import ws2_32.
     address.sin_port = static_cast<unsigned short>((port >> 8) | (port << 8));
     address.sin_addr.s_addr = 0x0100007Fu;  // 127.0.0.1
+    if (rtx::sys::wsConnect(socket, &address, static_cast<int>(sizeof address)) != 0) {
+        (void)rtx::sys::wsClosesocket(socket);
+        return static_cast<std::uintptr_t>(INVALID_SOCKET);
+    }
+    return socket;
+}
+
+std::string httpRequest(std::uint16_t port, const std::string& request,
+                        DWORD recv_timeout_ms = 0) {
+    const std::uintptr_t socket = connectRaw(port);
+    if (socket == static_cast<std::uintptr_t>(INVALID_SOCKET)) return {};
+    if (recv_timeout_ms != 0) {
+        (void)rtx::sys::wsSetSockOpt(socket, SOL_SOCKET, SO_RCVTIMEO, &recv_timeout_ms,
+                                    static_cast<int>(sizeof recv_timeout_ms));
+    }
     std::string response;
-    if (rtx::sys::wsConnect(socket, &address, static_cast<int>(sizeof address)) == 0) {
-        (void)rtx::sys::wsSend(socket, request.data(), static_cast<int>(request.size()), 0);
-        std::array<char, 65536> buffer{};
-        for (;;) {
-            const int read = rtx::sys::wsRecv(socket, buffer.data(), static_cast<int>(buffer.size()), 0);
-            if (read <= 0) break;
-            response.append(buffer.data(), static_cast<size_t>(read));
-            if (response.size() > (32u << 20)) break;
-            const std::size_t header_end = response.find("\r\n\r\n");
-            if (header_end == std::string::npos) continue;
-            std::size_t content_length = 0;
-            const std::size_t cl = response.find("Content-Length: ");
-            if (cl != std::string::npos && cl < header_end) {
-                content_length = static_cast<std::size_t>(std::stoull(response.substr(cl + 16)));
-            }
-            if (response.size() >= header_end + 4 + content_length) break;
+    (void)rtx::sys::wsSend(socket, request.data(), static_cast<int>(request.size()), 0);
+    std::array<char, 65536> buffer{};
+    for (;;) {
+        const int read = rtx::sys::wsRecv(socket, buffer.data(), static_cast<int>(buffer.size()), 0);
+        if (read <= 0) break;
+        response.append(buffer.data(), static_cast<size_t>(read));
+        if (response.size() > (32u << 20)) break;
+        const std::size_t header_end = response.find("\r\n\r\n");
+        if (header_end == std::string::npos) continue;
+        std::size_t content_length = 0;
+        const std::size_t cl = response.find("Content-Length: ");
+        if (cl != std::string::npos && cl < header_end) {
+            content_length = static_cast<std::size_t>(std::stoull(response.substr(cl + 16)));
         }
+        if (response.size() >= header_end + 4 + content_length) break;
     }
     (void)rtx::sys::wsClosesocket(socket);
     return response;
@@ -281,6 +295,73 @@ RTX_TEST(webui_server_serves_http_contract) {
                                 "Range: bytes=0-99\r\n"), 206));
         RTX_CHECK(hasStatus(post(port, "/api/player/stop", ""), 200));
         RTX_CHECK(!std::filesystem::exists(player_output));
+        // Failure propagation: a regular file that is not media fails in the demuxer, and the
+        // worker must surface it as exitCode 1 with an error. exitCode is set only when the
+        // worker finishes, so poll for it rather than for running:false (avoids the startup race).
+        const std::filesystem::path garbage =
+            std::filesystem::temp_directory_path() / "cinertx_player_garbage.mp4";
+        {
+            std::ofstream out(garbage, std::ios::binary | std::ios::trunc);
+            out << "not a media file";
+        }
+        RTX_CHECK(hasStatus(post(port, "/api/player/start",
+                                 "{\"input\":" + jsonQuote(garbage.string()) +
+                                     ",\"gears\":{\"interp\":\"off\"}}"), 200));
+        std::string failed;
+        const auto failed_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        while (std::chrono::steady_clock::now() < failed_deadline) {
+            failed = get(port, "/api/player/status");
+            if (failed.find("\"exitCode\":1") != std::string::npos) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
+        RTX_CHECK(failed.find("\"running\":false") != std::string::npos);
+        RTX_CHECK(failed.find("\"exitCode\":1") != std::string::npos);
+        RTX_CHECK(failed.find("demuxer open failed") != std::string::npos);
+        RTX_CHECK(hasStatus(post(port, "/api/player/stop", ""), 200));
+        std::error_code remove_ec;
+        std::filesystem::remove(garbage, remove_ec);
+    }
+
+    // Hardening (W-11): a client that connects and then stalls mid-request is
+    // cut off by the server-side receive timeout instead of pinning a thread.
+    {
+        const std::uintptr_t slow = connectRaw(port);
+        RTX_REQUIRE(slow != static_cast<std::uintptr_t>(INVALID_SOCKET));
+        const std::string partial = "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n";
+        RTX_REQUIRE(rtx::sys::wsSend(slow, partial.data(), static_cast<int>(partial.size()), 0) ==
+                    static_cast<int>(partial.size()));
+        DWORD client_timeout_ms = 10000;  // above the server's receive timeout
+        (void)rtx::sys::wsSetSockOpt(slow, SOL_SOCKET, SO_RCVTIMEO, &client_timeout_ms,
+                                    static_cast<int>(sizeof client_timeout_ms));
+        std::string drained;
+        std::array<char, 4096> buffer{};
+        for (;;) {
+            const int read = rtx::sys::wsRecv(slow, buffer.data(), static_cast<int>(buffer.size()), 0);
+            if (read <= 0) break;
+            drained.append(buffer.data(), static_cast<std::size_t>(read));
+        }
+        (void)rtx::sys::wsClosesocket(slow);
+        RTX_CHECK(drained.find("HTTP/1.1 400") != std::string::npos);
+    }
+
+    // Hardening (W-11): excess connections get 503 and no thread; 64 mirrors kMaxConnections.
+    {
+        constexpr int kConnectionCap = 64;
+        std::vector<std::uintptr_t> held;
+        held.reserve(kConnectionCap);
+        for (int i = 0; i < kConnectionCap; ++i) {
+            const std::uintptr_t hog = connectRaw(port);
+            if (hog == static_cast<std::uintptr_t>(INVALID_SOCKET)) break;
+            held.push_back(hog);
+        }
+        RTX_REQUIRE(held.size() == static_cast<std::size_t>(kConnectionCap));
+        // Let the single accept loop drain the backlog so every held socket is
+        // counted before the probe arrives (accept order is FIFO).
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        const std::string rejected = httpRequest(
+            port, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", 10000);
+        for (const std::uintptr_t hog : held) (void)rtx::sys::wsClosesocket(hog);
+        RTX_CHECK(hasStatus(rejected, 503));
     }
 
     (void)TerminateProcess(process.hProcess, 0);

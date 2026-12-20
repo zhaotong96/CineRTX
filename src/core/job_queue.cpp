@@ -71,12 +71,19 @@ Result<uint64_t> EncoderJobQueue::enqueueJob(
     {
         std::lock_guard<std::mutex> lock(mutex_);
         auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr] = created;
-        (void)jeo;(void)jfi;(void)jfp;(void)jtp;(void)jfps;(void)jel;(void)jem;(void)jfr;
+        (void)jfi;(void)jfp;(void)jtp;(void)jfps;(void)jel;(void)jem;(void)jfr;
         jid = next_job_id_++;
         created_id = jid;
         jin = std::move(inputs);
         jod = std::move(output_dir);
         jprof = profile;
+        // E-2 (ISSUE-034): freeze the explicit output into the job snapshot now.
+        // The worker must never re-derive a path the user chose; auto_output only
+        // governs how the name was discovered, not what executes. A single-input
+        // job has exactly one output file; batch jobs derive one per input.
+        if (jin.size() == 1u && !jprof.output.empty()) {
+            jeo = rtx::str::utf8ToPath(jprof.output);
+        }
         jst = JobStatus::Pending;
         jname = jin.size() == 1
             ? rtx::str::pathToUtf8(jin.front().filename())
@@ -100,10 +107,14 @@ Result<void> EncoderJobQueue::updatePendingJob(
             [job_id](const EncoderJob& j) { return encoderJobId(j) == job_id; });
         if (it == jobs_.end()) return err(ErrorCode::NotFound, "Job not found");
         auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr] = *it;
-        (void)jid;(void)jname;(void)jeo;(void)jod;(void)jfi;(void)jfp;(void)jtp;(void)jfps;(void)jel;(void)jem;(void)jfr;
+        (void)jid;(void)jname;(void)jod;(void)jfi;(void)jfp;(void)jtp;(void)jfps;(void)jel;(void)jem;(void)jfr;
         if (jst != JobStatus::Pending) return err(ErrorCode::State, "Only Pending jobs can be edited");
         jprof = new_profile;
         if (new_inputs.has_value() && !new_inputs->empty()) jin = std::move(*new_inputs);
+        // E-2: keep the frozen explicit output in step with the edited profile.
+        jeo = (jin.size() == 1u && !jprof.output.empty())
+                  ? rtx::str::utf8ToPath(jprof.output)
+                  : std::filesystem::path{};
         snapshot = *it;
     }
     emit(JobQueueEventKind::JobUpdated, snapshot);

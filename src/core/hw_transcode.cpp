@@ -4,6 +4,7 @@
 #include "hw_transcode_internal.h"
 #include "rtx/json.h"
 #include "rtx/param_schema.h"
+#include "rtx/playback_enhance.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -260,7 +261,7 @@ Result<void> NvidiaTranscodeSession::configure(
         report.output_width = target_width_;
         report.output_height = target_height_;
     }
-    const int clamped_nits = std::clamp(options.peak_nits > 0 ? options.peak_nits : 1000, 400, 4000);
+    const int clamped_nits = rtx::playerPeakNitsClamp(options.peak_nits > 0 ? options.peak_nits : 1000);
     auto hdr_bridge_res = configureHdrAndBridge(report, clamped_nits);
     if (!hdr_bridge_res.has_value()) return hdr_bridge_res;
 
@@ -348,7 +349,7 @@ Result<void> NvidiaTranscodeSession::configureDecoder(int source_depth) {
     decoder_config.height = info_.height;
     decoder_config.bit_depth = source_depth;
     decoder_config.output_format = source_depth > 8 ? RTX_PIXEL_P010 : RTX_PIXEL_NV12;
-    decoder_config.clock_rate = 90000;
+    decoder_config.clock_rate = kClockRate90k;
     decoder_config.max_surfaces = 32;
     decoder_config.pool_slots = 16;
     decoder_config.device_index = options_.device_index;

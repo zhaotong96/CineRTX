@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "rtx/i18n.h"
+#include "rtx/types.h"
 
 namespace rtx {
 
@@ -41,6 +42,8 @@ struct PlayerEnhancement {
 
 [[nodiscard]] std::optional<PlayerVsrScale> parsePlayerVsrScale(std::string_view token) noexcept;
 [[nodiscard]] std::optional<PlayerInterp> parsePlayerInterp(std::string_view token) noexcept;
+inline constexpr int32_t kPlayerInterpFactorMin = 2;
+inline constexpr int32_t kPlayerInterpFactorMax = 4;
 [[nodiscard]] bool validPlayerInterpFactor(int32_t factor) noexcept;
 [[nodiscard]] std::string_view playerVsrScaleToken(PlayerVsrScale scale) noexcept;
 [[nodiscard]] std::string_view playerInterpToken(PlayerInterp interp) noexcept;
@@ -85,6 +88,11 @@ using PlayerAutoGear = std::tuple<int32_t, int32_t, bool>;
 // minimum (400 nits: an SDR or unreported display); clamped to the gear maximum (4000 nits).
 [[nodiscard]] std::optional<double> playerPeakNitsFromDisplay(float max_full_frame_luminance,
                                                               float max_luminance) noexcept;
+// Clamp an explicit peak-luminance value into the shared player range.
+[[nodiscard]] constexpr int32_t playerPeakNitsClamp(int32_t nits) noexcept {
+    return nits < kPlayerPeakNitsMin ? kPlayerPeakNitsMin
+                                    : (nits > kPlayerPeakNitsMax ? kPlayerPeakNitsMax : nits);
+}
 
 // `player` object of --schema-json: defaults, labels (i18n StrId names) and option tokens for the gears.
 [[nodiscard]] std::string exportPlayerSchemaJson();

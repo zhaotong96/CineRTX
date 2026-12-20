@@ -90,7 +90,7 @@ cmake --preset windows-msvc-ninja
 # 2. Compile targets (CineRTX.exe, rtx_ngx_bridge.dll, rtx_tests.exe)
 cmake --build --preset windows-msvc-ninja
 
-# 3. Run full unit test suite (165 tests)
+# 3. Run full unit test suite (199 tests)
 ./.vs/build/cmake/windows-msvc-ninja/rtx_tests.exe
 
 # 4. Run Phase 13 native CMake hard audit gates (or simply run .\build.bat)

@@ -505,6 +505,8 @@ rtx::json::Json pipelineSchemaDocument() {
         orders[std::string(name)] = std::move(stages);
     }
     doc["orders"] = std::move(orders);
+    // The tracks are card-order options; the executed order is chosen by the engine at run time.
+    doc["ordersKind"] = "card-track";
     return doc;
 }
 }  // namespace

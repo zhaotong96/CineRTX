@@ -11,6 +11,14 @@ project(CineRTX
     DESCRIPTION "Next-generation pure-GPU video remastering & NLE engine for NVIDIA RTX"
     LANGUAGES CXX)
 
+# C++23 is the language contract, declared once.  CMake maps it to the
+# compiler's supported switch; for MSVC >= 19.29 that is /std:c++latest
+# (Modules/Compiler/MSVC-CXX.cmake), because cl 19.51 does not accept a literal
+# C++23 standard switch.  Never hand-write one here.
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
 file(GLOB_RECURSE _RTX_JUNK_FILES
     RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
     "${CMAKE_CURRENT_SOURCE_DIR}/include/*.bak"
@@ -123,7 +131,10 @@ if(WIN32)
 endif()
 
 if(MSVC)
-    target_compile_options(rtx_project_options INTERFACE /std:c++latest /W4 /WX /permissive- /EHsc /utf-8 /arch:AVX2)
+    # /Brepro removes the compiler and linker timestamps so rebuilds of the
+    # same inputs are byte-identical (see docs/phase17/15 §5.3).
+    target_compile_options(rtx_project_options INTERFACE /Brepro /W4 /WX /permissive- /EHsc /utf-8 /arch:AVX2)
+    add_link_options(/Brepro)
 else()
     target_compile_options(rtx_project_options INTERFACE
         -Wall -Wextra -Wpedantic -Wshadow
@@ -224,7 +235,7 @@ if(WIN32)
     list(APPEND RTX_CORE_SOURCES src/core/wasapi_audio_output.cpp)
 endif()
 
-# Proxy 4: header-only runtime polymorphism behind PlaybackSinkFacade.
+# Proxy 4: header-only runtime polymorphism behind VideoFrameSink.
 # The vendored test suite must stay off even though the top-level CTest already
 # enabled BUILD_TESTING, or the subproject would fetch fmt from the network.
 set(_rtx_build_testing_saved ${BUILD_TESTING})
@@ -301,6 +312,12 @@ set(RTX_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${RTX_GENERATED_DIR}")
 set(RTX_PTX_HEADER "${RTX_GENERATED_DIR}/p010_pack_ptx.h")
 set(RTX_RIFE_PTX_HEADER "${RTX_GENERATED_DIR}/rife_pack_ptx.h")
+# S-9 source-of-truth declaration: the handwritten .ptx files are the controlled
+# source for these CUDA kernels.  The .cu files are reference documentation and
+# are not build inputs (no nvcc on the supported build hosts).  Each digest pins
+# the PTX that is embedded; an unreviewed edit fails the configure step.
+set(RTX_P010_PTX_SHA256 "b017f46c2468fac36fd483dc86cd4b56221abbacd32cb59ffcde20b3ee888f03")
+set(RTX_RIFE_PTX_SHA256 "ea047f880785ecafdfb1773dcddad274471ee230b7eb567d6dbee68af860f643")
 
 add_custom_command(
     OUTPUT "${RTX_PTX_HEADER}"
@@ -308,6 +325,7 @@ add_custom_command(
             "-DINPUT_PTX=${CMAKE_CURRENT_SOURCE_DIR}/src/shim/ngx_bridge/p010_pack.ptx"
             "-DOUTPUT_HEADER=${RTX_PTX_HEADER}"
             "-DVAR_NAME=kP010PackPtx"
+            "-DEXPECTED_SHA256=${RTX_P010_PTX_SHA256}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedPtx.cmake"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/shim/ngx_bridge/p010_pack.ptx"
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedPtx.cmake"
@@ -320,6 +338,7 @@ add_custom_command(
             "-DINPUT_PTX=${CMAKE_CURRENT_SOURCE_DIR}/src/shim/ngx_bridge/rife_pack.ptx"
             "-DOUTPUT_HEADER=${RTX_RIFE_PTX_HEADER}"
             "-DVAR_NAME=kRifePackPtx"
+            "-DEXPECTED_SHA256=${RTX_RIFE_PTX_SHA256}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedPtx.cmake"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/shim/ngx_bridge/rife_pack.ptx"
             "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedPtx.cmake"
@@ -400,7 +419,9 @@ if(WIN32)
         endif()
     endif()
     if(_need_rife_onnx)
-        set(_rife_onnx_url "https://huggingface.co/FuryTMP/RIFE_fp32/resolve/main/RIFE_fp32.onnx")
+        # Immutable revision (main resolved via the Hugging Face API on
+        # 2026-12-18); the SHA-256 check below still guards the content.
+        set(_rife_onnx_url "https://huggingface.co/FuryTMP/RIFE_fp32/resolve/e780e8114e1d574ba285a2450386141c40b0f6eb/RIFE_fp32.onnx")
         message(STATUS "[CineRTX] Provisioning RIFE v4.25 ONNX weights from ${_rife_onnx_url} ...")
         find_program(_rtx_curl_onnx NAMES curl.exe curl)
         if(_rtx_curl_onnx)
@@ -821,6 +842,15 @@ target_include_directories(rtx_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include/shim")
 if(MSVC)
     target_link_options(rtx_tests PRIVATE "/INCREMENTAL:NO")
+    # MSVC reuses the link PDB and bumps its age/signature on every link; the
+    # signature is embedded in the image's debug directory, so otherwise
+    # identical links produce different bytes.  Starting each link with a
+    # fresh PDB (together with /Brepro) makes consecutive builds identical.
+    foreach(_rtx_pdb_target CineRTX rtx_ngx_bridge rtx_tests)
+        add_custom_command(TARGET ${_rtx_pdb_target} PRE_LINK
+            COMMAND "${CMAKE_COMMAND}" -E rm -f "$<TARGET_PDB_FILE:${_rtx_pdb_target}>"
+            VERBATIM)
+    endforeach()
 endif()
 set_target_properties(rtx_tests PROPERTIES
 
@@ -831,6 +861,231 @@ add_test(NAME rtx_unit_tests COMMAND rtx_tests)
 set_tests_properties(rtx_unit_tests PROPERTIES
     WORKING_DIRECTORY "$<TARGET_FILE_DIR:rtx_tests>"
     TIMEOUT 300)
+
+# ---------------------------------------------------------------------------
+# Auditor self-tests (Phase 17 ARCH-02, docs/phase17/14 §5.2).
+#
+# Fixtures are generated with file(WRITE) into the build tree, so they never
+# enter AuditSloc/AuditSpdx/AuditPrivacy/AuditTypes scan sets.  Negative cases
+# assert the expected diagnostic with PASS_REGULAR_EXPRESSION; WILL_FAIL is
+# deliberately not combined with it (that would invert a matching case back
+# into a failure).
+# ---------------------------------------------------------------------------
+set(_RTX_AUDIT_SELFTEST_DIR "${CMAKE_BINARY_DIR}/audit-selftest")
+
+# -- AuditTypes: positive (justified type + alias inventory) -----------------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/types/positive")
+file(MAKE_DIRECTORY "${_case}/include")
+file(WRITE "${_case}/include/sample.h"
+"// @rtx-type-justification
+// Category: Domain-Model
+// Why-Std-Fails: self-test needs one named type with its own reason
+// Invariant: the type name is never empty
+struct SelfTestType {};
+using SelfTestTuple = std::tuple<int, float>;
+")
+add_test(NAME audit_types_positive
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditTypes.cmake")
+add_test(NAME audit_types_inventory_report_only
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditTypes.cmake")
+set_tests_properties(audit_types_inventory_report_only PROPERTIES
+    PASS_REGULAR_EXPRESSION "aliases: tuple=1 variant=0 pair=0 function=0")
+
+# -- AuditTypes: negative (missing justification must still fail) ------------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/types/negative")
+file(MAKE_DIRECTORY "${_case}/include")
+file(WRITE "${_case}/include/bad.h" "struct MissingJustification {};
+")
+add_test(NAME audit_types_negative
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditTypes.cmake")
+set_tests_properties(audit_types_negative PROPERTIES
+    PASS_REGULAR_EXPRESSION "rtx-type-justification")
+
+# -- AuditTypes: anonymous aggregate typedef guard ---------------------------
+set(_case "${CMAKE_SOURCE_DIR}/tests/audit_fixtures/typedef/tagged")
+add_test(NAME audit_types_typedef_tagged
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditTypes.cmake")
+
+set(_case "${CMAKE_SOURCE_DIR}/tests/audit_fixtures/typedef/anonymous")
+add_test(NAME audit_types_typedef_anonymous
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditTypes.cmake")
+set_tests_properties(audit_types_typedef_anonymous PROPERTIES
+    PASS_REGULAR_EXPRESSION "anonymous aggregate typedef")
+
+# -- AuditGlobals: fixture-based positive/negative ----------------------------
+set(_case "${CMAKE_SOURCE_DIR}/tests/audit_fixtures/globals/clean")
+add_test(NAME audit_globals_clean
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditGlobals.cmake")
+
+set(_case "${CMAKE_SOURCE_DIR}/tests/audit_fixtures/globals/violation")
+add_test(NAME audit_globals_violation
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditGlobals.cmake")
+set_tests_properties(audit_globals_violation PROPERTIES
+    PASS_REGULAR_EXPRESSION "unallowlisted mutable global")
+
+# -- AuditSloc: `#` lines are preprocessor, not comments ----------------------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/sloc/preproc")
+file(MAKE_DIRECTORY "${_case}/src")
+file(WRITE "${_case}/src/sample.cpp" "#include <vector>
+// line comment
+int value = 0;
+")
+add_test(NAME audit_sloc_preproc
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditSloc.cmake")
+set_tests_properties(audit_sloc_preproc PROPERTIES
+    PASS_REGULAR_EXPRESSION "Preprocessor Lines: *1 ")
+add_test(NAME audit_sloc_preproc_not_comment
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditSloc.cmake")
+set_tests_properties(audit_sloc_preproc_not_comment PROPERTIES
+    PASS_REGULAR_EXPRESSION "Semantic Comments: *1 ")
+
+# -- AuditSloc: a block comment opened after code is tracked ------------------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/sloc/block-comment")
+file(MAKE_DIRECTORY "${_case}/src")
+file(WRITE "${_case}/src/block.cpp" "int a; /* open
+continued
+*/
+int b;
+")
+add_test(NAME audit_sloc_block_comment
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditSloc.cmake")
+set_tests_properties(audit_sloc_block_comment PROPERTIES
+    PASS_REGULAR_EXPRESSION "Pure SLOC \\(Full Repo\\): *2 ")
+
+# -- AuditGlobals: positive (no mutable state) --------------------------------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/globals/positive")
+file(MAKE_DIRECTORY "${_case}/src")
+file(WRITE "${_case}/src/clean.cpp" "int add(int a, int b) { return a + b; }
+")
+add_test(NAME audit_globals_positive
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditGlobals.cmake")
+
+# -- AuditGlobals: negative (unallowlisted namespace-scope global) ------------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/globals/unlisted")
+file(MAKE_DIRECTORY "${_case}/src")
+file(WRITE "${_case}/src/unlisted.cpp" "int g_state = 0;
+")
+add_test(NAME audit_globals_unlisted
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditGlobals.cmake")
+set_tests_properties(audit_globals_unlisted PROPERTIES
+    PASS_REGULAR_EXPRESSION "unallowlisted")
+
+# -- AuditGlobals: negative (function-local thread_local is static state) ----
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/globals/thread-local")
+file(MAKE_DIRECTORY "${_case}/src")
+file(WRITE "${_case}/src/thread_local.cpp" "void f() {
+    thread_local int tls_state = 0;
+}
+")
+add_test(NAME audit_globals_thread_local
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditGlobals.cmake")
+set_tests_properties(audit_globals_thread_local PROPERTIES
+    PASS_REGULAR_EXPRESSION "static-local")
+
+# -- AuditGlobals: negative (constructor arguments are not a parameter list) --
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/globals/static-ctor")
+file(MAKE_DIRECTORY "${_case}/src")
+file(WRITE "${_case}/src/static_ctor.cpp" "struct Foo { Foo(int); };
+void f() {
+    static Foo instance(42);
+}
+")
+add_test(NAME audit_globals_static_ctor
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditGlobals.cmake")
+set_tests_properties(audit_globals_static_ctor PROPERTIES
+    PASS_REGULAR_EXPRESSION "static-local")
+
+# -- AuditGlobals: negative (seeding a registered file exceeds its pin) ------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/globals/seeded-registered")
+file(MAKE_DIRECTORY "${_case}/src/shim/ngx_bridge")
+file(READ "${CMAKE_SOURCE_DIR}/src/shim/ngx_bridge/p010_pack_runtime.cpp" _seeded_source)
+file(WRITE "${_case}/src/shim/ngx_bridge/p010_pack_runtime.cpp" "${_seeded_source}
+bool g_new_flag = false;
+")
+add_test(NAME audit_globals_seeded_registered_file
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditGlobals.cmake")
+set_tests_properties(audit_globals_seeded_registered_file PROPERTIES
+    PASS_REGULAR_EXPRESSION "pinned")
+
+# -- AuditLayers: positive (current tree respects the L4/L3/L1 boundaries) ---
+add_test(NAME audit_layers_positive
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${CMAKE_SOURCE_DIR}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditLayers.cmake")
+
+# -- AuditLayers: negative (L4 relative include crosses gui -> web) -----------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/layers/r1-relative")
+file(MAKE_DIRECTORY "${_case}/src/gui" "${_case}/src/web")
+file(WRITE "${_case}/src/web/b.h" "")
+file(WRITE "${_case}/src/gui/a.h" "#include \"../web/b.h\"
+")
+add_test(NAME audit_layers_r1_relative
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditLayers.cmake")
+set_tests_properties(audit_layers_r1_relative PROPERTIES
+    PASS_REGULAR_EXPRESSION "L4 gui includes L4 web")
+
+# -- AuditLayers: negative (L4 include-dir form crosses cli -> web) -----------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/layers/r1-include-dir")
+file(MAKE_DIRECTORY "${_case}/src/cli" "${_case}/src/web")
+file(WRITE "${_case}/src/web/b.h" "")
+file(WRITE "${_case}/src/cli/a.cpp" "#include <web/b.h>
+")
+add_test(NAME audit_layers_r1_include_dir
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditLayers.cmake")
+set_tests_properties(audit_layers_r1_include_dir PROPERTIES
+    PASS_REGULAR_EXPRESSION "L4 cli includes L4 web")
+
+# -- AuditLayers: negative (L1 shim reaches up into L4 gui) -------------------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/layers/r1-low-to-l4")
+file(MAKE_DIRECTORY "${_case}/src/shim" "${_case}/src/gui")
+file(WRITE "${_case}/src/gui/z.h" "")
+file(WRITE "${_case}/src/shim/y.cpp" "#include <gui/z.h>
+")
+add_test(NAME audit_layers_r1_low_to_l4
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditLayers.cmake")
+set_tests_properties(audit_layers_r1_low_to_l4 PROPERTIES
+    PASS_REGULAR_EXPRESSION "shim includes L4 gui")
+
+# -- AuditLayers: negative (public include/rtx header includes src/) ----------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/layers/r2-public-to-src")
+file(MAKE_DIRECTORY "${_case}/include/rtx" "${_case}/src/core")
+file(WRITE "${_case}/src/core/impl.h" "")
+file(WRITE "${_case}/include/rtx/pub.h" "#include <core/impl.h>
+")
+add_test(NAME audit_layers_r2_public_to_src
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditLayers.cmake")
+set_tests_properties(audit_layers_r2_public_to_src PROPERTIES
+    PASS_REGULAR_EXPRESSION "R2 include/rtx -> src: FAIL")
+
+# -- AuditLayers: negative (C ABI header includes a C++ header) ---------------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/layers/r3-c-abi")
+file(MAKE_DIRECTORY "${_case}/include/shim")
+file(WRITE "${_case}/include/shim/rtx_shim_abi.h" "#include <string>
+")
+add_test(NAME audit_layers_r3_c_abi
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditLayers.cmake")
+set_tests_properties(audit_layers_r3_c_abi PROPERTIES
+    PASS_REGULAR_EXPRESSION "R3 C ABI headers include/shim: FAIL")
+
+# -- AuditLayers: negative (new windows.h owner in include/rtx) ---------------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/layers/r4-windows")
+file(MAKE_DIRECTORY "${_case}/include/rtx")
+file(WRITE "${_case}/include/rtx/new_owner.h" "#include <windows.h>
+")
+add_test(NAME audit_layers_r4_windows
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditLayers.cmake")
+set_tests_properties(audit_layers_r4_windows PROPERTIES
+    PASS_REGULAR_EXPRESSION "R4 windows.h owners in include/rtx: FAIL")
+
+# -- AuditLayers: negative (same basename in two dirs is ambiguous) -----------
+set(_case "${_RTX_AUDIT_SELFTEST_DIR}/layers/ambiguous")
+file(MAKE_DIRECTORY "${_case}/src/gui" "${_case}/src/core" "${_case}/src/io")
+file(WRITE "${_case}/src/core/dup.h" "")
+file(WRITE "${_case}/src/io/dup.h" "")
+file(WRITE "${_case}/src/gui/x.cpp" "#include \"dup.h\"
+")
+add_test(NAME audit_layers_ambiguous
+    COMMAND "${CMAKE_COMMAND}" "-DROOT=${_case}" -P "${CMAKE_SOURCE_DIR}/cmake/AuditLayers.cmake")
+set_tests_properties(audit_layers_ambiguous PROPERTIES
+    PASS_REGULAR_EXPRESSION "ambiguous include")
 
 install(TARGETS CineRTX rtx_ngx_bridge RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 if(RTX_NGX_VSR_DLL AND EXISTS "${RTX_NGX_VSR_DLL}")
