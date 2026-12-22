@@ -13,6 +13,8 @@
 #
 # Hard cap: total justified named types across include/ and src/ MUST be <= 35.
 
+cmake_minimum_required(VERSION 3.25)
+
 set(RTX_AUDIT_ROOT "${CMAKE_CURRENT_LIST_DIR}/..")
 if(DEFINED ROOT AND NOT "${ROOT}" STREQUAL "")
     get_filename_component(RTX_AUDIT_ROOT "${ROOT}" ABSOLUTE)

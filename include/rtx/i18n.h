@@ -311,6 +311,30 @@ enum class StrId : uint32_t {
     PipelineRejectUnknownStage,
     PipelineRejectColorOrder,
 
+    // Phase 18 (P18-T16): WebUI DOM labels without a shared semantic StrId.
+    WuiBtnQueueDeselect,
+    WuiFsSelectAll,
+    WuiInspectorDraft,
+    WuiInspectorEditingPrefix,
+    WuiInspectorReadonlyPrefix,
+    WuiGroupIo,
+    WuiGroupVsrFruc,
+    WuiNleEffectsTitle,
+    WuiPlayerPlaceholder,
+    WuiPresetCpuMasterName,
+    WuiQueueEmptyTitle,
+    WuiWarnRemoveRunning,
+    WuiBtnQueueClear,
+    WuiNavEncoder,
+    WuiNavPlayer,
+    WuiNavNle,
+    WuiFxVsr,
+    WuiFxVsrTag,
+    WuiFxHdr,
+    WuiFxHdrTag,
+    WuiFxFruc,
+    WuiFxFrucTag,
+
     Count
 };
 
@@ -359,9 +383,6 @@ std::string trForLanguage(Language language, StrId id);
 // Convenience for diagnostics & WebUI binding: stable identifier of an enumerator.
 const char* strIdName(StrId id) noexcept;
 std::string_view strIdNameView(StrId id) noexcept;
-
-// Maps an engine error code onto the localised message.
-StrId strIdForError(ErrorCode code) noexcept;
 
 // Exports the complete bilingual dictionary {"en":{...},"zh":{...}} as JSON
 // so WebUI and external tools never duplicate translations.

@@ -226,13 +226,19 @@ set(RTX_CORE_SOURCES
     src/core/playback_pipeline.cpp
     src/core/playback_session_audio.cpp
     src/io/ffmpeg_io.cpp
+    src/io/ffmpeg_audio_transcode.cpp
+    src/io/ffmpeg_codec_map.cpp
+    src/io/ffmpeg_demuxer.cpp
+    src/io/ffmpeg_muxer.cpp
     src/io/memory_avio.cpp
     src/io/msvc_compat_mt.cpp
     src/io/bitstream.cpp
     src/io/cpu_video_encoder.cpp)
 
 if(WIN32)
-    list(APPEND RTX_CORE_SOURCES src/core/wasapi_audio_output.cpp)
+    list(APPEND RTX_CORE_SOURCES
+        src/core/wasapi_audio_output.cpp
+        src/core/instance.cpp)
 endif()
 
 # Proxy 4: header-only runtime polymorphism behind VideoFrameSink.
@@ -250,6 +256,13 @@ add_subdirectory(third_party/magic_enum EXCLUDE_FROM_ALL)
 target_link_libraries(rtx_project_options INTERFACE magic_enum::magic_enum)
 
 add_subdirectory(third_party/json EXCLUDE_FROM_ALL)
+
+# Header-only HTTP/SSE transport for the embedded WebUI (webui_server.cpp).
+# SYSTEM keeps its warnings out of our /W4 /WX build; the tree is a pinned
+# submodule, never add_subdirectory()'d.
+add_library(cpp_httplib INTERFACE)
+target_include_directories(cpp_httplib SYSTEM INTERFACE
+    "${CMAKE_SOURCE_DIR}/third_party/cpp-httplib")
 
 if(WIN32 AND NOT MSVC)
     # Every shipped binary links its C++ runtime statically: a foreign
@@ -287,7 +300,6 @@ add_library(rtx_shim_static STATIC
     ${RTX_SHIM_SOURCES}
     src/shim/loader/nv_shim_static_table.cpp)
 add_library(rtx::shim_static ALIAS rtx_shim_static)
-add_library(rtx::shim ALIAS rtx_shim_static)
 target_link_libraries(rtx_shim_static PRIVATE rtx_project_options)
 if(CMAKE_DL_LIBS)
     target_link_libraries(rtx_shim_static PRIVATE ${CMAKE_DL_LIBS})
@@ -465,7 +477,7 @@ if(WIN32)
             message(STATUS "[CineRTX] Offline/CI host without RIFE ONNX mirror access; runtime will probe local models/ or synthesize when unlocked.")
         endif()
     endif()
-    foreach(_eng rife_v4.25_ultra.engine rife_v4.25_wide.engine rife_v4.25_square.engine rife_v4.25_tall.engine rife_v4.25.engine)
+    foreach(_eng rife_v4.25_ultra.engine rife_v4.25_wide.engine rife_v4.25_square.engine rife_v4.25_tall.engine)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/models/${_eng}" AND NOT EXISTS "${RTX_EXTERNAL_MODELS_DIR}/${_eng}")
             file(SIZE "${CMAKE_CURRENT_SOURCE_DIR}/models/${_eng}" _src_eng_sz)
             if(_src_eng_sz GREATER_EQUAL 5242880 AND _src_eng_sz LESS 33554432)
@@ -622,17 +634,31 @@ endif()
 if(WIN32)
     set(RTX_CINERTX_SOURCES
         src/gui/rtx_gui.cpp
+        src/gui/rtx_gui_commands.cpp
+        src/gui/rtx_gui_dialogs.cpp
+        src/gui/rtx_gui_layout.cpp
         src/gui/preview_viewport.cpp
         src/gui/ui_node.cpp
         src/gui/workstation_canvas.cpp
+        src/gui/workstation_canvas_paint.cpp
+        src/gui/workstation_controls.cpp
+        src/gui/workstation_nle.cpp
+        src/gui/workstation_playback.cpp
         src/gui/file_association.cpp
         src/web/webui_server.cpp
+        src/web/webui_state.cpp
+        src/web/webui_jobs.cpp
+        src/web/webui_player.cpp
         src/cli/main.cpp
+        src/cli/cli_options.cpp
+        src/cli/cli_commands.cpp
         src/cli/playback_cli.cpp
         src/cli/shim_probe.cpp)
 else()
     set(RTX_CINERTX_SOURCES
         src/cli/main.cpp
+        src/cli/cli_options.cpp
+        src/cli/cli_commands.cpp
         src/cli/main_entry.cpp
         src/cli/playback_cli.cpp
         src/cli/shim_probe.cpp)
@@ -645,6 +671,11 @@ if(WIN32)
     target_include_directories(CineRTX PRIVATE "${RTX_GENERATED_DIR}")
 endif()
 target_link_libraries(CineRTX PRIVATE rtx_core)
+if(WIN32)
+    # cpp-httplib is the WebUI transport; ws2_32 is the approved static import
+    # (owner decision A, SPEC §4.3).
+    target_link_libraries(CineRTX PRIVATE cpp_httplib ws2_32)
+endif()
 if(WIN32 AND NOT MSVC)
     # MSVC-built static dependencies (FFmpeg static archives) reference the
     # MSVC CRT security/stack helpers; the shim below provides them for MinGW.
@@ -653,7 +684,7 @@ if(WIN32 AND NOT MSVC)
 endif()
 # src/cli/shim_probe.cpp serializes its probe documents through rtx/json.h.
 target_link_libraries(CineRTX PRIVATE nlohmann_json::nlohmann_json)
-# Wave D-1/D-3 (80_ Task D-1/D-3): gdi32.dll & user32.dll dynamically loaded via rtx::sys on GUI entry -> Static IAT == 1 (kernel32.dll only).
+# Wave D-1/D-3 (80_ Task D-1/D-3): gdi32.dll & user32.dll dynamically loaded via rtx::sys on GUI entry. The WebUI transport (cpp-httplib) is the one approved Winsock exception: Static IAT == 2 (kernel32.dll, ws2_32.dll; SPEC §4.3).
 if(CMAKE_DL_LIBS)
     target_link_libraries(CineRTX PRIVATE ${CMAKE_DL_LIBS})
 endif()
@@ -709,7 +740,7 @@ if(WIN32)
     if(EXISTS "${RTX_EXTERNAL_MODELS_DIR}/rife_v4.25.onnx")
         list(APPEND _rtx_model_files "${RTX_EXTERNAL_MODELS_DIR}/rife_v4.25.onnx")
     endif()
-    foreach(_eng rife_v4.25_ultra.engine rife_v4.25_wide.engine rife_v4.25_square.engine rife_v4.25_tall.engine rife_v4.25.engine)
+    foreach(_eng rife_v4.25_ultra.engine rife_v4.25_wide.engine rife_v4.25_square.engine rife_v4.25_tall.engine)
         if(EXISTS "${RTX_EXTERNAL_MODELS_DIR}/${_eng}")
             list(APPEND _rtx_model_files "${RTX_EXTERNAL_MODELS_DIR}/${_eng}")
         endif()
@@ -773,24 +804,29 @@ endif()
 set(RTX_TEST_SOURCES
     tests/test_flicks_timebase.cpp
     tests/test_fuzz_resilience.cpp
-    tests/test_gui_workstation.cpp
+    tests/test_gui_workstation_player_pipeline.cpp
+    tests/test_gui_workstation_ui_queue.cpp
     tests/test_hdr.cpp
     tests/test_i18n.cpp
     tests/test_io.cpp
     tests/test_json.cpp
     tests/test_lut3d.cpp
     tests/test_main.cpp
-    tests/test_rife.cpp
+    tests/test_rife_core.cpp
+    tests/test_rife_engine.cpp
     tests/test_shim.cpp
     tests/test_types.cpp
     tests/test_raii_retirement.cpp
     tests/test_param_schema_reflection.cpp
     tests/test_flicks_semantics.cpp
-    tests/test_playback_session.cpp
+    tests/test_playback_session_core.cpp
+    tests/test_playback_session_lifecycle.cpp
+    tests/test_playback_session_runtime.cpp
     tests/test_nle_vertical_slice.cpp
     tests/test_audio_mixer_avx2.cpp
     tests/test_geometry.cpp
     tests/test_webui_server.cpp
+    tests/test_instance.cpp
     tests/test_rife_scale05.cpp)
 
 add_executable(rtx_tests ${RTX_TEST_SOURCES}

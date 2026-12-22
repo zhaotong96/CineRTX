@@ -267,7 +267,7 @@ enum class PlaybackState : uint8_t { Idle = 0, Playing = 1, Paused = 2, Seeking 
 // Tuple: (fps, speed, prefetch_depth, device_idx, enable_audio, null_sink, audio_gain)
 using PlaybackOptions = std::tuple<Rational, double, uint32_t, int, bool, bool, float>;
 [[nodiscard]] inline PlaybackOptions defaultPlaybackOptions() noexcept {
-    return {Rational{24, 1}, 1.0, 5u, 0, true, false, 1.0f};
+    return {kFps24, 1.0, 5u, 0, true, false, 1.0f};
 }
 
 // Why an interpolation request did not produce frames. Produced is the expected value, so it never

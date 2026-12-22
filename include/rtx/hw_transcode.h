@@ -75,7 +75,7 @@ struct HwTranscodeOptions {
 
 // Frame-rate up-conversion (FRUC) options (defaults to 60fps hardware optical flow).
     bool fruc_enabled = true;
-    Rational target_fps{60, 1};  // Default 60 FPS target
+    Rational target_fps = kFps60;  // Default 60 FPS target
     std::filesystem::path rife_engine_path;  // Route B: TensorRT RIFE (.engine)
     bool rife_engine_auto = false;           // true: pick the engine by real source dimensions at run time
 
@@ -260,6 +260,17 @@ namespace detail {
     return detail::buildPipelinePlan(opts, vsr_first, true, src_w, src_h, dst_w, dst_h);
 }
 
+// Single predicate for "the RIFE route is requested": FRUC enabled with a
+// configured TensorRT engine.
+[[nodiscard]] inline bool rifeRouteRequested(const HwTranscodeOptions& opts) noexcept {
+    return opts.fruc_enabled && !opts.rife_engine_path.empty();
+}
+
+// True exactly when the requested VSR-first order is overridden to FG-first.
+[[nodiscard]] inline bool rifeOverridesOrder(const HwTranscodeOptions& opts) noexcept {
+    return opts.vsr_before_fg && rifeRouteRequested(opts);
+}
+
 // Phase 14 (P-13): pipeline card editor model, shared by the Win32 GUI and the
 // WebUI (exported through --schema-json).  The track always has six cards;
 // only the two AI stages can exchange places, Decode/Encode are endpoints and
@@ -278,15 +289,32 @@ inline constexpr std::size_t kPipelineCardCount = 6;
     return "unknown";
 }
 
+namespace detail {
+
+// Shared card-track builder: vsr_first selects the AI card order.
+[[nodiscard]] inline std::array<PipelineStage, kPipelineCardCount> buildPipelineCardTrack(
+    bool vsr_first) noexcept {
+    const PipelineStage first = vsr_first ? PipelineStage::Vsr : PipelineStage::Fruc;
+    const PipelineStage second = vsr_first ? PipelineStage::Fruc : PipelineStage::Vsr;
+    return {PipelineStage::Decode, first, second, PipelineStage::TrueHdr,
+            PipelineStage::Lut3D, PipelineStage::Encode};
+}
+
+}  // namespace detail
+
 // Requested card order: Decode, the AI stages in `vsr_before_fg` order,
 // TrueHDR, 3D LUT, Encode.  Disabled stages keep their card; the executable
 // plan simply omits them.
 [[nodiscard]] inline std::array<PipelineStage, kPipelineCardCount> pipelineCardTrack(
     const HwTranscodeOptions& opts) noexcept {
-    const PipelineStage first = opts.vsr_before_fg ? PipelineStage::Vsr : PipelineStage::Fruc;
-    const PipelineStage second = opts.vsr_before_fg ? PipelineStage::Fruc : PipelineStage::Vsr;
-    return {PipelineStage::Decode, first, second, PipelineStage::TrueHdr,
-            PipelineStage::Lut3D, PipelineStage::Encode};
+    return detail::buildPipelineCardTrack(opts.vsr_before_fg);
+}
+
+// Executed card order: mirrors effectivePipelinePlan -- the RIFE route forces
+// the AI pair to FG-first, so the displayed track follows execution.
+[[nodiscard]] inline std::array<PipelineStage, kPipelineCardCount> executedPipelineCardTrack(
+    const HwTranscodeOptions& opts) noexcept {
+    return detail::buildPipelineCardTrack(opts.vsr_before_fg && !rifeRouteRequested(opts));
 }
 
 // Stable reject-reason tokens; the UI layer maps them to localised text.

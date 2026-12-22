@@ -147,54 +147,39 @@
       <!-- Left: Presets -->
       <aside class="enc-presets glass-panel" id="panel-presets">
         <div class="panel-header">
-          <h2 class="panel-title" data-i18n="WuiPresetsTitle"></h2>
+          <h2 class="panel-title" data-i18n="GuiPresetsTitle"></h2>
           <span class="badge-glow">PRESETS</span>
         </div>
         <div class="preset-list" id="preset-list">
-          <button type="button" class="preset-card active" data-preset="master"
-                  data-codec="av1" data-preset-level="5" data-rate-control="cq" data-qp="22"
-                  data-resolution="4k" data-vsr-enabled="true" data-vsr-quality="4"
-                  data-fps-mode="60-nvofa" data-pipeline-order="vsr-first" data-peak-nits="1000">
+          <button type="button" class="preset-card active" data-preset="master">
             <div class="preset-icon-wrap"><span class="preset-icon">★</span></div>
             <div class="preset-text">
-              <span class="preset-name" data-i18n="WuiPresetMasterName"></span>
+              <span class="preset-name" data-i18n="GuiPresetMaster"></span>
               <span class="preset-meta">AV1 CQ22 / 4K / NVOFA 60</span>
             </div>
           </button>
-          <button type="button" class="preset-card" data-preset="rife"
-                  data-codec="av1" data-preset-level="6" data-rate-control="cq" data-qp="20"
-                  data-resolution="4k" data-vsr-enabled="true" data-vsr-quality="4"
-                  data-fps-mode="60-rife" data-pipeline-order="vsr-first" data-peak-nits="1000">
+          <button type="button" class="preset-card" data-preset="rife">
             <div class="preset-icon-wrap"><span class="preset-icon">◆</span></div>
             <div class="preset-text">
-              <span class="preset-name" data-i18n="WuiPresetRifeName"></span>
+              <span class="preset-name" data-i18n="GuiPresetRife"></span>
               <span class="preset-meta">RIFE v4.25 · VSR->FG · CQ20</span>
             </div>
           </button>
-          <button type="button" class="preset-card" data-preset="esports"
-                  data-codec="av1" data-preset-level="4" data-rate-control="cq" data-qp="22"
-                  data-resolution="4k" data-vsr-enabled="true" data-vsr-quality="4"
-                  data-fps-mode="120-nvofa" data-pipeline-order="vsr-first" data-peak-nits="1000">
+          <button type="button" class="preset-card" data-preset="esports">
             <div class="preset-icon-wrap"><span class="preset-icon">⚡</span></div>
             <div class="preset-text">
-              <span class="preset-name" data-i18n="WuiPresetEsportsName"></span>
+              <span class="preset-name" data-i18n="GuiPresetEsports"></span>
               <span class="preset-meta">120 FPS · VSR->FG</span>
             </div>
           </button>
-          <button type="button" class="preset-card" data-preset="compat"
-                  data-codec="hevc" data-preset-level="5" data-rate-control="cq" data-qp="22"
-                  data-resolution="2k" data-vsr-enabled="true" data-vsr-quality="3"
-                  data-fps-mode="60-nvofa" data-pipeline-order="vsr-first" data-peak-nits="1000">
+          <button type="button" class="preset-card" data-preset="compat">
             <div class="preset-icon-wrap"><span class="preset-icon">🎬</span></div>
             <div class="preset-text">
-              <span class="preset-name" data-i18n="WuiPresetCompatName"></span>
+              <span class="preset-name" data-i18n="GuiPresetCompat"></span>
               <span class="preset-meta">HEVC Main10 CQ22 / 2K / VSR L3</span>
             </div>
           </button>
-          <button type="button" class="preset-card" data-preset="cpu-master"
-                  data-codec="av1_cpu" data-preset-level="5" data-rate-control="crf" data-qp="20"
-                  data-resolution="native" data-vsr-enabled="false" data-vsr-quality="4"
-                  data-fps-mode="original" data-pipeline-order="vsr-first" data-peak-nits="1000">
+          <button type="button" class="preset-card" data-preset="cpu-master">
             <div class="preset-icon-wrap"><span class="preset-icon">🎞</span></div>
             <div class="preset-text">
               <span class="preset-name" data-i18n="WuiPresetCpuMasterName"></span>
@@ -208,12 +193,12 @@
       <div class="enc-center">
         <section class="glass-panel" id="panel-queue">
           <div class="panel-header">
-            <h2 class="panel-title" data-i18n="WuiQueueTitle"></h2>
+            <h2 class="panel-title" data-i18n="GuiQueueTitle"></h2>
             <span class="badge-glow">BATCH QUEUE</span>
           </div>
           <div class="queue-toolbar">
             <button id="btn-queue-add" class="btn btn-sm btn-ghost" data-i18n="BtnQueueAdd">+ </button>
-            <button id="btn-queue-import" class="btn btn-sm btn-ghost" data-browse="queue.pendingImport" data-browse-mode="queue-import" data-i18n="WuiBtnBatchImport"></button>
+            <button id="btn-queue-import" class="btn btn-sm btn-ghost" data-browse="queue.pendingImport" data-browse-mode="queue-import" data-i18n="GuiQueueAdd"></button>
             <button id="btn-queue-up" class="btn btn-sm btn-ghost" data-i18n="BtnQueueUp">↑ </button>
             <button id="btn-queue-down" class="btn btn-sm btn-ghost" data-i18n="BtnQueueDown">↓ </button>
             <button id="btn-queue-remove" class="btn btn-sm btn-ghost" data-i18n="BtnQueueRemove">- </button>
@@ -228,12 +213,12 @@
             <table class="queue-table">
               <thead><tr>
                 <th>STATUS</th>
-                <th data-i18n="WuiColInput"></th>
-                <th data-i18n="WuiColPreset"></th>
-                <th data-i18n="WuiColFruc">FRUC</th>
-                <th data-i18n="WuiColHdr"></th>
-                <th data-i18n="WuiColOutput"></th>
-                <th data-i18n="WuiColProgress"></th>
+                <th data-i18n="ParamInput"></th>
+                <th data-i18n="ParamPreset"></th>
+                <th data-i18n="StatusFrucEngine">FRUC</th>
+                <th data-i18n="ParamTrueHdr"></th>
+                <th data-i18n="ParamOutput"></th>
+                <th data-i18n="ProgressLabel"></th>
               </tr></thead>
               <tbody id="queue-body"></tbody>
             </table>
@@ -244,7 +229,7 @@
                 </svg>
               </div>
               <p data-i18n="WuiQueueEmptyTitle"></p>
-              <span data-i18n="WuiQueueEmptyHint"></span>
+              <span data-i18n="ButtonDropFirst"></span>
             </div>
           </div>
           <div class="queue-footer">
@@ -264,7 +249,7 @@
           <div class="telemetry-grid">
             <div class="tele-card">
               <div class="ab-viewport" id="encoder-ab">
-                <div class="ab-fallback" data-i18n="WuiAbViewport"></div>
+                <div class="ab-fallback" data-i18n="ViewportTitle"></div>
                 <img id="sdr-proxy-preview" alt="SDR Proxy Preview" style="display:none;width:100%;height:100%;object-fit:contain;" />
                 <video id="encoder-video" muted playsinline preload="metadata"></video>
                 <span class="ab-label left">ORIGINAL</span>
@@ -303,7 +288,7 @@
             <div class="param-row"><label for="ctl-output" data-i18n="ParamOutput"></label><div class="param-input-wrap"><input id="ctl-output" type="text" spellcheck="false" data-bind="profile.output"><button class="btn-icon" data-browse="profile.output" data-i18n="BtnBrowse"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div>
           </div>
           <div class="param-group">
-            <div class="param-group-title" data-i18n="WuiGroupEncoder"></div>
+            <div class="param-group-title" data-i18n="WuiEngine"></div>
             <div class="param-grid">
               <div class="param-cell"><label for="ctl-codec" data-i18n="ParamCodec"></label><select id="ctl-codec" data-bind="profile.codec"><option value="av1" data-i18n="OptCodecAv1">AV1 10-bit (NVENC)</option><option value="hevc" data-i18n="OptCodecHevc">HEVC Main10 (NVENC)</option><option value="av1_cpu" data-i18n="OptCodecAv1Cpu">AV1 10-bit CPU (libsvtav1)</option></select></div>
               <div class="param-cell"><label for="ctl-preset" data-i18n="ParamPreset"></label><select id="ctl-preset" data-bind="profile.preset" data-type="number"><option value="1" data-i18n="OptPresetP1"></option><option value="2" data-i18n="OptPresetP2"></option><option value="3" data-i18n="OptPresetP3"></option><option value="4" data-i18n="OptPresetP4"></option><option value="5" data-i18n="OptPresetP5"></option><option value="6" data-i18n="OptPresetP6"></option><option value="7" data-i18n="OptPresetP7"></option></select></div>
@@ -321,11 +306,11 @@
               <div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.vsrEnabled"><span data-i18n="ParamVsr"></span></label></div>
               <div class="param-cell full"><label for="ctl-fps" data-i18n="WuiParamFps"></label><select id="ctl-fps" data-bind="profile.fpsMode"><option value="original" data-i18n="OptFpsOriginal"></option><option value="60-nvofa" data-i18n="OptFps60Nvofa">60 FPS NVOFA</option><option value="120-nvofa" data-i18n="OptFps120Nvofa">120 FPS NVOFA</option><option value="60-rife" data-i18n="OptFps60Rife">60 FPS RIFE</option><option value="120-rife" data-i18n="OptFps120Rife">120 FPS RIFE</option></select></div>
               <div class="param-cell full"><label data-i18n="ParamPipelineOrder"></label><div id="pipeline-cards" class="pipeline-cards"></div><div id="pipeline-reject" class="pipeline-reject" hidden></div></div>
-              <div class="param-cell full" data-visible-when="profile.fpsMode=60-rife||profile.fpsMode=120-rife"><label for="ctl-rife" data-i18n="WuiParamRifeEngine"></label><div class="param-input-wrap"><input id="ctl-rife" type="text" spellcheck="false" placeholder="models/rife_v4.25.engine" data-bind="profile.rifeEngine"><button class="btn-icon" data-browse="profile.rifeEngine" data-i18n="BtnBrowse"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div>
+              <div class="param-cell full" data-visible-when="profile.fpsMode=60-rife||profile.fpsMode=120-rife"><label for="ctl-rife" data-i18n="WuiParamRifeEngine"></label><div class="param-input-wrap"><input id="ctl-rife" type="text" spellcheck="false" placeholder="models/rife_v4.25_wide.engine" data-bind="profile.rifeEngine"><button class="btn-icon" data-browse="profile.rifeEngine" data-i18n="BtnBrowse"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div>
             </div>
           </div>
           <div class="param-group">
-            <div class="param-group-title" data-i18n="WuiGroupHdr"></div>
+            <div class="param-group-title" data-i18n="ParamTrueHdr"></div>
             <div class="param-grid">
               <div class="param-cell"><label for="ctl-nits" data-i18n="ParamPeakNits"></label><input id="ctl-nits" type="number" min="400" max="4000" step="50" data-bind="profile.peakNits" data-type="number"></div>
               <div class="param-cell"><label for="ctl-gpu" data-i18n="WuiParamGpu"></label><input id="ctl-gpu" type="number" min="0" max="15" data-bind="profile.gpu" data-type="number"></div>
@@ -365,7 +350,7 @@
           </div>
           <div class="transport-row">
             <div class="transport-group">
-              <button id="btn-player-open" class="t-btn" data-browse="player.input" data-i18n="WuiPlayerOpen"></button>
+              <button id="btn-player-open" class="t-btn" data-browse="player.input" data-i18n="BtnBrowse"></button>
               <button id="btn-player-head" class="t-btn">⏮</button>
               <button id="btn-player-prev" class="t-btn">⏪</button>
               <button id="btn-player-play" class="t-btn t-btn-play">▶</button>
@@ -389,7 +374,7 @@
             <span class="spacer"></span>
             <button id="btn-player-osd" class="t-btn">OSD</button>
             <button id="btn-player-engine" class="btn btn-sm"></button>
-            <button id="btn-player-send" class="btn btn-primary btn-sm" data-i18n="WuiPlayerSend"></button>
+            <button id="btn-player-send" class="btn btn-primary btn-sm" data-i18n="GuiSendEncoder"></button>
           </div>
         </div>
       </div>
@@ -400,17 +385,16 @@
   <section id="ws-nle" class="workspace" data-workspace-panel="nle">
     <div class="nle-layout">
       <aside class="glass-panel nle-bin" id="nle-bin">
-        <div class="panel-header"><h2 class="panel-title" data-i18n="WuiNleBinTitle"></h2><span class="badge-glow">PROJECT</span></div>
+        <div class="panel-header"><h2 class="panel-title" data-i18n="GuiBinTitle"></h2><span class="badge-glow">PROJECT</span></div>
         <div class="bin-tabs">
-          <button class="capsule active" data-bin-tab="media" data-i18n="WuiNleTabMedia"></button>
-          <button class="capsule" data-bin-tab="lut">LUT</button>
+          <button class="capsule active" data-bin-tab="media" data-i18n="GuiBinTitle"></button>
           <button class="capsule" data-bin-tab="fx">RTX FX</button>
         </div>
         <div class="bin-list" id="bin-list"></div>
-        <button id="btn-nle-import" class="btn btn-sm btn-ghost full-w" data-browse="nle.pendingImport" data-browse-mode="nle-bin" data-i18n="WuiNleImport"></button>
+        <button id="btn-nle-import" class="btn btn-sm btn-ghost full-w" data-browse="nle.pendingImport" data-browse-mode="nle-bin" data-i18n="GuiQueueAdd"></button>
       </aside>
       <section class="glass-panel nle-monitor" id="nle-monitor">
-        <div class="panel-header"><h2 class="panel-title" data-i18n="WuiNleMonitorTitle"></h2><span class="badge-glow">PROGRAM</span></div>
+        <div class="panel-header"><h2 class="panel-title" data-i18n="ViewportTitle"></h2><span class="badge-glow">PROGRAM</span></div>
         <div class="nle-tc-bar"><span>SMPTE <b id="nle-tc">00:00:00:00</b></span><span class="flicks-label" id="nle-flicks">0 Flicks</span><span class="seq-name" id="nle-seq-name">4K_60FPS_HDR10_Master_Seq</span></div>
         <div class="nle-viewport"><video id="nle-video" muted playsinline preload="metadata"></video><div class="stage-placeholder">PROGRAM MONITOR</div></div>
         <div class="nle-transport">
@@ -422,15 +406,15 @@
       <aside class="glass-panel nle-effects" id="nle-effects">
         <div class="panel-header"><h2 class="panel-title" data-i18n="WuiNleEffectsTitle"></h2><span class="badge-glow">LUMETRI</span></div>
         <div class="fx-scroll">
-          <div class="param-group"><div class="param-group-title">TRIM</div><div class="param-grid"><div class="param-cell"><label for="nle-in-ms" data-i18n="WuiNleInMs"></label><input id="nle-in-ms" type="number" min="0" max="600000" data-bind="nle.inMs" data-type="number"></div><div class="param-cell"><label for="nle-out-ms" data-i18n="WuiNleOutMs"></label><input id="nle-out-ms" type="number" min="0" max="600000" data-bind="nle.outMs" data-type="number"></div><div class="param-cell full"><label for="nle-frames" data-i18n="WuiParamFrames"></label><input id="nle-frames" type="number" min="0" max="100000000" data-bind="profile.frames" data-type="number"></div></div></div>
-          <div class="param-group"><div class="param-group-title">RTX AI</div><div class="param-grid"><div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.vsrEnabled"> VSR</label></div><div class="param-cell"><label for="nle-vsrq" data-i18n="ParamVsrQuality"></label><select id="nle-vsrq" data-bind="profile.vsrQuality" data-type="number"><option value="1">L1</option><option value="2">L2</option><option value="3">L3</option><option value="4">L4</option></select></div><div class="param-cell"><label for="nle-fps" data-i18n="WuiParamFps"></label><select id="nle-fps" data-bind="profile.fpsMode"><option value="original" data-i18n="OptFpsOriginal"></option><option value="60-nvofa" data-i18n="OptFps60Nvofa">OFA 60</option><option value="120-nvofa" data-i18n="OptFps120Nvofa">OFA 120</option><option value="60-rife" data-i18n="OptFps60Rife">RIFE 60</option><option value="120-rife" data-i18n="OptFps120Rife">RIFE 120</option></select></div><div class="param-cell full"><label for="nle-pipeline-order" data-i18n="ParamPipelineOrder"></label><select id="nle-pipeline-order" data-bind="profile.pipelineOrder"><option value="vsr-first" data-i18n="OptPipeVsrFirst"></option><option value="fg-first" data-i18n="OptPipeFgFirst"></option></select></div><div class="param-cell full"><label for="nle-rife" data-i18n="WuiParamRifeEngine"></label><input id="nle-rife" type="text" data-bind="profile.rifeEngine" placeholder="models/rife_v4.25.engine"></div></div></div>
-          <div class="param-group"><div class="param-group-title" data-i18n="WuiGroupHdr"></div><div class="param-grid"><div class="param-cell full"><label for="nle-nits-range">Peak Nits <span id="nle-nits-value">1000</span></label><input id="nle-nits-range" type="range" min="400" max="4000" step="50" data-bind="profile.peakNits" data-type="number"><input id="nle-nits" type="number" min="400" max="4000" step="50" data-bind="profile.peakNits" data-type="number"></div><div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.hdr10plus"> HDR10+</label></div><div class="param-cell full"><label for="nle-lut">3D LUT</label><div class="param-input-wrap"><input id="nle-lut" type="text" data-bind="profile.lut"><button class="btn-icon" data-browse="profile.lut"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div></div></div>
-          <button id="btn-nle-export" class="btn btn-primary full-w" data-i18n="WuiNleExport"></button>
+          <div class="param-group"><div class="param-group-title">TRIM</div><div class="param-grid"><div class="param-cell"><label for="nle-in-ms" data-i18n="GuiMarkIn"></label><input id="nle-in-ms" type="number" min="0" max="600000" data-bind="nle.inMs" data-type="number"></div><div class="param-cell"><label for="nle-out-ms" data-i18n="GuiMarkOut"></label><input id="nle-out-ms" type="number" min="0" max="600000" data-bind="nle.outMs" data-type="number"></div><div class="param-cell full"><label for="nle-frames" data-i18n="WuiParamFrames"></label><input id="nle-frames" type="number" min="0" max="100000000" data-bind="profile.frames" data-type="number"></div></div></div>
+          <div class="param-group"><div class="param-group-title">RTX AI</div><div class="param-grid"><div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.vsrEnabled"> VSR</label></div><div class="param-cell"><label for="nle-vsrq" data-i18n="ParamVsrQuality"></label><select id="nle-vsrq" data-bind="profile.vsrQuality" data-type="number"><option value="1">L1</option><option value="2">L2</option><option value="3">L3</option><option value="4">L4</option></select></div><div class="param-cell"><label for="nle-fps" data-i18n="WuiParamFps"></label><select id="nle-fps" data-bind="profile.fpsMode"><option value="original" data-i18n="OptFpsOriginal"></option><option value="60-nvofa" data-i18n="OptFps60Nvofa">OFA 60</option><option value="120-nvofa" data-i18n="OptFps120Nvofa">OFA 120</option><option value="60-rife" data-i18n="OptFps60Rife">RIFE 60</option><option value="120-rife" data-i18n="OptFps120Rife">RIFE 120</option></select></div><div class="param-cell full"><label for="nle-pipeline-order" data-i18n="ParamPipelineOrder"></label><select id="nle-pipeline-order" data-bind="profile.pipelineOrder"><option value="vsr-first" data-i18n="OptPipeVsrFirst"></option><option value="fg-first" data-i18n="OptPipeFgFirst"></option></select></div><div class="param-cell full"><label for="nle-rife" data-i18n="WuiParamRifeEngine"></label><input id="nle-rife" type="text" data-bind="profile.rifeEngine" placeholder="models/rife_v4.25_wide.engine"></div></div></div>
+          <div class="param-group"><div class="param-group-title" data-i18n="ParamTrueHdr"></div><div class="param-grid"><div class="param-cell full"><label for="nle-nits-range">Peak Nits <span id="nle-nits-value">1000</span></label><input id="nle-nits-range" type="range" min="400" max="4000" step="50" data-bind="profile.peakNits" data-type="number"><input id="nle-nits" type="number" min="400" max="4000" step="50" data-bind="profile.peakNits" data-type="number"></div><div class="param-cell"><label class="checkbox-label"><input type="checkbox" data-bind="profile.hdr10plus"> HDR10+</label></div><div class="param-cell full"><label for="nle-lut">3D LUT</label><div class="param-input-wrap"><input id="nle-lut" type="text" data-bind="profile.lut"><button class="btn-icon" data-browse="profile.lut"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg></button></div></div></div></div>
+          <button id="btn-nle-export" class="btn btn-primary full-w" data-i18n="GuiSendEncoder"></button>
         </div>
       </aside>
       <section class="glass-panel nle-timeline" id="nle-timeline">
         <div class="tl-header">
-          <div class="tl-tools"><button class="capsule active" data-nle-tool="select" id="nle-tool-select">V SELECT</button><button class="capsule" data-nle-tool="razor" id="nle-tool-razor" data-i18n="WuiNleToolRazor"></button><button class="capsule" data-nle-tool="snap" id="nle-tool-snap">Snap</button></div>
+          <div class="tl-tools"><button class="capsule active" data-nle-tool="select" id="nle-tool-select">V SELECT</button><button class="capsule" data-nle-tool="razor" id="nle-tool-razor" data-i18n="GuiRazor"></button><button class="capsule" data-nle-tool="snap" id="nle-tool-snap">Snap</button></div>
           <div class="tl-zoom"><label for="nle-zoom">Zoom <span id="nle-zoom-value">100</span>%</label><input id="nle-zoom" type="range" min="50" max="200" step="10" data-bind="nle.zoom" data-type="number"></div>
           <span class="badge-glow">705,600,000 Hz</span>
         </div>

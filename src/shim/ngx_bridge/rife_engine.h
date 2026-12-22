@@ -79,10 +79,6 @@ public:
 
     uint32_t width() const noexcept { return width_; }
     uint32_t height() const noexcept { return height_; }
-    uint32_t paddedWidth() const noexcept { return padded_width_; }
-    uint32_t paddedHeight() const noexcept { return padded_height_; }
-    uint32_t inferWidth() const noexcept { return infer_width_; }
-    uint32_t inferHeight() const noexcept { return infer_height_; }
     float scale() const noexcept { return scale_; }
     bool isLoaded() const noexcept { return context_ != nullptr; }
     void resetFramePairCache() noexcept;

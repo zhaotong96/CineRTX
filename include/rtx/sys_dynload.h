@@ -1047,33 +1047,6 @@ inline int wsConnect(uintptr_t s, const void* name, int namelen) noexcept {
     return fn ? fn(s, name, namelen) : -1;
 }
 
-inline int wsBind(uintptr_t s, const void* name, int namelen) noexcept {
-    using Fn = int(WINAPI*)(uintptr_t, const void*, int);
-    static Fn fn = []() noexcept -> Fn {
-        HMODULE m = ws2Module();
-        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "bind")) : nullptr;
-    }();
-    return fn ? fn(s, name, namelen) : -1;
-}
-
-inline int wsListen(uintptr_t s, int backlog) noexcept {
-    using Fn = int(WINAPI*)(uintptr_t, int);
-    static Fn fn = []() noexcept -> Fn {
-        HMODULE m = ws2Module();
-        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "listen")) : nullptr;
-    }();
-    return fn ? fn(s, backlog) : -1;
-}
-
-inline uintptr_t wsAccept(uintptr_t s, void* addr, int* addrlen) noexcept {
-    using Fn = uintptr_t(WINAPI*)(uintptr_t, void*, int*);
-    static Fn fn = []() noexcept -> Fn {
-        HMODULE m = ws2Module();
-        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "accept")) : nullptr;
-    }();
-    return fn ? fn(s, addr, addrlen) : ~uintptr_t{0};
-}
-
 inline int wsRecv(uintptr_t s, char* buf, int len, int flags) noexcept {
     using Fn = int(WINAPI*)(uintptr_t, char*, int, int);
     static Fn fn = []() noexcept -> Fn {
@@ -1101,15 +1074,6 @@ inline int wsClosesocket(uintptr_t s) noexcept {
     return fn ? fn(s) : -1;
 }
 
-
-inline int wsShutdown(uintptr_t s, int how) noexcept {
-    using Fn = int(WINAPI*)(uintptr_t, int);
-    static Fn fn = []() noexcept -> Fn {
-        HMODULE m = ws2Module();
-        return m ? reinterpret_cast<Fn>(GetProcAddress(m, "shutdown")) : nullptr;
-    }();
-    return fn ? fn(s, how) : -1;
-}
 
 inline int wsSetSockOpt(uintptr_t s, int level, int optname, const void* optval,
                        int optlen) noexcept {

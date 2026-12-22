@@ -68,7 +68,7 @@ double elapsedMs(std::chrono::steady_clock::time_point started) {
 // keeps no static dxgi import (AuditImports).
 std::optional<double> detectDisplayPeakNitsWin32(Logger& logger, const std::uint8_t* luid, const void* monitor) noexcept {
     const auto unavailable = [&logger]() -> std::optional<double> {
-        rtx::logWarn(logger, "playback: display peak luminance unavailable; auto gears fall back to 1000 nits");
+        rtx::logWarn(logger, "playback: display peak luminance unavailable; gears fall back to 1000 nits");
         return std::nullopt;
     };
     IDXGIFactory1* raw_factory = nullptr;
@@ -330,7 +330,7 @@ Result<void> PlaybackPipeline::openOutputEncoder(const RtxFrameDesc& frame) {
     output_info.height = frame.height;
     output_info.bit_depth = frame.format == RTX_PIXEL_P010 ? 10 : 8;
     output_info.frame_rate = source_frame_rate_;
-    output_info.time_base = Rational{1, 90000};
+    output_info.time_base = kTimeBase90k;
     output_info.color = source_color_;
     output_info.annex_b = source_codec_ != VideoCodec::AV1;
     output_info.extradata =
@@ -363,7 +363,7 @@ Result<void> PlaybackPipeline::writeOutput(const RtxFrameDesc& frame) {
     out.dts = packet.dts;
     out.duration = packet.duration;
     out.keyframe = packet.keyframe != 0;
-    out.time_base = Rational{1, 90000};
+    out.time_base = kTimeBase90k;
     return output_muxer_->writePacket(out);
 }
 
@@ -386,7 +386,7 @@ Result<void> PlaybackPipeline::closeOutput() {
             out.dts = packet.dts;
             out.duration = packet.duration;
             out.keyframe = packet.keyframe != 0;
-            out.time_base = Rational{1, 90000};
+            out.time_base = kTimeBase90k;
             const Result<void> written = output_muxer_->writePacket(out);
             if (!written.has_value()) {
                 result = written;
@@ -474,7 +474,8 @@ void PlaybackPipeline::applyRequest(const RtxFrameDesc& frame) {
     }
     auto_request_ = want;
     const PlayerEnhancement requested_gear = want;
-    if (want.target_fps > 0) want.peak_nits = playerPeakNits(display_peak_nits_);
+    const int32_t bridge_peak = playerBridgePeakNits(want, display_peak_nits_);
+    want.peak_nits = static_cast<double>(bridge_peak);
     want = resolvePlayerGears(want, source_fps_, auto_gear_);
     if (want.interp == PlayerInterp::Rife && source_10bit_) {
         // Manual RIFE on a 10-bit source is reported, never swapped for NVOFA (SPEC 3.3).
@@ -492,7 +493,9 @@ void PlaybackPipeline::applyRequest(const RtxFrameDesc& frame) {
     const bool truehdr = want.truehdr && !source_pq_;
     const uint32_t quality = vsr ? static_cast<uint32_t>(want.vsr_quality) : 0u;
     const bool want_rife = want.interp == PlayerInterp::Rife;
+    const int32_t peak = bridge_peak;
     const bool same_shape = bridge_ && vsr == vsr_ && truehdr == truehdr_ && quality == quality_ &&
+                            (!truehdr || peak == bridge_peak_nits_) &&
                             static_cast<uint32_t>(out_w) == out_w_ && static_cast<uint32_t>(out_h) == out_h_ &&
                             (!want_rife || rife_ready_);
     if (same_shape) {
@@ -516,6 +519,7 @@ void PlaybackPipeline::applyRequest(const RtxFrameDesc& frame) {
     config.output_height = out_h;
     config.vsr_quality = vsr ? want.vsr_quality : 0;
     config.enable_truehdr = truehdr ? 1 : 0;
+    config.max_luminance = peak;
     config.reserved[0] = 1u;
     logEvent(logger_, "playback.bridge", "op=build phase=begin {}bgen={} reason={} req={} old={}",
              sidField(sid_), bridge_generation_,
@@ -563,6 +567,7 @@ void PlaybackPipeline::adoptBuild(const BridgeBuild& built, const PlayerEnhancem
     vsr_ = config.output_width > config.input_width || config.output_height > config.input_height;
     quality_ = static_cast<uint32_t>(config.vsr_quality);
     truehdr_ = config.enable_truehdr != 0;
+    bridge_peak_nits_ = config.max_luminance != 0 ? config.max_luminance : 1000;
     enhanced_ = vsr_ || truehdr_;
     rife_ready_ = rife_ready;
     force_reset_ = true;
@@ -609,7 +614,7 @@ void PlaybackPipeline::bumpBridgeGeneration() noexcept { ++bridge_generation_; }
 
 // Video worker: records the gears actually running and the reason for any fallback.
 void PlaybackPipeline::publishApplied(const PlayerEnhancement& want, const std::string& notes) {
-    peak_nits_ = static_cast<float>(want.peak_nits);
+    peak_nits_ = static_cast<float>(want.peak_nits.value_or(playerPeakNits(display_peak_nits_)));
     PlayerEnhancement eff = want;
     std::string text = notes;
     if (bridge_) {
@@ -660,6 +665,8 @@ void PlaybackPipeline::warmBridge(const RtxFrameDesc& frame) {
             input.matrix = matrix_;
             input.split_x_norm = -1.0f;
             input.reset_temporal = 1;
+            input.width = static_cast<uint32_t>(src_w_);
+            input.height = static_cast<uint32_t>(src_h_);
             RtxNgxRemasterOutput output{};
             (void)loader_->remaster(bridge.get(), &input, &output, nullptr);
         }
@@ -676,7 +683,7 @@ void PlaybackPipeline::warmBridge(const RtxFrameDesc& frame) {
                                                 0.5f, out, out + plane, /*temporal_hints=*/1,
                                                 source_pq_ ? rtx::kPqSceneMaxSampleVal : 255);
             } else {
-                (void)loader_->interpolateNv12(bridge.get(), first, second, pitch, 0.5f, out);
+                (void)loader_->interpolateNv12Ex(bridge.get(), first, second, pitch, 0.5f, out, /*temporal_hints=*/1, /*block_warp=*/0);
             }
         } else if (method == PlayerInterp::Rife && frame.format != static_cast<int32_t>(RTX_PIXEL_P010)) {
             int32_t scene_cut = 0;
@@ -834,12 +841,18 @@ Result<PresentDisposition> PlaybackPipeline::presentFrame(const RtxFrameDesc& fr
         input.matrix = matrix_;
         input.split_x_norm = -1.0f;
         input.reset_temporal = reset ? 1 : 0;
+        input.width = static_cast<uint32_t>(frame.width);
+        input.height = static_cast<uint32_t>(frame.height);
         RtxNgxRemasterOutput output{};
-        status = loader_->remaster(bridge.get(), &input, &output, nullptr);
-        if (status == RTX_OK) {
-            status = loader_->playbackPack(bridge.get(), output.y_plane, output.uv_plane, output.y_pitch,
-                                           output.uv_pitch, static_cast<uint32_t>(output.width),
-                                           static_cast<uint32_t>(output.height), output.format, 0, 1, slot);
+        if (frame.width != src_w_ || frame.height != src_h_) {
+            status = RTX_ERR_INVALID_ARGUMENT;
+        } else {
+            status = loader_->remaster(bridge.get(), &input, &output, nullptr);
+            if (status == RTX_OK) {
+                status = loader_->playbackPack(bridge.get(), output.y_plane, output.uv_plane, output.y_pitch,
+                                               output.uv_pitch, static_cast<uint32_t>(output.width),
+                                               static_cast<uint32_t>(output.height), output.format, 0, 1, slot);
+            }
         }
         // TrueHDR produces PQ at the peak; otherwise the VSR output keeps the source transfer.
         const bool out_pq = truehdr_ || source_pq_;

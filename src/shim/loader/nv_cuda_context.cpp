@@ -90,26 +90,6 @@ void cudaCtxClose(Context& ctx) {
     dynClose(library_);
 }
 
-int cudaCtxComputeMajor(const Context& ctx) {
-    const auto& [lib, driver_, h, device_, guard] = ctx;
-    (void)lib; (void)h; (void)guard;
-    int value = 0;
-    if (driver_.cuDeviceGetAttribute != nullptr) {
-        driver_.cuDeviceGetAttribute(&value, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, device_);
-    }
-    return value;
-}
-
-int cudaCtxComputeMinor(const Context& ctx) {
-    const auto& [lib, driver_, h, device_, guard] = ctx;
-    (void)lib; (void)h; (void)guard;
-    int value = 0;
-    if (driver_.cuDeviceGetAttribute != nullptr) {
-        driver_.cuDeviceGetAttribute(&value, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, device_);
-    }
-    return value;
-}
-
 RtxResult mapResult(CUresult result) {
     switch (result) {
         case CUDA_SUCCESS: return RTX_OK;

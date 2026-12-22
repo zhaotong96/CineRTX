@@ -100,7 +100,6 @@ public:
     [[nodiscard]] uint64_t framesPresented() const noexcept { return presented_.load(std::memory_order_relaxed); }
     [[nodiscard]] uint64_t framesInterpolated() const noexcept { return interpolated_.load(std::memory_order_relaxed); }
     [[nodiscard]] uint64_t framesFailed() const noexcept { return failed_.load(std::memory_order_relaxed); }
-    [[nodiscard]] uint64_t framesDropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
     [[nodiscard]] uint64_t framesStale() const noexcept { return stale_.load(std::memory_order_relaxed); }
 
     // Copies the latest published preview as packed R10G10B10A2 rows (top row first). Call while paused; the
@@ -112,12 +111,15 @@ public:
         return static_cast<double>(info.frame_rate.num) / static_cast<double>(info.frame_rate.den);
     }
 
-    // Display peak luminance in nits, or nullopt when the output reports no usable value (then auto gears keep the
+    // Display peak luminance in nits, or nullopt when the output reports no usable value (then the gears keep the
     // default). luid: the 8-byte adapter LUID the bridge renders on (null: the first adapter with an output);
     // monitor: an HMONITOR selecting the output (null: the adapter's first attached output).
     [[nodiscard]] static std::optional<double> detectDisplayPeakNits(Logger& logger,
                                                                     const std::uint8_t* luid,
                                                                     const void* monitor) noexcept;
+    // The detected display peak this pipeline's gears default to when no user peak is entered (nullopt: no usable
+    // value was reported). Fixed at creation, so it is safe to read from any thread.
+    [[nodiscard]] std::optional<double> displayPeakNits() const noexcept { return display_peak_nits_; }
 
     // Interpolation factor the session must use for this request. Auto gears depend on the source rate.
     [[nodiscard]] static uint32_t interpolationFactor(const PlayerEnhancement& enhancement,
@@ -188,6 +190,7 @@ private:
     bool vsr_ = false;
     uint32_t quality_ = 0;
     bool truehdr_ = false;
+    int32_t bridge_peak_nits_ = 1000;  // HDR peak the active bridge's TrueHDR feature was created with
     bool rife_ready_ = false;
     uint32_t out_w_ = 0;
     uint32_t out_h_ = 0;

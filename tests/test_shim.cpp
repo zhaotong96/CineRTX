@@ -342,11 +342,46 @@ RTX_TEST(shim_ngx_remaster_rejects_pitch_below_width) {
     input.full_range = 0;
     input.y_pitch = static_cast<uint32_t>(rtxBytesPerRow(input.format, config.input_width)) - 1u;
     input.uv_pitch = input.y_pitch;
+    input.width = static_cast<uint32_t>(config.input_width);
+    input.height = static_cast<uint32_t>(config.input_height);
     RtxNgxRemasterOutput output{};
     RtxNgxRemasterStats stats{};
     RTX_CHECK_EQ(rtx_ngx_bridge_remaster(bridge, &input, &output, &stats), RTX_ERR_INVALID_ARGUMENT);
     // A covering pitch is accepted by the same guard (rtxPitchCoversWidth is unit-tested above);
     // continuing would touch fake device pointers, so only the rejection boundary runs here.
+    rtx_ngx_bridge_destroy(bridge);
+}
+RTX_TEST(shim_ngx_remaster_rejects_geometry_mismatch) {
+    RtxNgxBridgeConfig config{};
+    config.input_width = 1920;
+    config.input_height = 1080;
+    config.output_width = 3840;
+    config.output_height = 2160;
+    config.vsr_quality = 1;
+    config.enable_truehdr = 1;
+    RtxNgxBridge* bridge = nullptr;
+    const RtxResult created = rtx_ngx_bridge_create(&config, &bridge);
+    if (created != RTX_OK) {
+        RTX_SKIP("[SKIP-GPU] remaster geometry: NGX bridge unavailable (rc=%d: %s)\n",
+                 static_cast<int>(created), rtx_ngx_bridge_last_error(nullptr));
+        return;
+    }
+    RtxNgxRemasterInput input{};
+    input.y_plane = 0x1000;  // rejected before the pointer is used
+    input.uv_plane = 0x2000;
+    input.format = RTX_PIXEL_P010;
+    input.matrix = 0;
+    input.full_range = 0;
+    input.y_pitch = static_cast<uint32_t>(rtxBytesPerRow(input.format, config.input_width));
+    input.uv_pitch = input.y_pitch;
+    RtxNgxRemasterOutput output{};
+    RtxNgxRemasterStats stats{};
+    input.width = 1280;
+    input.height = 720;
+    RTX_CHECK_EQ(rtx_ngx_bridge_remaster(bridge, &input, &output, &stats), RTX_ERR_INVALID_ARGUMENT);
+    input.width = 1920;
+    input.height = 0;
+    RTX_CHECK_EQ(rtx_ngx_bridge_remaster(bridge, &input, &output, &stats), RTX_ERR_INVALID_ARGUMENT);
     rtx_ngx_bridge_destroy(bridge);
 }
 RTX_TEST(shim_stage1_backend_gate) {
@@ -463,6 +498,9 @@ RTX_TEST(shim_ngx_bridge_remaster_abi) {
     input.matrix = 7;
     RTX_CHECK_EQ(rtx_ngx_bridge_remaster(fake, &input, &output, &stats),
                  RTX_ERR_INVALID_ARGUMENT);
+    input.matrix = 9;  // H.273 BT.2020 NCL code: not an accepted alias, only 0/1/2
+    RTX_CHECK_EQ(rtx_ngx_bridge_remaster(fake, &input, &output, &stats),
+                 RTX_ERR_INVALID_ARGUMENT);
     input.matrix = 0;
     input.full_range = 2;
     RTX_CHECK_EQ(rtx_ngx_bridge_remaster(fake, &input, &output, &stats),
@@ -549,7 +587,14 @@ RTX_TEST(shim_pe_static_import_table_zero_leak_gate) {
             RTX_CHECK(lower.find("avformat") == std::string::npos);
             RTX_CHECK(lower.find("avutil") == std::string::npos);
             RTX_CHECK(lower.find("swresample") == std::string::npos);
-            RTX_CHECK(lower.find("ws2_32") == std::string::npos);
+            // Owner decision A: ws2_32 is an allowed static import (WebUI
+            // transport, SPEC §4.3). rtx_tests additionally carries user32
+            // for the GUI tests and the NGX bridge, so the expected set here
+            // is the product's {kernel32, ws2_32} plus those test-only DLLs.
+            const bool expected_import =
+                lower == "kernel32.dll" || lower == "ws2_32.dll" || lower == "user32.dll" ||
+                lower == "rtx_ngx_bridge.dll" || lower.starts_with("api-ms-win-core-synch-");
+            RTX_CHECK(expected_import);
         }
     }
 }

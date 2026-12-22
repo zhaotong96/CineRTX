@@ -12,7 +12,7 @@
 
 - **C++23 言語ベースライン**：CMake は cxx_std_23 を要求し、現在の MSVC preset は /std:c++latest を使用します。CMake 監査では正当化された名前付き型は最大 35 個、Core Engine Pure SLOC は最大 23,000 行と強制されます。実測値を報告する前に、現在の checkout を再監査する必要があります。
 - **単一 EXE による最小静的システム DLL フットプリント**：
-  - **統合実行ファイル（`CineRTX.exe`）**：静的インポートは厳密に **1 つの物理システム DLL**（`kernel32.dll`）と 1 つの MSVC STL 同期 API Set（`api-ms-win-core-synch-l1-2-0.dll`）のみ——`user32.dll`、`gdi32.dll`、`d3d12.dll`、`dxgi.dll`、`bcrypt.dll`、`advapi32.dll` の静的インポートはゼロです。
+  - **統合実行ファイル（`CineRTX.exe`）**：静的インポートは厳密に **2 つの物理システム DLL**（`kernel32.dll`、`ws2_32.dll`）と 1 つの MSVC STL 同期 API Set（`api-ms-win-core-synch-l1-2-0.dll`）のみ——`user32.dll`、`gdi32.dll`、`d3d12.dll`、`dxgi.dll`、`bcrypt.dll`、`advapi32.dll` の静的インポートはゼロです。
   - すべての GUI/D3D12/Audio/NVOF/NGX API は `LoadLibraryExW(..., LOAD_LIBRARY_SEARCH_SYSTEM32)` により必要時に読み込まれ、`--headless` CLI 呼び出しでは GUI DLL を一切読み込みません。
 - **Pure-GPU ゼロコピーパイプライン**：動画フレームはデコード（`NVDEC`）から、RTX Video SDK（`VSR` + `TrueHDR`）のための D3D12/CUDA ゼロコピー相互運用、CUDA による融合 P010 パッキング、ハードウェアエンコード（`NVENC`）まで、100% GPU デバイスメモリ上に常駐します。DirectComposition によりプレビューの読み戻しはゼロ（`D2H == 0 B`）です。
 - **2 経路の真のフレーム補間**：Route A はドライバネイティブの NVOFA ハードウェア光流と PTX モーション補正を使用し、Route B は TensorRT 10.13.3.9 + RIFE v4.25 の深層学習推論を使用します。両者は分離された `rtx_ngx_bridge.dll` プラグイン内に共存し、単一の `D3D12Interop` CUDA コンテキストを共有するとともに、ハードシーンカット時の重複フレームをバイパスする保護を備えています。
@@ -62,7 +62,7 @@ CineRTX.exe --webui --webui-port 8787 --webui-state webui/state.json
 ./CineRTX.exe --input in.mp4 --output out.mp4 --peak-nits 1500 --vsr-quality 4
 
 # 5. TensorRT RIFE v4.25 deep-learning master interpolation
-./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25.engine
+./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25_wide.engine
 
 # 6. View full CLI options
 ./CineRTX.exe --help

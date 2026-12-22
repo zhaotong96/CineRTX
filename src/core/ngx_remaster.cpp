@@ -98,11 +98,6 @@ std::uint32_t NgxRemasterBridge::latestPreviewSlot(ActivePreviewMonitor& monitor
     NgxRemasterBridge* loader = monitorLoader(monitor).load(std::memory_order_acquire);
     return loader != nullptr ? loader->latestPublishedSlot() : 0;
 }
-PreviewSlotFlags NgxRemasterBridge::previewSlotFlags(ActivePreviewMonitor& monitor) {
-    std::lock_guard<std::mutex> lock(monitorMutex(monitor));
-    NgxRemasterBridge* loader = monitorLoader(monitor).load(std::memory_order_acquire);
-    return loader != nullptr ? loader->previewSlotFlagsArray() : PreviewSlotFlags{};
-}
 bool NgxRemasterBridge::acquirePreviewSlot(std::uint32_t* out_slot) noexcept {
     for (std::uint32_t i = 0; i < kPreviewSlotCount; ++i) {
         std::uint32_t expected = 0;
@@ -238,7 +233,6 @@ bool NgxRemasterBridge::open(std::string* error) {
     (void)bindSym(handle_, borrow_preview_, "rtx_ngx_bridge_borrow_preview");
     (void)bindSym(handle_, playback_pack_, "rtx_ngx_bridge_playback_pack");
     (void)bindSym(handle_, upload_frame_, "rtx_ngx_bridge_upload_frame");
-    (void)bindSym(handle_, interpolate_nv12_, "rtx_ngx_bridge_interpolate_nv12");
     (void)bindSym(handle_, interpolate_nv12_ex_, "rtx_ngx_bridge_interpolate_nv12_ex");
     (void)bindSym(handle_, last_block_sad_, "rtx_ngx_bridge_last_block_sad");
     (void)bindSym(handle_, interpolate_p010_ex_, "rtx_ngx_bridge_interpolate_p010_ex");
@@ -276,7 +270,6 @@ void NgxRemasterBridge::close() {
     borrow_preview_ = nullptr;
     playback_pack_ = nullptr;
     upload_frame_ = nullptr;
-    interpolate_nv12_ = nullptr;
     interpolate_nv12_ex_ = nullptr;
     last_block_sad_ = nullptr;
     interpolate_p010_ex_ = nullptr;
@@ -367,13 +360,6 @@ RtxResult NgxRemasterBridge::uploadFrame(RtxNgxBridge* bridge, const void* y_pla
     return upload_frame_ != nullptr
                ? upload_frame_(bridge, y_plane, uv_plane, y_pitch, uv_pitch, width, height,
                                y_device, uv_device)
-               : RTX_ERR_DLL_MISSING;
-}
-RtxResult NgxRemasterBridge::interpolateNv12(RtxNgxBridge* bridge, uint64_t prev_nv12,
-                                             uint64_t curr_nv12, uint32_t pitch,
-                                             float alpha, uint64_t out_nv12) const {
-    return interpolate_nv12_ != nullptr
-               ? static_cast<RtxResult>(interpolate_nv12_(bridge, prev_nv12, curr_nv12, pitch, alpha, out_nv12))
                : RTX_ERR_DLL_MISSING;
 }
 RtxResult NgxRemasterBridge::interpolateNv12Ex(RtxNgxBridge* bridge, uint64_t prev_nv12,

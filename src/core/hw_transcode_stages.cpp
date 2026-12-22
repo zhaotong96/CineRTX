@@ -204,7 +204,7 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
     const bool fruc_enabled = options_.fruc_enabled;
 // Phase 11.2 (C-02)：把本流水线的桥注册为监看消费者眼中的活动预览源；
 // 槽位空闲标志随发布清零，跨作业互不残留。
-    const bool rife_requested = fruc_enabled && !options_.rife_engine_path.empty();
+    const bool rife_requested = rifeRouteRequested(options_);
 
     // Phase 14 (P-5) / PP-1: the effective plan is the single topology
     // description.  VSR-first interpolates the remastered P010 frames at the
@@ -224,7 +224,7 @@ Result<void> RemasterPipeline::initRemasterAndFgStage() {
     if (vsr_first_active_) {
         if (!session_->bridgeLoader().hasInterpP010ExApi()) {
             return err(ErrorCode::Unsupported,
-                       "the loaded rtx_ngx_bridge.dll lacks the ABI v9 P010 interpolation entry");
+                       "the loaded rtx_ngx_bridge.dll lacks the P010 interpolation entry (ABI v9 or later)");
         }
         (void)session_->initCudaDriver();
     }
@@ -510,6 +510,14 @@ Result<RtxNgxRemasterOutput> RemasterPipeline::remasterFrame(
     in.full_range = (icr == ColorRange::Full) ? 1 : 0;
     in.matrix = (icm == MatrixCoefficients::BT2020NC) ? 1 : 0;
     in.reset_temporal = reset_temporal ? 1 : 0;
+    in.width = static_cast<uint32_t>(frame.width);
+    in.height = static_cast<uint32_t>(frame.height);
+    if (frame.width != info.width || frame.height != info.height) {
+        if (release_slot && frame.slot_index != 0xFFFFFFFFu) {
+            session_->releaseDecodedFrame(frame.slot_index);
+        }
+        return err(ErrorCode::InvalidArgument, "frame geometry does not match the session");
+    }
 
     bool preview_this_frame = false;
     if (options_.preview && session_->previewReady()) {
@@ -633,7 +641,7 @@ Result<void> RemasterPipeline::synthesizeAndRemasterWindow(
         return remasterAndEnqueueFrame(fb, out_pts_90k, /*release_slot=*/false);
     }
     // Phase 13 (Wave 2-B): Real pixel SAD + black-fade scene-cut bypass runs inside
-    // rtx_ngx_bridge_interpolate_nv12 on the actual GPU NV12 Y-plane.
+    // rtx_ngx_bridge_interpolate_nv12_ex on the actual GPU NV12 Y-plane.
     // Phase 14 (P-4): the core owns the only shot-grouping implementation.  The
     // bridge returns its GPU 8x8 block-SAD grid; ShotGroupSegmenter decides the
     // boundary, the temporal-hint state and the VSR reset (SPEC §3.3).

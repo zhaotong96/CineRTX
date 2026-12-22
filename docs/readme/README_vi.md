@@ -12,7 +12,7 @@
 
 - **Cơ sở ngôn ngữ C++23**: CMake yêu cầu cxx_std_23; preset MSVC hiện tại dùng /std:c++latest. Kiểm toán CMake giới hạn tối đa 35 kiểu được đặt tên hợp lý và Core Engine Pure SLOC tối đa 23,000; cần kiểm toán lại bản checkout hiện tại trước khi báo cáo số đo được.
 - **Dấu vết nhập DLL hệ thống tĩnh tối thiểu của một EXE duy nhất**:
-  - **Tệp thực thi thống nhất (`CineRTX.exe`)**: Nghiêm ngặt **1 DLL hệ thống vật lý** (`kernel32.dll`) + 1 API Set đồng bộ STL của MSVC (`api-ms-win-core-synch-l1-2-0.dll`) — không nhập tĩnh `user32.dll`, `gdi32.dll`, `d3d12.dll`, `dxgi.dll`, `bcrypt.dll` hay `advapi32.dll`.
+  - **Tệp thực thi thống nhất (`CineRTX.exe`)**: Nghiêm ngặt **2 DLL hệ thống vật lý** (`kernel32.dll`, `ws2_32.dll`) + 1 API Set đồng bộ STL của MSVC (`api-ms-win-core-synch-l1-2-0.dll`) — không nhập tĩnh `user32.dll`, `gdi32.dll`, `d3d12.dll`, `dxgi.dll`, `bcrypt.dll` hay `advapi32.dll`.
   - Tất cả API GUI/D3D12/Audio/NVOF/NGX được tải theo yêu cầu qua `LoadLibraryExW(..., LOAD_LIBRARY_SEARCH_SYSTEM32)`; các lời gọi CLI `--headless` không tải DLL GUI nào.
 - **Pipeline zero-copy thuần GPU**: Khung video nằm 100% trong bộ nhớ thiết bị GPU từ giải mã (`NVDEC`), qua tương tác zero-copy D3D12/CUDA cho RTX Video SDK (`VSR` + `TrueHDR`), đóng gói P010 hợp nhất bằng CUDA, đến mã hóa phần cứng (`NVENC`), với không có readback xem trước (`D2H == 0 B`) qua DirectComposition.
 - **Nội suy khung hình thật hai luồng**: Luồng A dùng luồng quang học phần cứng NVOFA gốc của trình điều khiển với bù chuyển động PTX; Luồng B dùng suy luận học sâu TensorRT 10.13.3.9 + RIFE v4.25. Cả hai nằm trong plugin `rtx_ngx_bridge.dll` cô lập và chia sẻ một ngữ cảnh CUDA `D3D12Interop`, kèm cơ chế bỏ qua bản sao khi cắt cảnh cứng.
@@ -62,7 +62,7 @@ Dùng `CineRTX.exe` với `--headless` hoặc các đối số transcode (không
 ./CineRTX.exe --input in.mp4 --output out.mp4 --peak-nits 1500 --vsr-quality 4
 
 # 5. TensorRT RIFE v4.25 deep-learning master interpolation
-./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25.engine
+./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25_wide.engine
 
 # 6. View full CLI options
 ./CineRTX.exe --help

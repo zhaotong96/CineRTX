@@ -249,7 +249,7 @@
 | `getRemasterStats` | `include/rtx/ngx_remaster.h:60`（定义 `src/core/ngx_remaster.cpp:301`） | 0 |
 | `latestPreviewGeneration` | `include/rtx/ngx_remaster.h:104`（定义 `src/core/ngx_remaster.cpp:94`） | 0 |
 | `hasInterpSlotApi` | `include/rtx/ngx_remaster.h:128` | 0 |
-| `Demuxer::warnings()` | `include/rtx/io.h:82` | 0（字段仍有写入，`src/io/ffmpeg_io.cpp:790-830`） |
+| `Demuxer::warnings()` | `include/rtx/io.h:82` | 0（字段仍有写入，`src/io/ffmpeg_demuxer.cpp:349-389`） |
 | `Demuxer::audioStreamIndex()` | `include/rtx/io.h:83` | 1（仅测试 `tests/test_io.cpp:45`） |
 | `EncoderJobQueue::setPreviewEnabled` | `include/rtx/job_queue.h:135` | 0（`isPreviewEnabled` 被 `src/core/job_queue.cpp:270,339` 与 ContractGuard 使用） |
 | `EncoderJobQueue::enqueue` | `include/rtx/job_queue.h:163-173` | 0 |

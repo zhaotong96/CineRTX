@@ -175,8 +175,6 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
             }
         }
         constexpr uint64_t kMaxEngineBytes = 35ull * 1024ull * 1024ull;
-        constexpr uint64_t kLegacyMinBytes = 20ull * 1024ull * 1024ull;
-        constexpr uint64_t kLegacyMaxBytes = 32ull * 1024ull * 1024ull;
 
         for (const auto& dir : base_dirs) {
             const auto candidate = dir / preferred_name;
@@ -185,17 +183,6 @@ bool RifeEngine::loadEngineEx(const char* engine_path, uint32_t width, uint32_t 
                 resolved_engine = candidate;
                 found_existing = true;
                 break;
-            }
-        }
-        if (!found_existing && aspect_bucket == RifeAspectBucket::Wide) {
-            for (const auto& dir : base_dirs) {
-                const auto candidate = dir / "rife_v4.25.engine";
-                const auto fsz = std::filesystem::exists(candidate, ec) ? std::filesystem::file_size(candidate, ec) : 0ull;
-                if (fsz >= kLegacyMinBytes && fsz <= kLegacyMaxBytes && !isDirtyEnginePlaceholder(candidate)) {
-                    resolved_engine = candidate;
-                    found_existing = true;
-                    break;
-                }
             }
         }
         if (!found_existing) {

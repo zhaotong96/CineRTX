@@ -12,7 +12,7 @@
 
 - **C++23 언어 기준**: CMake는 cxx_std_23을 요청하며 현재 MSVC preset은 /std:c++latest를 사용합니다. CMake 감사는 정당화된 명명 타입을 최대 35개, Core Engine Pure SLOC를 최대 23,000줄로 제한합니다. 측정값을 보고하기 전에 현재 checkout을 다시 감사해야 합니다.
 - **단일 EXE 최소 정적 시스템 DLL 발자국**:
-  - **통합 실행 파일 (`CineRTX.exe`)**: 정적 링크는 엄격히 **1개의 물리 시스템 DLL**(`kernel32.dll`) + 1개의 MSVC STL 동기화 API Set(`api-ms-win-core-synch-l1-2-0.dll`)뿐이며, `user32.dll`, `gdi32.dll`, `d3d12.dll`, `dxgi.dll`, `bcrypt.dll`, `advapi32.dll` 정적 임포트는 없습니다.
+  - **통합 실행 파일 (`CineRTX.exe`)**: 정적 링크는 엄격히 **2개의 물리 시스템 DLL**(`kernel32.dll`, `ws2_32.dll`) + 1개의 MSVC STL 동기화 API Set(`api-ms-win-core-synch-l1-2-0.dll`)뿐이며, `user32.dll`, `gdi32.dll`, `d3d12.dll`, `dxgi.dll`, `bcrypt.dll`, `advapi32.dll` 정적 임포트는 없습니다.
   - 모든 GUI/D3D12/Audio/NVOF/NGX API는 `LoadLibraryExW(..., LOAD_LIBRARY_SEARCH_SYSTEM32)`로 필요할 때 로드되며, `--headless` CLI 호출은 GUI DLL을 전혀 로드하지 않습니다.
 - **순수 GPU 제로카피 파이프라인**: 비디오 프레임은 디코딩(`NVDEC`)부터 RTX Video SDK(`VSR` + `TrueHDR`)용 D3D12/CUDA 제로카피 상호운용, CUDA 융합 P010 패킹, 하드웨어 인코딩(`NVENC`)까지 100% GPU 디바이스 메모리에 상주하며, DirectComposition을 통해 미리보기 역복사는 없습니다(`D2H == 0 B`).
 - **이중 경로 실제 프레임 보간**: 경로 A는 드라이버 기본 NVOFA 하드웨어 광류와 PTX 모션 보상을 사용하고, 경로 B는 TensorRT 10.13.3.9 + RIFE v4.25 딥러닝 추론을 사용합니다. 두 경로는 격리된 `rtx_ngx_bridge.dll` 플러그인 안에 함께 존재하며 단일 `D3D12Interop` CUDA 컨텍스트를 공유하고, 하드 장면 전환 시 중복 프레임을 우회합니다.
@@ -62,7 +62,7 @@ CineRTX.exe --webui --webui-port 8787 --webui-state webui/state.json
 ./CineRTX.exe --input in.mp4 --output out.mp4 --peak-nits 1500 --vsr-quality 4
 
 # 5. TensorRT RIFE v4.25 deep-learning master interpolation
-./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25.engine
+./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25_wide.engine
 
 # 6. View full CLI options
 ./CineRTX.exe --help

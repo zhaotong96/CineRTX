@@ -36,6 +36,20 @@
 namespace rtx {
 namespace {
 
+// Unified golden preset table (SPEC §5.2, P18-1): id, codec, preset, rate control,
+// qp, resolution, VSR enabled, VSR quality, fps mode, pipeline order, peak nits.
+using GoldenPresetRow = std::tuple<std::string_view, std::string_view, int, std::string_view,
+                                  int, std::string_view, bool, int, std::string_view,
+                                  std::string_view, int>;
+static constexpr std::array<GoldenPresetRow, 6> kGoldenPresets{{
+    {"master", "av1", 5, "cq", 22, "4k", true, 4, "60-nvofa", "vsr-first", 1000},
+    {"rife", "av1", 6, "cq", 20, "4k", true, 4, "60-rife", "vsr-first", 1000},
+    {"esports", "av1", 4, "cq", 22, "4k", true, 4, "120-nvofa", "vsr-first", 1000},
+    {"compat", "hevc", 5, "cq", 22, "2k", true, 3, "60-nvofa", "vsr-first", 1000},
+    {"native", "av1", 6, "cq", 22, "native", false, 4, "original", "vsr-first", 1000},
+    {"cpu-master", "av1_cpu", 5, "crf", 20, "native", false, 4, "original", "vsr-first", 1000},
+}};
+
 std::filesystem::path executableDirectory() {
     const auto directory = rtx::str::moduleDirectory();
     if (!directory.empty()) return directory;
@@ -93,15 +107,6 @@ Result<bool> jsonMemberInt(const rtx::json::Json& scope, std::string_view key, i
         out = static_cast<int>(raw);
         return true;
     }
-    if (it->is_string()) {
-        // Quoted integers stay accepted for WebUI state.json compatibility.
-        const auto parsed = rtx::str::parseInt<int>(it->get_ref<const std::string&>());
-        if (!parsed.has_value()) {
-            return err(ErrorCode::InvalidArgument, std::format("profile.{} must be an integer", key));
-        }
-        out = *parsed;
-        return true;
-    }
     return err(ErrorCode::InvalidArgument, std::format("profile.{} must be an integer", key));
 }
 Result<bool> jsonMemberBool(const rtx::json::Json& scope, std::string_view key, bool& out) {
@@ -134,6 +139,43 @@ Result<const rtx::json::Json*> jsonChildObject(const rtx::json::Json& root, std:
 }
 }  // namespace
 
+bool applyGoldenPreset(std::string_view preset_id, TranscodeProfile& profile) {
+    for (const auto& [id, codec, preset, rate_control, qp, resolution, vsr_enabled, vsr_quality,
+                     fps_mode, pipeline_order, peak_nits] : kGoldenPresets) {
+        if (preset_id != id) continue;
+        profile.codec = codec;
+        profile.preset = preset;
+        profile.rate_control = rate_control;
+        profile.qp = qp;
+        profile.resolution = resolution;
+        profile.vsr_enabled = vsr_enabled;
+        profile.vsr_quality = vsr_quality;
+        profile.fps_mode = fps_mode;
+        profile.pipeline_order = pipeline_order;
+        profile.peak_nits = peak_nits;
+        return true;
+    }
+    return false;
+}
+
+std::vector<std::string_view> enumTokens(std::string_view key) {
+    for (const auto& [meta, member] : kParamDescriptors) {
+        (void)member;
+        if (std::get<0>(meta) != key) continue;
+        if (std::get<2>(meta) != ParamKind::Enum) return {};
+        std::vector<std::string_view> tokens;
+        std::string_view csv = std::get<9>(meta);
+        while (!csv.empty()) {
+            const std::size_t comma = csv.find(',');
+            tokens.push_back(comma == std::string_view::npos ? csv : csv.substr(0, comma));
+            if (comma == std::string_view::npos) break;
+            csv.remove_prefix(comma + 1);
+        }
+        return tokens;
+    }
+    return {};
+}
+
 std::string deriveOutputPath(std::string_view input_path,
                              std::string_view codec,
                              std::string_view current_output,
@@ -148,7 +190,7 @@ std::string deriveOutputPath(std::string_view input_path,
     }
     std::string norm_codec = "av1";
     const std::string lower = rtx::str::toLowerAscii(codec);
-    if (lower == "hevc" || lower == "h265") {
+    if (lower == "hevc") {
         norm_codec = "hevc";
     }
     const std::filesystem::path in = rtx::str::utf8ToPath(trimmed_in);
@@ -177,19 +219,6 @@ std::filesystem::path resolveDefaultRifeEnginePath(std::string_view explicit_pat
             return candidate;
         }
     }
-    if (bucket == rtx::RifeAspectBucket::Wide) {
-        const std::filesystem::path legacy[] = {
-            exe_dir / "models" / "rife_v4.25.engine",
-            std::filesystem::path("models") / "rife_v4.25.engine",
-            exe_dir / "rife.engine",
-            std::filesystem::path("rife.engine"),
-        };
-        for (const auto& candidate : legacy) {
-            if (std::filesystem::exists(candidate, ec) && !ec) {
-                return candidate;
-            }
-        }
-    }
     // Not built yet: return the bucket-named path. The bridge builds or selects that engine from its ONNX source.
     return (exe_dir.empty() ? std::filesystem::path("models") : exe_dir / "models") / bucket_name;
 }
@@ -203,28 +232,18 @@ Result<void> validateAndNormalizeProfile(TranscodeProfile& profile, bool require
     });
 
     // Wave 1-B: av1_cpu (libsvtav1) CRF unlocked.
-    if (profile.codec == "h264" || profile.codec == "avc" || profile.codec == "2") {
+    if (profile.codec == "h264") {
         return err(ErrorCode::InvalidArgument,
                    "profile.codec 'h264' (8-bit SDR) is not supported by the 10-bit HDR10 remaster pipeline; use 'av1' or 'hevc'");
     }
-    if (profile.codec.empty() || profile.codec == "0") {
+    if (profile.codec.empty()) {
         profile.codec = "av1";
-    } else if (profile.codec == "h265" || profile.codec == "1") {
-        profile.codec = "hevc";
     }
     if (profile.pipeline_order.empty()) {
         profile.pipeline_order = "vsr-first";
     }
-    if (profile.rate_control.empty() || profile.rate_control == "0") {
+    if (profile.rate_control.empty()) {
         profile.rate_control = "cq";
-    } else if (profile.rate_control == "1") {
-        profile.rate_control = "vbr";
-    } else if (profile.rate_control == "constqp" || profile.rate_control == "2") {
-        profile.rate_control = "qp";
-    } else if (profile.rate_control == "3") {
-        profile.rate_control = "cq";
-    } else if (profile.rate_control == "4") {
-        profile.rate_control = "crf";
     }
     if (profile.rate_control == "crf" && profile.codec != "av1_cpu") {
         profile.rate_control = "cq";
@@ -339,20 +358,20 @@ HwTranscodeOptions profileToHwOptions(const TranscodeProfile& profile) {
         fps = Rational{0, 1};
     } else if (profile.fps_mode == "120-nvofa") {
         fruc = true;
-        fps = Rational{120, 1};
+        fps = kFps120;
     } else if (profile.fps_mode == "60-rife") {
         fruc = true;
-        fps = Rational{60, 1};
+        fps = kFps60;
         rife_auto = profile.rife_engine.empty();
         rife_path = resolveDefaultRifeEnginePath(profile.rife_engine);
     } else if (profile.fps_mode == "120-rife") {
         fruc = true;
-        fps = Rational{120, 1};
+        fps = kFps120;
         rife_auto = profile.rife_engine.empty();
         rife_path = resolveDefaultRifeEnginePath(profile.rife_engine);
     } else {
         fruc = true;
-        fps = Rational{60, 1};
+        fps = kFps60;
         if (!profile.rife_engine.empty()) {
             rife_path = rtx::str::utf8ToPath(profile.rife_engine);
         }
@@ -383,6 +402,18 @@ HwTranscodeOptions profileToHwOptions(const TranscodeProfile& profile) {
         .rife_engine_path = std::move(rife_path),
         .rife_engine_auto = rife_auto,
     };
+}
+std::string pipelinePlanDocument(const TranscodeProfile& profile) {
+    const HwTranscodeOptions opts = profileToHwOptions(profile);
+    const auto track = executedPipelineCardTrack(opts);
+    rtx::json::Json stages = rtx::json::Json::array();
+    for (const PipelineStage stage : track) stages.push_back(pipelineStageName(stage));
+    const rtx::json::Json doc{
+        {"order", track[1] == PipelineStage::Vsr ? "vsr-first" : "fg-first"},
+        {"aiLocked", rifeOverridesOrder(opts)},
+        {"track", std::move(stages)},
+    };
+    return rtx::json::dumpJson(doc).value_or("{}");
 }
 Result<TranscodeProfile> parseProfileFromJson(std::string_view json_text,
                                               LanguageState& language) {
@@ -444,6 +475,12 @@ Result<TranscodeProfile> parseProfileFromJson(std::string_view json_text,
     if (auto r = jsonMemberBool(*scope, "autoOutput", p.auto_output); !r.has_value()) {
         return std::unexpected(r.error());
     }
+    if (auto r = jsonMemberInt(*scope, "targetWidth", p.target_width); !r.has_value()) {
+        return std::unexpected(r.error());
+    }
+    if (auto r = jsonMemberInt(*scope, "targetHeight", p.target_height); !r.has_value()) {
+        return std::unexpected(r.error());
+    }
     return p;
 }
 namespace {
@@ -456,6 +493,9 @@ rtx::json::Json profileDocument(const TranscodeProfile& profile) {
         (void)cf; (void)kd; (void)lb; (void)mn; (void)mx; (void)di; (void)db; (void)ds; (void)ec; (void)nl;
         doc[std::string(json_key)] = value;
     });
+    doc["autoOutput"] = profile.auto_output;
+    doc["targetWidth"] = profile.target_width;
+    doc["targetHeight"] = profile.target_height;
     return doc;
 }
 }  // namespace
@@ -471,6 +511,26 @@ namespace {
 rtx::json::Json parseEmbedded(std::string_view text) {
     auto parsed = rtx::json::parseJson(text);
     return parsed.has_value() ? std::move(*parsed) : rtx::json::Json();
+}
+rtx::json::Json goldenPresetsDocument() {
+    rtx::json::Json presets = rtx::json::Json::array();
+    for (const auto& [id, codec, preset, rate_control, qp, resolution, vsr_enabled, vsr_quality,
+                     fps_mode, pipeline_order, peak_nits] : kGoldenPresets) {
+        rtx::json::Json entry = rtx::json::Json::object();
+        entry["id"] = std::string(id);
+        entry["codec"] = std::string(codec);
+        entry["preset"] = preset;
+        entry["rateControl"] = std::string(rate_control);
+        entry["qp"] = qp;
+        entry["resolution"] = std::string(resolution);
+        entry["vsrEnabled"] = vsr_enabled;
+        entry["vsrQuality"] = vsr_quality;
+        entry["fpsMode"] = std::string(fps_mode);
+        entry["pipelineOrder"] = std::string(pipeline_order);
+        entry["peakNits"] = peak_nits;
+        presets.push_back(std::move(entry));
+    }
+    return presets;
 }
 rtx::json::Json pipelineSchemaDocument() {
     constexpr std::array<std::pair<PipelineStage, StrId>, kPipelineCardCount> kCards{{
@@ -553,14 +613,11 @@ std::string exportSchemaJson() {
     doc["params"] = std::move(params);
     doc["player"] = parseEmbedded(exportPlayerSchemaJson());
     doc["pipeline"] = pipelineSchemaDocument();
+    doc["presets"] = goldenPresetsDocument();
     doc["i18n"] = parseEmbedded(exportI18nJson());
 
     const auto dumped = rtx::json::dumpJson(doc);
     return dumped.has_value() ? *dumped + "\n" : std::string{};
-}
-std::string exportPipelineSchemaJson() {
-    const auto dumped = rtx::json::dumpJson(pipelineSchemaDocument());
-    return dumped.value_or(std::string{});
 }
 
 bool isTargetFpsCliValue(std::string_view value) noexcept {

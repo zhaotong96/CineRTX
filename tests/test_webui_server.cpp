@@ -26,6 +26,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 
+#include "rtx/instance.h"
 #include "rtx/json.h"
 #include "rtx/sys_dynload.h"
 
@@ -36,7 +37,8 @@ std::uintptr_t connectRaw(std::uint16_t port) {
     if (socket == static_cast<std::uintptr_t>(INVALID_SOCKET)) return socket;
     sockaddr_in address{};
     address.sin_family = AF_INET;
-    // Byte-order literals avoid htons/htonl, which would statically import ws2_32.
+    // Byte-order literals avoid htons/htonl; the test binary keeps its dynamic
+    // ws2_32 loading even though CineRTX.exe may import ws2_32 statically.
     address.sin_port = static_cast<unsigned short>((port >> 8) | (port << 8));
     address.sin_addr.s_addr = 0x0100007Fu;  // 127.0.0.1
     if (rtx::sys::wsConnect(socket, &address, static_cast<int>(sizeof address)) != 0) {
@@ -139,6 +141,19 @@ RTX_TEST(webui_server_serves_http_contract) {
         RTX_SKIP("[SKIP-ENV] webui_server: CineRTX.exe not deployed beside rtx_tests\n");
         return;
     }
+    // A running CineRTX instance takes the child launch over (it prints the
+    // existing address and exits 0), so the HTTP contract would never be
+    // served. Probe the instance mutex and release it before CreateProcess:
+    // the child must be able to become the instance itself.
+    {
+        rtx::UniqueHandle instance_probe =
+            rtx::instance::acquireMutex(rtx::instance::kMutexName);
+        if (!instance_probe) {
+            RTX_SKIP("[SKIP-ENV] webui_server: a CineRTX instance is already running; close it "
+                     "to run this case\n");
+            return;
+        }
+    }
     WSADATA wsa{};
     if (rtx::sys::wsaStartup(MAKEWORD(2, 2), &wsa) != 0) {
         RTX_SKIP("[SKIP-ENV] webui_server: winsock unavailable\n");
@@ -193,6 +208,9 @@ RTX_TEST(webui_server_serves_http_contract) {
     RTX_CHECK(schema.find("HTTP/1.1 200") != std::string::npos);
     RTX_CHECK(schema.find("\"params\"") != std::string::npos);
     RTX_CHECK(schema.find("\"i18n\"") != std::string::npos);
+    const auto schema_doc = rtx::json::parseJson(schema.substr(schema.find("\r\n\r\n") + 4));
+    RTX_REQUIRE(schema_doc.has_value());
+    RTX_CHECK_EQ((*schema_doc)["presets"].size(), 6u);
 
     const std::string missing =
         httpRequest(port, "GET /api/nope HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
@@ -220,6 +238,19 @@ RTX_TEST(webui_server_serves_http_contract) {
     const auto api_doc = rtx::json::parseJson(api_body);
     RTX_REQUIRE(api_doc);
     RTX_CHECK((*api_doc)["state"]["runtime"]["job"]["status"] == "idle");
+
+    // The executed pipeline plan is derived by the server and travels with the
+    // state view; a client-sent plan is never persisted.
+    RTX_REQUIRE((*api_doc)["state"].contains("pipelinePlan"));
+    const rtx::json::Json& plan = (*api_doc)["state"]["pipelinePlan"];
+    RTX_CHECK(plan.contains("order"));
+    RTX_CHECK(plan.contains("aiLocked"));
+    RTX_REQUIRE(plan.contains("track"));
+    RTX_CHECK_EQ(plan["track"].size(), 6u);
+    RTX_CHECK(hasStatus(put(port, "/api/state",
+                            "{\"profile\":{},\"pipelinePlan\":{\"order\":\"fg-first\"}}"), 200));
+    const std::string plan_state = get(port, "/state.json");
+    RTX_CHECK(plan_state.find("pipelinePlan") == std::string::npos);
 
     // Pending queue entries survive a restart (status and input are JSON strings).
     if (have_fixture) {
@@ -322,6 +353,191 @@ RTX_TEST(webui_server_serves_http_contract) {
         std::filesystem::remove(garbage, remove_ec);
     }
 
+    // -----------------------------------------------------------------------
+    // Characterization of the rest of the HTTP contract (no source change):
+    // job actions (webui_server.cpp jobAction 1057-1261), PUT /api/state
+    // validation (1679-1712), /api/fs (819-891), /api/probe (1566-1591),
+    // static assets (624-631), media Range (664-697, 745-817) and malformed
+    // requests (readRequest 507-557).
+    // -----------------------------------------------------------------------
+    {
+        // Guarantee a pending job, then read the ids the server assigned.
+        RTX_CHECK(hasStatus(post(port, "/api/job",
+                                 "{\"action\":\"enqueue\",\"inputs\":[" +
+                                     jsonQuote(fixture.string()) + "]}"),
+                            200));
+        const std::string queue_text = get(port, "/state.json");
+        const auto queue_doc =
+            rtx::json::parseJson(queue_text.substr(queue_text.find("\r\n\r\n") + 4));
+        RTX_REQUIRE(queue_doc);
+        RTX_REQUIRE((*queue_doc)["queue"].is_array());
+        RTX_REQUIRE(!(*queue_doc)["queue"].empty());
+        const std::string job_a = (*queue_doc)["queue"][0]["id"].get<std::string>();
+        const std::string job_b = (*queue_doc)["queue"].size() > 1
+                                      ? (*queue_doc)["queue"][1]["id"].get<std::string>()
+                                      : job_a;
+
+        // job action: update (valid, missing jobId, unknown id)
+        const std::string updated =
+            post(port, "/api/job", "{\"action\":\"update\",\"jobId\":\"" + job_a + "\"}");
+        RTX_CHECK(hasStatus(updated, 200));
+        RTX_CHECK(updated.find("\"ok\":true") != std::string::npos);
+        RTX_CHECK(updated.find("\"updated\":true") != std::string::npos);
+        const std::string update_no_id = post(port, "/api/job", "{\"action\":\"update\"}");
+        RTX_CHECK(hasStatus(update_no_id, 400));
+        RTX_CHECK(update_no_id.find("\"ok\":false") != std::string::npos);
+        const std::string update_unknown =
+            post(port, "/api/job", "{\"action\":\"update\",\"jobId\":\"999999\"}");
+        RTX_CHECK(hasStatus(update_unknown, 404));
+
+        // job action: move (valid, missing jobId, unknown id)
+        const std::string moved = post(
+            port, "/api/job", "{\"action\":\"move\",\"jobId\":\"" + job_a + "\",\"delta\":1}");
+        RTX_CHECK(hasStatus(moved, 200));
+        RTX_CHECK(moved.find("\"ok\":true") != std::string::npos);
+        RTX_CHECK(moved.find("\"moved\":true") != std::string::npos);
+        RTX_CHECK(hasStatus(post(port, "/api/job", "{\"action\":\"move\"}"), 400));
+        // delta must be non-zero: moveJob returns early for delta 0 before the lookup.
+        RTX_CHECK(hasStatus(post(port, "/api/job",
+                                 "{\"action\":\"move\",\"jobId\":\"999999\",\"delta\":1}"),
+                            404));
+
+        // job action: retry (valid without id, unknown id)
+        const std::string retried = post(port, "/api/job", "{\"action\":\"retry\"}");
+        RTX_CHECK(hasStatus(retried, 200));
+        RTX_CHECK(retried.find("\"ok\":true") != std::string::npos);
+        RTX_CHECK(retried.find("\"retried\":") != std::string::npos);
+        RTX_CHECK(
+            hasStatus(post(port, "/api/job", "{\"action\":\"retry\",\"jobId\":\"999999\"}"), 404));
+
+        // job action: remove (valid, missing jobId, unknown id)
+        const std::string removed =
+            post(port, "/api/job", "{\"action\":\"remove\",\"jobId\":\"" + job_b + "\"}");
+        RTX_CHECK(hasStatus(removed, 200));
+        RTX_CHECK(removed.find("\"ok\":true") != std::string::npos);
+        RTX_CHECK(removed.find("\"removed\":true") != std::string::npos);
+        RTX_CHECK(hasStatus(post(port, "/api/job", "{\"action\":\"remove\"}"), 400));
+        RTX_CHECK(
+            hasStatus(post(port, "/api/job", "{\"action\":\"remove\",\"jobId\":\"999999\"}"), 404));
+
+        // job action: clear (valid, invalid completedOnly)
+        const std::string cleared = post(port, "/api/job", "{\"action\":\"clear\"}");
+        RTX_CHECK(hasStatus(cleared, 200));
+        RTX_CHECK(cleared.find("\"ok\":true") != std::string::npos);
+        RTX_CHECK(cleared.find("\"cleared\":true") != std::string::npos);
+        RTX_CHECK(hasStatus(
+            post(port, "/api/job", "{\"action\":\"clear\",\"completedOnly\":\"yes\"}"), 400));
+
+        // job action: skip
+        const std::string skipped = post(port, "/api/job", "{\"action\":\"skip\"}");
+        RTX_CHECK(hasStatus(skipped, 200));
+        RTX_CHECK(skipped.find("\"ok\":true") != std::string::npos);
+        RTX_CHECK(skipped.find("\"skipped\":true") != std::string::npos);
+
+        // job action: start (valid: empty queue + explicit profile), stop, cancel.
+        // The queued job is a non-media file, so the worker fails it quickly.
+        RTX_CHECK(hasStatus(
+            post(port, "/api/job", "{\"action\":\"clear\",\"completedOnly\":false}"), 200));
+        const std::filesystem::path garbage =
+            std::filesystem::temp_directory_path() /
+            ("cinertx_webui_job_" + std::to_string(GetCurrentProcessId()) + ".mp4");
+        const std::filesystem::path garbage_out =
+            std::filesystem::temp_directory_path() /
+            ("cinertx_webui_job_out_" + std::to_string(GetCurrentProcessId()) + ".mp4");
+        {
+            std::ofstream out(garbage, std::ios::binary | std::ios::trunc);
+            out << "not a media file";
+        }
+        const std::string started = post(
+            port, "/api/job",
+            "{\"action\":\"start\",\"profile\":{\"input\":" + jsonQuote(garbage.string()) +
+                ",\"output\":" + jsonQuote(garbage_out.string()) + ",\"codec\":\"hevc\"}}");
+        RTX_CHECK(hasStatus(started, 200));
+        RTX_CHECK(started.find("\"ok\":true") != std::string::npos);
+        RTX_CHECK(started.find("\"started\":true") != std::string::npos);
+
+        // job action: stop / cancel
+        const std::string stopped = post(port, "/api/job", "{\"action\":\"stop\"}");
+        RTX_CHECK(hasStatus(stopped, 200));
+        RTX_CHECK(stopped.find("\"ok\":true") != std::string::npos);
+        RTX_CHECK(stopped.find("\"stopped\":true") != std::string::npos);
+        const std::string cancelled = post(port, "/api/job", "{\"action\":\"cancel\"}");
+        RTX_CHECK(hasStatus(cancelled, 200));
+        RTX_CHECK(cancelled.find("\"ok\":true") != std::string::npos);
+        RTX_CHECK(cancelled.find("\"cancelled\":true") != std::string::npos);
+
+        // Invalid start payload: after stop the worker is idle, the queue is
+        // emptied, and a non-object profile is a 400.
+        RTX_CHECK(hasStatus(
+            post(port, "/api/job", "{\"action\":\"clear\",\"completedOnly\":false}"), 200));
+        RTX_CHECK(
+            hasStatus(post(port, "/api/job", "{\"action\":\"start\",\"profile\":42}"), 400));
+        std::error_code garbage_ec;
+        std::filesystem::remove(garbage, garbage_ec);
+        std::filesystem::remove(garbage_out, garbage_ec);
+
+        // PUT /api/state: server-owned sections, non-object section, valid section.
+        const std::string owned_queue = put(port, "/api/state", "{\"queue\":[]}");
+        RTX_CHECK(hasStatus(owned_queue, 400));
+        RTX_CHECK(owned_queue.find("\"ok\":false") != std::string::npos);
+        RTX_CHECK(owned_queue.find("server-owned") != std::string::npos);
+        RTX_CHECK(hasStatus(put(port, "/api/state", "{\"runtime\":{}}"), 400));
+        const std::string bad_section = put(port, "/api/state", "{\"ui\":42}");
+        RTX_CHECK(hasStatus(bad_section, 400));
+        RTX_CHECK(bad_section.find("must be an object") != std::string::npos);
+        const std::string good_section = put(port, "/api/state", "{\"ui\":{\"theme\":\"dark\"}}");
+        RTX_CHECK(hasStatus(good_section, 200));
+        RTX_CHECK(good_section.find("\"ok\":true") != std::string::npos);
+
+        // GET /api/fs: known directory, missing path (drive roots), non-existing path.
+        const std::string listing = get(port, "/api/fs?path=" + urlEncode(dir.string()));
+        RTX_CHECK(hasStatus(listing, 200));
+        RTX_CHECK(listing.find("\"ok\":true") != std::string::npos);
+        RTX_CHECK(listing.find("\"entries\"") != std::string::npos);
+        const std::string roots = get(port, "/api/fs");
+        RTX_CHECK(hasStatus(roots, 200));
+        RTX_CHECK(roots.find("\"ok\":true") != std::string::npos);
+        const std::string missing_listing =
+            get(port, "/api/fs?path=" + urlEncode((dir / "does_not_exist").string()));
+        RTX_CHECK(hasStatus(missing_listing, 404));
+        RTX_CHECK(missing_listing.find("\"ok\":false") != std::string::npos);
+
+        // POST /api/probe: handleProbe takes no path and always answers 200.
+        const std::string probe = post(port, "/api/probe", "{}");
+        RTX_CHECK(hasStatus(probe, 200));
+        RTX_CHECK(probe.find("\"ok\":true") != std::string::npos);
+        RTX_CHECK(probe.find("\"result\":") != std::string::npos);
+        RTX_CHECK(probe.find("\"available\":") != std::string::npos);
+        const std::string probe_missing = post(
+            port, "/api/probe", "{\"path\":" + jsonQuote("Z:\\no_such_dir\\no_such_file.mkv") + "}");
+        RTX_CHECK(hasStatus(probe_missing, 200));  // the body is ignored
+
+        // GET /app.js and GET /app.css: 200 with the JavaScript / CSS content type.
+        const std::string app_js = get(port, "/app.js");
+        RTX_CHECK(hasStatus(app_js, 200));
+        RTX_CHECK(app_js.find("Content-Type: text/javascript") != std::string::npos);
+        const std::string app_css = get(port, "/app.css");
+        RTX_CHECK(hasStatus(app_css, 200));
+        RTX_CHECK(app_css.find("Content-Type: text/css") != std::string::npos);
+
+        // GET /api/media Range: unsatisfiable -> 416, suffix range -> 206.
+        const std::string media_route = "/api/media?path=" + urlEncode(state.string());
+        RTX_CHECK(hasStatus(get(port, media_route, "Range: bytes=999999999-\r\n"), 416));
+        const std::string suffix = get(port, media_route, "Range: bytes=-10\r\n");
+        RTX_CHECK(hasStatus(suffix, 206));
+        RTX_CHECK(suffix.find("Content-Range: bytes ") != std::string::npos);
+        RTX_CHECK(suffix.find("Accept-Ranges: bytes") != std::string::npos);
+
+        // readRequest: malformed request line -> 400, oversized Content-Length -> 413,
+        // and an HTTP/1.1 request without Host is refused with 400 (RFC 9112 §3.2).
+        RTX_CHECK(hasStatus(httpRequest(port, "BOGUS\r\n\r\n"), 400));
+        RTX_CHECK(hasStatus(httpRequest(port,
+                                        "POST /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                                        "Content-Length: 4194305\r\nConnection: close\r\n\r\n"),
+                            413));
+        RTX_CHECK(hasStatus(httpRequest(port, "GET / HTTP/1.1\r\nConnection: close\r\n\r\n"), 400));
+    }
+
     // Hardening (W-11): a client that connects and then stalls mid-request is
     // cut off by the server-side receive timeout instead of pinning a thread.
     {
@@ -362,6 +578,44 @@ RTX_TEST(webui_server_serves_http_contract) {
             port, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n", 10000);
         for (const std::uintptr_t hog : held) (void)rtx::sys::wsClosesocket(hog);
         RTX_CHECK(hasStatus(rejected, 503));
+    }
+
+    // GET /api/events: 200, text/event-stream, and the first event is hello.
+    // Only the first chunk is read; the stream is then closed.
+    {
+        const std::uintptr_t stream = connectRaw(port);
+        RTX_REQUIRE(stream != static_cast<std::uintptr_t>(INVALID_SOCKET));
+        DWORD stream_timeout_ms = 10000;
+        (void)rtx::sys::wsSetSockOpt(stream, SOL_SOCKET, SO_RCVTIMEO, &stream_timeout_ms,
+                                    static_cast<int>(sizeof stream_timeout_ms));
+        const std::string request =
+            "GET /api/events HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
+        RTX_REQUIRE(rtx::sys::wsSend(stream, request.data(), static_cast<int>(request.size()), 0) ==
+                    static_cast<int>(request.size()));
+        std::string first;
+        std::array<char, 4096> buffer{};
+        const auto stream_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (std::chrono::steady_clock::now() < stream_deadline &&
+               first.find("\"type\":\"hello\"") == std::string::npos) {
+            const int read =
+                rtx::sys::wsRecv(stream, buffer.data(), static_cast<int>(buffer.size()), 0);
+            if (read <= 0) break;
+            first.append(buffer.data(), static_cast<std::size_t>(read));
+        }
+        (void)rtx::sys::wsClosesocket(stream);
+        RTX_CHECK(hasStatus(first, 200));
+        RTX_CHECK(first.find("Content-Type: text/event-stream") != std::string::npos);
+        RTX_CHECK(first.find("data: ") != std::string::npos);
+        RTX_CHECK(first.find("\"type\":\"hello\"") != std::string::npos);
+    }
+
+    // GET /api/v1/stream/latest_frame.jpg with no preview frame on disk -> 204.
+    {
+        for (const char* name : {"cinertx_latest_preview.jpg", "cinertx_latest_preview.bmp"}) {
+            std::error_code remove_ec;
+            std::filesystem::remove(std::filesystem::temp_directory_path() / name, remove_ec);
+        }
+        RTX_CHECK(hasStatus(get(port, "/api/v1/stream/latest_frame.jpg"), 204));
     }
 
     (void)TerminateProcess(process.hProcess, 0);

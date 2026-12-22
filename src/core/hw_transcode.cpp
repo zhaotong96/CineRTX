@@ -87,10 +87,10 @@ void applyHdrDefaults(Hdr10Metadata& hdr) {
     if (hdr.target_nits == 0) hdr.target_nits = d.target_nits;
 }
 Rational chooseFrameRate(const HwTranscodeOptions& options, const MediaInfo& info) {
-    const Rational src_fps = (info.frame_rate.valid() && info.frame_rate.num > 0) ? info.frame_rate : Rational{24, 1};
+    const Rational src_fps = (info.frame_rate.valid() && info.frame_rate.num > 0) ? info.frame_rate : kFps24;
     if (options.fruc_enabled) {
         if (options.target_fps.valid() && options.target_fps.num > 0) return options.target_fps;
-        if (src_fps.toDouble() < 59.9) return Rational{60, 1};
+        if (src_fps.toDouble() < 59.9) return kFps60;
     }
     return src_fps;
 }
@@ -275,7 +275,7 @@ Result<void> NvidiaTranscodeSession::configure(
         std::erase_if(output_info_.passthrough_streams,
                       [](const PassthroughStreamInfo& s) { return std::get<1>(s) == 1; });
     }
-    output_info_.time_base = Rational{1, 90000};
+    output_info_.time_base = kTimeBase90k;
     output_info_.codec = options.codec;
     output_info_.video_codec = report.output_codec;
     output_info_.format_name.clear();
@@ -363,7 +363,7 @@ Result<void> NvidiaTranscodeSession::configureDecoder(int source_depth) {
     decoder_ = DecoderHandle(raw_decoder, [sh = &shim_](RtxDecoder* ptr) { if (ptr) sh->decoderDestroy(ptr); });
 
     if (options_.seek_start_ms >= 0) {
-        const Rational tb = info_.time_base.valid() ? info_.time_base : Rational{1, 90000};
+        const Rational tb = info_.time_base.valid() ? info_.time_base : kTimeBase90k;
         const int64_t stream_pts = options_.seek_start_ms * tb.den / (1000 * tb.num);
         auto sought = demuxer_->seekToKeyframeBefore(stream_pts);
         if (!sought.has_value()) return sought;
@@ -480,7 +480,7 @@ Result<void> NvidiaTranscodeSession::writeEncodedPacket(
     out.dts = packet.dts != std::numeric_limits<int64_t>::min() ? packet.dts : out.pts;
     out.duration = packet.duration;
     out.keyframe = packet.keyframe != 0;
-    out.time_base = Rational{1, 90000};
+    out.time_base = kTimeBase90k;
     auto written = muxer_->writePacket(out);
     if (!written.has_value()) return written;
     ++report.packets_written;

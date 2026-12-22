@@ -7,9 +7,7 @@
 #include <chrono>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <string>
-#include <vector>
 
 #include "rtx/types.h"
 
@@ -40,23 +38,4 @@ private:
     std::filesystem::path path_;
 };
 
-inline std::vector<uint8_t> readAll(const std::filesystem::path& path) {
-    std::ifstream stream(path, std::ios::binary);
-    if (!stream) {
-        return {};
-    }
-    return std::vector<uint8_t>(std::istreambuf_iterator<char>(stream),
-                                std::istreambuf_iterator<char>());
-}
-inline bool writeAll(const std::filesystem::path& path, const std::vector<uint8_t>& data) {
-    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
-    if (!stream) {
-        return false;
-    }
-    if (!data.empty()) {
-        stream.write(reinterpret_cast<const char*>(data.data()),
-                     static_cast<std::streamsize>(data.size()));
-    }
-    return static_cast<bool>(stream);
-}
 }  // namespace rtx::test

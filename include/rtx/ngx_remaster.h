@@ -100,12 +100,9 @@ public:
                                              PreviewSlotFlags* out_flags,
                                              std::shared_ptr<void>* out_keepalive);
     [[nodiscard]] static std::uint32_t latestPreviewSlot(ActivePreviewMonitor& monitor);
-    [[nodiscard]] static PreviewSlotFlags previewSlotFlags(ActivePreviewMonitor& monitor);
     RtxResult uploadFrame(RtxNgxBridge* bridge, const void* y_plane, const void* uv_plane,
                           uint32_t y_pitch, uint32_t uv_pitch, int32_t width, int32_t height,
                           uint64_t* y_device, uint64_t* uv_device) const;
-    RtxResult interpolateNv12(RtxNgxBridge* bridge, uint64_t prev_nv12, uint64_t curr_nv12,
-                             uint32_t pitch, float alpha, uint64_t out_nv12) const;
     // ABI v8: explicit temporal-hint control and warp blocking for shot grouping.
     [[nodiscard]] bool hasInterpolateExApi() const noexcept { return interpolate_nv12_ex_ != nullptr; }
     RtxResult interpolateNv12Ex(RtxNgxBridge* bridge, uint64_t prev_nv12, uint64_t curr_nv12,
@@ -116,6 +113,7 @@ public:
     RtxResult lastBlockSad(RtxNgxBridge* bridge, uint32_t* out_block_sad) const;
     // ABI v9: P010 interpolation with explicit geometry (VSR-first pairs at output resolution) and
     // shot-group temporal control.
+    // ABI v10: RtxNgxRemasterInput carries width/height, which must match the bridge configuration.
     [[nodiscard]] bool hasInterpP010ExApi() const noexcept { return interpolate_p010_ex_ != nullptr; }
     RtxResult interpolateP010Ex(RtxNgxBridge* bridge, uint64_t prev_y, uint64_t prev_uv, uint64_t curr_y,
                                 uint64_t curr_uv, uint32_t pitch, uint32_t width, uint32_t height,
@@ -168,7 +166,6 @@ private:
     RtxResult(RTX_SHIM_CALL* upload_frame_)(RtxNgxBridge*, const void*, const void*, uint32_t,
                                             uint32_t, int32_t, int32_t, uint64_t*,
                                             uint64_t*) = nullptr;
-    int32_t(RTX_SHIM_CALL* interpolate_nv12_)(RtxNgxBridge*, uint64_t, uint64_t, uint32_t, float, uint64_t) = nullptr;
     int32_t(RTX_SHIM_CALL* interpolate_nv12_ex_)(RtxNgxBridge*, uint64_t, uint64_t, uint32_t, float, uint64_t,
                                                 int32_t, int32_t) = nullptr;
     int32_t(RTX_SHIM_CALL* last_block_sad_)(RtxNgxBridge*, uint32_t*) = nullptr;

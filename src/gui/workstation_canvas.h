@@ -203,7 +203,6 @@ enum class ChromeText : int {
 };
 
 [[nodiscard]] const wchar_t* chromeText(const rtx::LanguageState& language, ChromeText id) noexcept;
-[[nodiscard]] bool applyGoldenPreset(std::string_view preset_id, rtx::TranscodeProfile& profile);
 void applyGoldenPresetById(HWND hwnd, const std::string& preset_id);
 [[nodiscard]] const rtx::TranscodeProfile& guiProfile(const WorkstationApp& app) noexcept;
 [[nodiscard]] rtx::TranscodeProfile& guiProfile(WorkstationApp& app) noexcept;
@@ -397,6 +396,10 @@ struct WorkstationApp {
     int srcHeight = kBaselineSrcHeight;
     int64_t mediaDurationFlicks = kDefaultTimelineSpan.count();
     std::filesystem::path playbackPath;
+    // Quick-play handoff from a later launch: the control-pipe worker stores
+    // the path here and posts WM_APP_OPEN_FILE; only the UI thread edits controls.
+    std::mutex pendingOpenMutex{};
+    std::filesystem::path pendingOpenPath{};
 
     rtx::TranscodeProfile profile{};
     rtx::NleProject project{};
@@ -558,18 +561,17 @@ void seekPlaybackFromSlider(HWND hwnd);
 
 // Doc 58 (Task 2.1): Single source of truth for IDC_CMB_FPS index (0..4) <-> fps_mode (+0 named types).
 [[nodiscard]] inline std::string_view fpsModeStringFromIndex(int index) noexcept {
-    constexpr std::string_view kFpsModeStrings[5] = {
-        "original", "60-nvofa", "120-nvofa", "60-rife", "120-rife"
-    };
-    return kFpsModeStrings[std::clamp(index, 0, 4)];
+    const std::vector<std::string_view> tokens = rtx::enumTokens("fpsMode");
+    if (tokens.empty()) return {};
+    const int last = static_cast<int>(tokens.size()) - 1;
+    return tokens[static_cast<std::size_t>(std::clamp(index, 0, last))];
 }
 
 [[nodiscard]] inline int fpsModeIndexFromString(std::string_view fps_mode) noexcept {
-    if (fps_mode == "original") return 0;
-    if (fps_mode == "60-nvofa") return 1;
-    if (fps_mode == "120-nvofa") return 2;
-    if (fps_mode == "60-rife") return 3;
-    if (fps_mode == "120-rife") return 4;
+    const std::vector<std::string_view> tokens = rtx::enumTokens("fpsMode");
+    for (std::size_t i = 0; i < tokens.size(); ++i) {
+        if (tokens[i] == fps_mode) return static_cast<int>(i);
+    }
     return 1;
 }
 
@@ -578,15 +580,14 @@ void presentTranscodePreview(HWND hwnd);
 
 [[nodiscard]] bool registerTimelineCanvasWindowClass(HINSTANCE instance);
 
-// Phase 14 (P-13): pipeline card track.  The track is the requested execution
-// order of the six cards; only VSR and frame generation may exchange places and
-// every drop is validated by the executable plan before it is applied.
+// Phase 14 (P-13): pipeline card track.  pipelineTrackStages is the REQUESTED
+// card model used for validation; the displayed track is the executed order
+// from executedPipelineCardTrack, computed by the paint and mouse code.
 [[nodiscard]] std::array<rtx::PipelineStage, rtx::kPipelineCardCount> pipelineTrackStages(
     const rtx::TranscodeProfile& profile);
 [[nodiscard]] std::array<rtx::ui::UiNode, rtx::kPipelineCardCount> pipelineCardNodes(
-    const rtx::LanguageState& language, std::span<const rtx::PipelineStage> track) noexcept;
-[[nodiscard]] const wchar_t* pipelineStageTitle(const rtx::LanguageState& language,
-                                               rtx::PipelineStage stage) noexcept;
+    const rtx::LanguageState& language, std::span<const rtx::PipelineStage> track,
+    bool ai_locked = false) noexcept;
 [[nodiscard]] rtx::StrId pipelineRejectStrId(std::string_view reason) noexcept;
 // Reject token for the profile's current order ("" = accepted).
 [[nodiscard]] std::string_view validateProfilePipeline(const rtx::TranscodeProfile& profile);

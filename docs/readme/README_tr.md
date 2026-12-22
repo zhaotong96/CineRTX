@@ -12,7 +12,7 @@
 
 - **C++23 dil tabanı**: CMake cxx_std_23 talep eder; mevcut MSVC preset'i /std:c++latest kullanır. CMake denetimleri en fazla 35 gerekçeli adlandırılmış tipe ve en fazla 23,000 Core Engine Pure SLOC'a izin verir; ölçülen sayıları bildirmeden önce mevcut checkout yeniden denetlenmelidir.
 - **Tek EXE ile minimum statik sistem DLL ayak izi**:
-  - **Birleşik çalıştırılabilir dosya (`CineRTX.exe`)**: Kesin olarak **1 fiziksel sistem DLL'i** (`kernel32.dll`) + 1 MSVC STL eşitleme API Set'i (`api-ms-win-core-synch-l1-2-0.dll`) — `user32.dll`, `gdi32.dll`, `d3d12.dll`, `dxgi.dll`, `bcrypt.dll` veya `advapi32.dll` statik importu yoktur.
+  - **Birleşik çalıştırılabilir dosya (`CineRTX.exe`)**: Kesin olarak **2 fiziksel sistem DLL'i** (`kernel32.dll`, `ws2_32.dll`) + 1 MSVC STL eşitleme API Set'i (`api-ms-win-core-synch-l1-2-0.dll`) — `user32.dll`, `gdi32.dll`, `d3d12.dll`, `dxgi.dll`, `bcrypt.dll` veya `advapi32.dll` statik importu yoktur.
   - Tüm GUI/D3D12/Audio/NVOF/NGX API'leri `LoadLibraryExW(..., LOAD_LIBRARY_SEARCH_SYSTEM32)` aracılığıyla talep üzerine yüklenir; `--headless` CLI çağrıları sıfır GUI DLL'i yükler.
 - **Saf GPU sıfır kopya hattı**: Video kareleri, (`NVDEC`) deşifrelemeden D3D12/CUDA sıfır kopya birlikte çalışabilirliğiyle RTX Video SDK (`VSR` + `TrueHDR`) üzerinden, birleşik CUDA P010 paketlemesine ve donanım kodlamasına (`NVENC`) kadar %100 GPU aygıt belleğinde kalır; DirectComposition ile sıfır önizleme geri okuması (`D2H == 0 B`) sağlanır.
 - **Çift yollu gerçek kare interpolasyonu**: Yol A, PTX hareket telafisiyle sürücü yerel NVOFA donanım optik akışını kullanır; Yol B, TensorRT 10.13.3.9 + RIFE v4.25 derin öğrenme çıkarımını kullanır. İkisi de yalıtılmış `rtx_ngx_bridge.dll` eklentisinde bulunur ve tek bir `D3D12Interop` CUDA bağlamını paylaşır; sabit sahne kesiminde kopyalama atlanır.
@@ -62,7 +62,7 @@ Bağımlılıksız JSON köprüsü `CineRTX.exe` ile `--schema-json` ve `--sessi
 ./CineRTX.exe --input in.mp4 --output out.mp4 --peak-nits 1500 --vsr-quality 4
 
 # 5. TensorRT RIFE v4.25 deep-learning master interpolation
-./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25.engine
+./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25_wide.engine
 
 # 6. View full CLI options
 ./CineRTX.exe --help

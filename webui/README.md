@@ -35,7 +35,7 @@
 ./CineRTX.exe --webui --webui-port 8790 --webui-state webui/state.json
 ```
 
-服务启动时读取引擎自身的 schema（`params`/`i18n`/`player`/`pipeline`）。运行会改写状态文档，`webui/state.json` 的运行期改动不得提交（见 [SPEC §6](../docs/SPEC.md)）。
+服务启动时读取引擎自身的 schema（`params`/`i18n`/`player`/`pipeline`/`presets`）。`presets` 是 GUI 与 WebUI 共用的统一预设表（见 SPEC §5.2）。运行会改写状态文档，`webui/state.json` 的运行期改动不得提交（见 [SPEC §6](../docs/SPEC.md)）。
 
 浏览器打开 `http://127.0.0.1:8787/`。
 

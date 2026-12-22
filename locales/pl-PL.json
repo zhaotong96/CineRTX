@@ -1639,6 +1639,144 @@
       "context": "Reason shown when a dropped pipeline card order is rejected: the order is not a valid pipeline.",
       "placeholders": [],
       "status": "draft"
+    },
+    "WuiBtnQueueDeselect": {
+      "text": "Powrót do szkicu",
+      "context": "WebUI label for WuiBtnQueueDeselect; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiFsSelectAll": {
+      "text": "Zaznacz wszystkie wideo",
+      "context": "WebUI label for WuiFsSelectAll; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiInspectorDraft": {
+      "text": "Tryb szkicu · Edytuj parametry, a następnie dodaj zadanie do kolejki",
+      "context": "WebUI label for WuiInspectorDraft; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiInspectorEditingPrefix": {
+      "text": "Edycja oczekującego zadania",
+      "context": "WebUI label for WuiInspectorEditingPrefix; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiInspectorReadonlyPrefix": {
+      "text": "Przeglądanie zadania (zablokowane)",
+      "context": "WebUI label for WuiInspectorReadonlyPrefix; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiGroupIo": {
+      "text": "Wejście / Wyjście",
+      "context": "WebUI label for WuiGroupIo; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiGroupVsrFruc": {
+      "text": "Superrozdzielczość i interpolacja klatek",
+      "context": "WebUI label for WuiGroupVsrFruc; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiNleEffectsTitle": {
+      "text": "Sterowanie efektami",
+      "context": "WebUI label for WuiNleEffectsTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiPlayerPlaceholder": {
+      "text": "Otwórz multimedia, aby rozpocząć przegląd jakości A/B",
+      "context": "WebUI label for WuiPlayerPlaceholder; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiPresetCpuMasterName": {
+      "text": "Preset główny CPU",
+      "context": "WebUI label for WuiPresetCpuMasterName; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiQueueEmptyTitle": {
+      "text": "Kolejka jest pusta",
+      "context": "WebUI label for WuiQueueEmptyTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiWarnRemoveRunning": {
+      "text": "Nie można bezpośrednio usunąć uruchomionego zadania; użyj „Pomiń” lub „Zatrzymaj”",
+      "context": "WebUI label for WuiWarnRemoveRunning; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiBtnQueueClear": {
+      "text": "Wyczyść ukończone",
+      "context": "WebUI label for WuiBtnQueueClear; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiNavEncoder": {
+      "text": "Koder",
+      "context": "WebUI label for WuiNavEncoder; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiNavPlayer": {
+      "text": "Odtwarzacz",
+      "context": "WebUI label for WuiNavPlayer; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiNavNle": {
+      "text": "NLE",
+      "context": "WebUI label for WuiNavNle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFxVsr": {
+      "text": "RTX VSR · Poziom {level}",
+      "context": "WebUI NLE effect bin label for the RTX VSR effect; {level} is the VSR quality level. Consumed from the shared schema catalogue.",
+      "placeholders": [
+        "level"
+      ],
+      "status": "draft"
+    },
+    "WuiFxVsrTag": {
+      "text": "NGX",
+      "context": "WebUI NLE effect bin tag for the RTX VSR effect (NVIDIA NGX). Consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiFxHdr": {
+      "text": "TrueHDR · {nits} nits",
+      "context": "WebUI NLE effect bin label for the TrueHDR effect; {nits} is the peak luminance in nits. Consumed from the shared schema catalogue.",
+      "placeholders": [
+        "nits"
+      ],
+      "status": "draft"
+    },
+    "WuiFxHdrTag": {
+      "text": "PQ",
+      "context": "WebUI NLE effect bin tag for the TrueHDR output transfer function (SMPTE ST 2084, perceptual quantizer). Consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiFxFruc": {
+      "text": "NVOFA {fps} FPS",
+      "context": "WebUI NLE effect bin label for the NVOFA frame-rate up-conversion effect; {fps} is the target frame rate. Consumed from the shared schema catalogue.",
+      "placeholders": [
+        "fps"
+      ],
+      "status": "draft"
+    },
+    "WuiFxFrucTag": {
+      "text": "FRUC",
+      "context": "WebUI NLE effect bin tag for frame-rate up-conversion (FRUC). Consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
     }
   }
 }

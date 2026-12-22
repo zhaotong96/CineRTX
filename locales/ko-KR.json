@@ -1639,6 +1639,144 @@
       "context": "Reason shown when a dropped pipeline card order is rejected: the order is not a valid pipeline.",
       "placeholders": [],
       "status": "draft"
+    },
+    "WuiBtnQueueDeselect": {
+      "text": "초안으로 돌아가기",
+      "context": "WebUI label for WuiBtnQueueDeselect; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiFsSelectAll": {
+      "text": "모든 비디오 선택",
+      "context": "WebUI label for WuiFsSelectAll; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiInspectorDraft": {
+      "text": "초안 모드 · 매개변수를 편집한 후 작업을 대기열에 추가",
+      "context": "WebUI label for WuiInspectorDraft; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiInspectorEditingPrefix": {
+      "text": "대기 중인 작업 편집 중",
+      "context": "WebUI label for WuiInspectorEditingPrefix; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiInspectorReadonlyPrefix": {
+      "text": "작업 검사 중(잠김)",
+      "context": "WebUI label for WuiInspectorReadonlyPrefix; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiGroupIo": {
+      "text": "입력 / 출력",
+      "context": "WebUI label for WuiGroupIo; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiGroupVsrFruc": {
+      "text": "초해상도 및 프레임 보간",
+      "context": "WebUI label for WuiGroupVsrFruc; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiNleEffectsTitle": {
+      "text": "효과 컨트롤",
+      "context": "WebUI label for WuiNleEffectsTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiPlayerPlaceholder": {
+      "text": "미디어를 열어 A/B 화질 검토 시작",
+      "context": "WebUI label for WuiPlayerPlaceholder; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiPresetCpuMasterName": {
+      "text": "CPU 마스터 프리셋",
+      "context": "WebUI label for WuiPresetCpuMasterName; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiQueueEmptyTitle": {
+      "text": "대기열이 비어 있습니다",
+      "context": "WebUI label for WuiQueueEmptyTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiWarnRemoveRunning": {
+      "text": "실행 중인 작업은 직접 제거할 수 없습니다. '건너뛰기' 또는 '중지'를 사용하세요",
+      "context": "WebUI label for WuiWarnRemoveRunning; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiBtnQueueClear": {
+      "text": "완료된 항목 지우기",
+      "context": "WebUI label for WuiBtnQueueClear; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiNavEncoder": {
+      "text": "인코더",
+      "context": "WebUI label for WuiNavEncoder; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiNavPlayer": {
+      "text": "플레이어",
+      "context": "WebUI label for WuiNavPlayer; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiNavNle": {
+      "text": "NLE",
+      "context": "WebUI label for WuiNavNle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFxVsr": {
+      "text": "RTX VSR · 레벨 {level}",
+      "context": "WebUI NLE effect bin label for the RTX VSR effect; {level} is the VSR quality level. Consumed from the shared schema catalogue.",
+      "placeholders": [
+        "level"
+      ],
+      "status": "draft"
+    },
+    "WuiFxVsrTag": {
+      "text": "NGX",
+      "context": "WebUI NLE effect bin tag for the RTX VSR effect (NVIDIA NGX). Consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiFxHdr": {
+      "text": "TrueHDR · {nits} nits",
+      "context": "WebUI NLE effect bin label for the TrueHDR effect; {nits} is the peak luminance in nits. Consumed from the shared schema catalogue.",
+      "placeholders": [
+        "nits"
+      ],
+      "status": "draft"
+    },
+    "WuiFxHdrTag": {
+      "text": "PQ",
+      "context": "WebUI NLE effect bin tag for the TrueHDR output transfer function (SMPTE ST 2084, perceptual quantizer). Consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiFxFruc": {
+      "text": "NVOFA {fps} FPS",
+      "context": "WebUI NLE effect bin label for the NVOFA frame-rate up-conversion effect; {fps} is the target frame rate. Consumed from the shared schema catalogue.",
+      "placeholders": [
+        "fps"
+      ],
+      "status": "draft"
+    },
+    "WuiFxFrucTag": {
+      "text": "FRUC",
+      "context": "WebUI NLE effect bin tag for frame-rate up-conversion (FRUC). Consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
     }
   }
 }

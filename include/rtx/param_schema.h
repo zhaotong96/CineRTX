@@ -27,6 +27,7 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "rtx/enum_reflection.h"
 #include "rtx/hw_transcode.h"
@@ -181,6 +182,9 @@ consteval bool validateParamDescriptors() {
 }
 static_assert(validateParamDescriptors(), "Duplicate or out-of-range SSOT parameter descriptor");
 
+// Tokens of an enum descriptor's CSV in declaration order; empty for an unknown key or a non-enum descriptor.
+[[nodiscard]] std::vector<std::string_view> enumTokens(std::string_view key);
+
 // Literal values accepted by the CLI `--target-fps` flag. The profile keeps the
 // internal fps_mode tokens; --target-fps never maps a nearby rate onto a gear.
 inline constexpr std::string_view kTargetFpsCliOptions = "original,60,120";
@@ -257,8 +261,8 @@ template <class Profile>
                                            bool auto_output = true);
 
 // Resolves the RIFE TensorRT engine path. An explicit path always wins. Otherwise the engine is chosen
-// by the source aspect bucket (shim/rife_bucket.h): <exe_dir>/models or models, then the legacy
-// single-engine names (wide only). Unknown dimensions (0) select the wide bucket.
+// by the source aspect bucket (shim/rife_bucket.h): <exe_dir>/models or models. Unknown dimensions
+// (0) select the wide bucket.
 [[nodiscard]] std::filesystem::path resolveDefaultRifeEnginePath(
     std::string_view explicit_path = {}, uint32_t src_w = 0, uint32_t src_h = 0);
 
@@ -271,6 +275,12 @@ template <class Profile>
 // designated initializers.
 [[nodiscard]] HwTranscodeOptions profileToHwOptions(const TranscodeProfile& profile);
 
+// Exports the executed pipeline plan for `profile` as JSON text with `order`
+// (the effective AI card order), `aiLocked` (the RIFE route overrides the
+// requested order) and `track` (the six executed card stages). The requested
+// orders stay in `exportSchemaJson()`'s pipeline document.
+[[nodiscard]] std::string pipelinePlanDocument(const TranscodeProfile& profile);
+
 // Parses a JSON document (either a direct profile object `{"codec":"av1",...}`
 // or a state.json document `{"profile":{...},"ui":{"autoOutput":true}}`) into
 // `TranscodeProfile` through the central rtx/json.h boundary. A `ui.lang` field
@@ -281,13 +291,13 @@ template <class Profile>
 // Serializes a `TranscodeProfile` as a JSON object string.
 [[nodiscard]] std::string profileToJson(const TranscodeProfile& profile);
 
+// Applies the unified golden preset `preset_id` (SPEC §5.2) to every preset field of
+// `profile`; an unknown id returns false and leaves `profile` unchanged.
+[[nodiscard]] bool applyGoldenPreset(std::string_view preset_id, TranscodeProfile& profile);
+
 // Exports the complete SSOT contract JSON (`schema` + `defaults` + `i18n`) for
 // `CineRTX.exe --schema-json`.
 [[nodiscard]] std::string exportSchemaJson();
-
-// Exports the pipeline card model (card list with labels/draggable flags and
-// the order each pipeline_order value produces) for the same schema document.
-[[nodiscard]] std::string exportPipelineSchemaJson();
 
 // Generates the CLI option help block directly from kParamDescriptors + i18n labels
 // so CLI help text never drifts from the SSOT schema contract (Wave 12.2-4).

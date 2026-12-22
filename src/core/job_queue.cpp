@@ -45,18 +45,29 @@ EncoderJobQueue::EncoderJobQueue(Logger& logger, RunnerFunc custom_runner)
 
 EncoderJobQueue::~EncoderJobQueue() noexcept { stopQueue(true); }
 
-void EncoderJobQueue::setEventCallback(EventCallback cb) {
+std::uint64_t EncoderJobQueue::addEventCallback(EventCallback cb) {
     std::lock_guard<std::mutex> lock(mutex_);
-    on_event_ = std::move(cb);
+    const std::uint64_t token = next_event_token_++;
+    on_events_.emplace_back(token, std::move(cb));
+    return token;
+}
+
+void EncoderJobQueue::removeEventCallback(std::uint64_t token) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::erase_if(on_events_, [token](const auto& entry) { return entry.first == token; });
 }
 
 void EncoderJobQueue::emit(JobQueueEventKind kind, const EncoderJob& job) {
-    EventCallback cb;
+    std::vector<EventCallback> callbacks;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        cb = on_event_;
+        callbacks.reserve(on_events_.size());
+        for (const auto& entry : on_events_) callbacks.push_back(entry.second);
     }
-    if (cb) cb(JobQueueEvent{kind, encoderJobId(job), job});
+    const JobQueueEvent event{kind, encoderJobId(job), job};
+    for (const auto& callback : callbacks) {
+        if (callback) callback(event);
+    }
 }
 
 Result<uint64_t> EncoderJobQueue::enqueueJob(
@@ -70,8 +81,8 @@ Result<uint64_t> EncoderJobQueue::enqueueJob(
     uint64_t created_id = 0;
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr] = created;
-        (void)jfi;(void)jfp;(void)jtp;(void)jfps;(void)jel;(void)jem;(void)jfr;
+        auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr, jfe, jft] = created;
+        (void)jfi;(void)jfp;(void)jtp;(void)jfps;(void)jel;(void)jem;(void)jfr;(void)jfe;(void)jft;
         jid = next_job_id_++;
         created_id = jid;
         jin = std::move(inputs);
@@ -106,8 +117,8 @@ Result<void> EncoderJobQueue::updatePendingJob(
         auto it = std::find_if(jobs_.begin(), jobs_.end(),
             [job_id](const EncoderJob& j) { return encoderJobId(j) == job_id; });
         if (it == jobs_.end()) return err(ErrorCode::NotFound, "Job not found");
-        auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr] = *it;
-        (void)jid;(void)jname;(void)jod;(void)jfi;(void)jfp;(void)jtp;(void)jfps;(void)jel;(void)jem;(void)jfr;
+        auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr, jfe, jft] = *it;
+        (void)jid;(void)jname;(void)jod;(void)jfi;(void)jfp;(void)jtp;(void)jfps;(void)jel;(void)jem;(void)jfr;(void)jfe;(void)jft;
         if (jst != JobStatus::Pending) return err(ErrorCode::State, "Only Pending jobs can be edited");
         jprof = new_profile;
         if (new_inputs.has_value() && !new_inputs->empty()) jin = std::move(*new_inputs);
@@ -177,8 +188,8 @@ Result<void> EncoderJobQueue::retryJob(uint64_t job_id) {
         auto it = std::find_if(jobs_.begin(), jobs_.end(),
             [job_id](const EncoderJob& j) { return encoderJobId(j) == job_id; });
         if (it == jobs_.end()) return err(ErrorCode::NotFound, "Job not found");
-        auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr] = *it;
-        (void)jid;(void)jname;(void)jin;(void)jeo;(void)jod;(void)jprof;(void)jfps;(void)jel;(void)jfr;
+        auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr, jfe, jft] = *it;
+        (void)jid;(void)jname;(void)jin;(void)jeo;(void)jod;(void)jprof;(void)jfps;(void)jel;(void)jfr;(void)jfe;(void)jft;
         if (jst != JobStatus::Failed && jst != JobStatus::Cancelled) {
             return err(ErrorCode::State, "Only Failed or Cancelled jobs can be retried");
         }
@@ -215,11 +226,6 @@ void EncoderJobQueue::setMaxConcurrentJobs(std::uint32_t max_jobs) noexcept {
     if (!worker_active_.load()) {
         max_concurrent_jobs_ = max_jobs > 0 ? max_jobs : 1u;
     }
-}
-
-std::uint32_t EncoderJobQueue::maxConcurrentJobs() const noexcept {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return max_concurrent_jobs_;
 }
 
 void EncoderJobQueue::skipCurrentJob() {
@@ -268,13 +274,15 @@ void EncoderJobQueue::workerLoop() {
             if (it == jobs_.end() || stop_all_requested_.load()) {
                 break;
             }
-            auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr] = *it;
+            auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr, jfe, jft] = *it;
             (void)jname;(void)jin;(void)jeo;(void)jod;(void)jprof;(void)jel;(void)jfr;
             jst = JobStatus::Running;
             jfi = 0;
             jfp = 0.0;
             jtp = 0.0;
             jfps = 0.0;
+            jfe = 0;
+            jft = 0;
             jem.clear();
             active_id = jid;
             job_copy = *it;
@@ -285,8 +293,8 @@ void EncoderJobQueue::workerLoop() {
         emit(JobQueueEventKind::JobStarted, job_copy);
 
         const auto& [c_id, c_name, c_inputs, c_exp_out, c_out_dir, c_profile,
-                     c_st, c_fi, c_fp, c_tp, c_fps, c_el, c_em, c_fr] = job_copy;
-        (void)c_id;(void)c_name;(void)c_st;(void)c_fi;(void)c_fp;(void)c_tp;(void)c_fps;(void)c_el;(void)c_em;(void)c_fr;
+                     c_st, c_fi, c_fp, c_tp, c_fps, c_el, c_em, c_fr, c_fe, c_ft] = job_copy;
+        (void)c_id;(void)c_name;(void)c_st;(void)c_fi;(void)c_fp;(void)c_tp;(void)c_fps;(void)c_el;(void)c_em;(void)c_fr;(void)c_fe;(void)c_ft;
 
         bool job_ok = true;
         std::string err_msg;
@@ -360,6 +368,10 @@ void EncoderJobQueue::workerLoop() {
             exec_inputs.clear();
         }
         const size_t file_count = std::max<size_t>(1, exec_inputs.size());
+        // P19-C7: frames/total are task-level, accumulated across the files of this job.
+        uint64_t task_frames = 0;
+        uint64_t task_total_frames = 0;
+        bool task_total_known = true;
 
         for (size_t i = 0; i < exec_inputs.size(); ++i) {
             if (stop_all_requested_.load() || job_cancel.load()) {
@@ -388,9 +400,12 @@ void EncoderJobQueue::workerLoop() {
             opts.preview_monitor = preview_monitor_.load(std::memory_order_relaxed);
 
             auto last_prog_emit = std::chrono::steady_clock::now() - std::chrono::seconds(1);
-            opts.progress = [this, active_id, i, file_count, &last_prog_emit](const HwTranscodeProgress& p) {
+            int64_t last_file_total = 0;
+            opts.progress = [this, active_id, i, file_count, &last_prog_emit, &task_frames,
+                             &task_total_frames, &task_total_known, &last_file_total](const HwTranscodeProgress& p) {
                 const auto [frames_dec, frames_enc, total_frames, elapsed_ms] = p;
                 (void)frames_dec;
+                last_file_total = total_frames;
                 const auto now = std::chrono::steady_clock::now();
                 if (std::chrono::duration<double>(now - last_prog_emit).count() < 0.10 &&
                     (total_frames == 0 || frames_enc < total_frames)) {
@@ -410,12 +425,16 @@ void EncoderJobQueue::workerLoop() {
                     auto it = std::find_if(jobs_.begin(), jobs_.end(),
                         [active_id](const EncoderJob& j) { return encoderJobId(j) == active_id; });
                     if (it != jobs_.end()) {
-                        auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr] = *it;
+                        auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr, jfe, jft] = *it;
                         (void)jid;(void)jname;(void)jin;(void)jeo;(void)jod;(void)jprof;(void)jst;(void)jel;(void)jem;(void)jfr;
                         jfi = i;
                         jfp = file_pct;
                         jtp = total_pct;
                         jfps = fps;
+                        jfe = task_frames + static_cast<uint64_t>(frames_enc);
+                        jft = (task_total_known && total_frames > 0)
+                                  ? task_total_frames + static_cast<uint64_t>(total_frames)
+                                  : 0;
                         prog_snap = *it;
                         found = true;
                     }
@@ -452,6 +471,9 @@ void EncoderJobQueue::workerLoop() {
                 break;
             }
             reports.push_back(std::move(*res));
+            task_frames += static_cast<uint64_t>(reports.back().frames_encoded);
+            task_total_known = task_total_known && last_file_total > 0;
+            task_total_frames += static_cast<uint64_t>(std::max<int64_t>(0, last_file_total));
 
             EncoderJob prog_snap{};
             {
@@ -459,11 +481,13 @@ void EncoderJobQueue::workerLoop() {
                 auto it = std::find_if(jobs_.begin(), jobs_.end(),
                     [active_id](const EncoderJob& j) { return encoderJobId(j) == active_id; });
                 if (it != jobs_.end()) {
-                    auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr] = *it;
+                    auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr, jfe, jft] = *it;
                     (void)jid;(void)jname;(void)jin;(void)jeo;(void)jod;(void)jprof;(void)jst;(void)jfps;(void)jel;(void)jem;(void)jfr;
                     jfi = i + 1;
                     jfp = 100.0;
                     jtp = (static_cast<double>(i + 1) * 100.0) / static_cast<double>(file_count);
+                    jfe = task_frames;
+                    jft = task_total_known ? task_total_frames : 0;
                     prog_snap = *it;
                 }
             }
@@ -479,8 +503,8 @@ void EncoderJobQueue::workerLoop() {
             auto it = std::find_if(jobs_.begin(), jobs_.end(),
                 [active_id](const EncoderJob& j) { return encoderJobId(j) == active_id; });
             if (it != jobs_.end()) {
-                auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr] = *it;
-                (void)jid;(void)jname;(void)jin;(void)jeo;(void)jod;(void)jprof;(void)jfi;(void)jfp;(void)jfps;(void)jel;
+                auto& [jid, jname, jin, jeo, jod, jprof, jst, jfi, jfp, jtp, jfps, jel, jem, jfr, jfe, jft] = *it;
+                (void)jid;(void)jname;(void)jin;(void)jeo;(void)jod;(void)jprof;(void)jfi;(void)jfp;(void)jfps;(void)jel;(void)jfe;(void)jft;
                 if (job_ok) {
                     jst = JobStatus::Completed;
                     jtp = 100.0;

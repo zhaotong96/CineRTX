@@ -1639,6 +1639,144 @@
       "context": "Reason shown when a dropped pipeline card order is rejected: the order is not a valid pipeline.",
       "placeholders": [],
       "status": "draft"
+    },
+    "WuiBtnQueueDeselect": {
+      "text": "返回草稿",
+      "context": "WebUI label for WuiBtnQueueDeselect; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiFsSelectAll": {
+      "text": "全选视频",
+      "context": "WebUI label for WuiFsSelectAll; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiInspectorDraft": {
+      "text": "草稿模式 · 修改参数后加入队列",
+      "context": "WebUI label for WuiInspectorDraft; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiInspectorEditingPrefix": {
+      "text": "正在编辑排队任务",
+      "context": "WebUI label for WuiInspectorEditingPrefix; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiInspectorReadonlyPrefix": {
+      "text": "检视锁定任务",
+      "context": "WebUI label for WuiInspectorReadonlyPrefix; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiGroupIo": {
+      "text": "输入 / 输出",
+      "context": "WebUI label for WuiGroupIo; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiGroupVsrFruc": {
+      "text": "超分与补帧",
+      "context": "WebUI label for WuiGroupVsrFruc; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiNleEffectsTitle": {
+      "text": "特效控制台",
+      "context": "WebUI label for WuiNleEffectsTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiPlayerPlaceholder": {
+      "text": "打开媒体开始 A/B 画质审看",
+      "context": "WebUI label for WuiPlayerPlaceholder; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiPresetCpuMasterName": {
+      "text": "CPU 大师预设",
+      "context": "WebUI label for WuiPresetCpuMasterName; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiQueueEmptyTitle": {
+      "text": "队列为空",
+      "context": "WebUI label for WuiQueueEmptyTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiWarnRemoveRunning": {
+      "text": "无法直接删除正在运行的任务，请使用「跳过」或「停止」",
+      "context": "WebUI label for WuiWarnRemoveRunning; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiBtnQueueClear": {
+      "text": "清除已完成",
+      "context": "WebUI label for WuiBtnQueueClear; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiNavEncoder": {
+      "text": "转码器",
+      "context": "WebUI label for WuiNavEncoder; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiNavPlayer": {
+      "text": "播放器",
+      "context": "WebUI label for WuiNavPlayer; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiNavNle": {
+      "text": "剪辑台",
+      "context": "WebUI label for WuiNavNle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFxVsr": {
+      "text": "RTX VSR · Level {level}",
+      "context": "WebUI NLE effect bin label for the RTX VSR effect; {level} is the VSR quality level. Consumed from the shared schema catalogue.",
+      "placeholders": [
+        "level"
+      ],
+      "status": "draft"
+    },
+    "WuiFxVsrTag": {
+      "text": "NGX",
+      "context": "WebUI NLE effect bin tag for the RTX VSR effect (NVIDIA NGX). Consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiFxHdr": {
+      "text": "TrueHDR · {nits} nits",
+      "context": "WebUI NLE effect bin label for the TrueHDR effect; {nits} is the peak luminance in nits. Consumed from the shared schema catalogue.",
+      "placeholders": [
+        "nits"
+      ],
+      "status": "draft"
+    },
+    "WuiFxHdrTag": {
+      "text": "PQ",
+      "context": "WebUI NLE effect bin tag for the TrueHDR output transfer function (SMPTE ST 2084, perceptual quantizer). Consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiFxFruc": {
+      "text": "NVOFA {fps} FPS",
+      "context": "WebUI NLE effect bin label for the NVOFA frame-rate up-conversion effect; {fps} is the target frame rate. Consumed from the shared schema catalogue.",
+      "placeholders": [
+        "fps"
+      ],
+      "status": "draft"
+    },
+    "WuiFxFrucTag": {
+      "text": "FRUC",
+      "context": "WebUI NLE effect bin tag for frame-rate up-conversion (FRUC). Consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
     }
   }
 }

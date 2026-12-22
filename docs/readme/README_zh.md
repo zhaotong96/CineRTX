@@ -11,8 +11,8 @@
 ## 核心技术特性（`v0.5.0` Phase 13 架构跃迁）
 
 - **C++23 语言基线**：CMake 请求 cxx_std_23；当前 MSVC preset 使用 /std:c++latest。CMake 审计限制具名类型最多 35 个、Core Engine Pure SLOC 最多 23,000 行；报告实测数量前须对当前 checkout 重新审计。
-- **单 EXE 极简系统 DLL 静态导入（`Static IAT == 1/1`）**：
-  - **统一单入口（`CineRTX.exe`）**：物理静态 IAT 严格仅含 **1 项**（`kernel32.dll`）+ 1 项 MSVC STL 同步 API Set（`api-ms-win-core-synch-l1-2-0.dll`），零 `user32.dll`、`gdi32.dll`、`d3d12.dll`、`dxgi.dll`、`bcrypt.dll`、`advapi32.dll` 静态导入；
+- **单 EXE 极简系统 DLL 静态导入（`Static IAT == 2/2`）**：
+  - **统一单入口（`CineRTX.exe`）**：物理静态 IAT 严格仅含 **2 项**（`kernel32.dll`、`ws2_32.dll`）+ 1 项 MSVC STL 同步 API Set（`api-ms-win-core-synch-l1-2-0.dll`），零 `user32.dll`、`gdi32.dll`、`d3d12.dll`、`dxgi.dll`、`bcrypt.dll`、`advapi32.dll` 静态导入；
   - 全部图形栈、音频与硬件 API 均通过 `LoadLibraryExW(..., LOAD_LIBRARY_SEARCH_SYSTEM32)` 按需动态加载，`--headless` 无头调用零图形栈加载。
 - **纯 GPU 全链路零拷贝与 DirectComposition 渲染管线**：视频像素数据从 NVDEC 解码、D3D12/CUDA 跨 API 零拷贝互操作执行 RTX Video SDK（VSR + TrueHDR）、CUDA 融合 P010 打包，到 NVENC 硬件编码，全程 100% 驻留显存，DirectComposition 合成视口预览回读 `D2H == 0 B`。
 - **双路真补帧架构**：路线 A 采用驱动原生 NVOFA 硬件双向光流 + PTX 运动补偿；路线 B 采用 TensorRT 10.13.3.9 + RIFE v4.25 深度学习推理。双路共存于唯一隔离桥接库 `rtx_ngx_bridge.dll`，共享同一 `D3D12Interop` CUDA 上下文，并带场景硬切复制旁路保护。
@@ -61,7 +61,7 @@ CineRTX.exe --webui --webui-port 8787 --webui-state webui/state.json
 ./CineRTX.exe --input in.mp4 --output out.mp4 --peak-nits 1500 --vsr-quality 4
 
 # 5. TensorRT RIFE v4.25 深度学习母版补帧
-./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25.engine
+./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25_wide.engine
 
 # 6. 查看命令行完整参数帮助
 ./CineRTX.exe --help

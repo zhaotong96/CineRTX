@@ -34,11 +34,6 @@ inline CUcontext cudaCtxHandle(const Context& ctx) noexcept {
     (void)lib; (void)drv; (void)dev; (void)guard;
     return h;
 }
-inline CUdevice cudaCtxDevice(const Context& ctx) noexcept {
-    const auto& [lib, drv, h, dev, guard] = ctx;
-    (void)lib; (void)drv; (void)h; (void)guard;
-    return dev;
-}
 inline const DriverTable& cudaCtxDriver(const Context& ctx) noexcept {
     const auto& [lib, drv, h, dev, guard] = ctx;
     (void)lib; (void)h; (void)dev; (void)guard;
@@ -49,15 +44,6 @@ inline DriverTable& cudaCtxDriver(Context& ctx) noexcept {
     (void)lib; (void)h; (void)dev; (void)guard;
     return drv;
 }
-inline const DynLibrary& cudaCtxLibrary(const Context& ctx) noexcept {
-    const auto& [lib, drv, h, dev, guard] = ctx;
-    (void)drv; (void)h; (void)dev; (void)guard;
-    return lib;
-}
-
-int cudaCtxComputeMajor(const Context& ctx);
-int cudaCtxComputeMinor(const Context& ctx);
-
 // Maps a CUDA driver result onto the shim ABI result space.
 RtxResult mapResult(CUresult result);
 

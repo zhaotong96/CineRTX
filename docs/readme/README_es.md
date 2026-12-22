@@ -12,7 +12,7 @@
 
 - **Línea base del lenguaje C++23**: CMake solicita cxx_std_23; el preset actual de MSVC usa /std:c++latest. Las auditorías de CMake exigen como máximo 35 tipos con nombre justificados y un máximo de 23,000 líneas de Core Engine Pure SLOC; la checkout actual debe volver a auditarse antes de informar recuentos medidos.
 - **Huella mínima de DLL del sistema importadas estáticamente en un único EXE**:
-  - **Ejecutable unificado (`CineRTX.exe`)**: estrictamente **1 DLL física del sistema** (`kernel32.dll`) + 1 API Set de sincronización de la STL de MSVC (`api-ms-win-core-synch-l1-2-0.dll`) — cero importaciones estáticas de `user32.dll`, `gdi32.dll`, `d3d12.dll`, `dxgi.dll`, `bcrypt.dll` o `advapi32.dll`.
+  - **Ejecutable unificado (`CineRTX.exe`)**: estrictamente **2 DLL físicas del sistema** (`kernel32.dll`, `ws2_32.dll`) + 1 API Set de sincronización de la STL de MSVC (`api-ms-win-core-synch-l1-2-0.dll`) — cero importaciones estáticas de `user32.dll`, `gdi32.dll`, `d3d12.dll`, `dxgi.dll`, `bcrypt.dll` o `advapi32.dll`.
   - Todas las API de GUI/D3D12/Audio/NVOF/NGX se cargan bajo demanda mediante `LoadLibraryExW(..., LOAD_LIBRARY_SEARCH_SYSTEM32)`; las invocaciones CLI con `--headless` cargan cero DLL de GUI.
 - **Canalización zero-copy 100 % GPU**: los fotogramas de vídeo residen al 100 % en la memoria del dispositivo GPU desde la decodificación (`NVDEC`), pasan por la interoperación zero-copy D3D12/CUDA para RTX Video SDK (`VSR` + `TrueHDR`), por el empaquetado P010 fusionado en CUDA, hasta la codificación hardware (`NVENC`), con cero lecturas de vuelta de la vista previa (`D2H == 0 B`) mediante DirectComposition.
 - **Interpolación de fotogramas real de doble vía**: la ruta A usa el flujo óptico hardware NVOFA nativo del controlador con compensación de movimiento PTX; la ruta B usa inferencia de aprendizaje profundo con TensorRT 10.13.3.9 + RIFE v4.25. Ambas residen dentro del plugin aislado `rtx_ngx_bridge.dll` y comparten un único contexto CUDA `D3D12Interop`, con desvío de duplicados ante cortes duros de escena.
@@ -62,7 +62,7 @@ Use `CineRTX.exe` con `--headless` o con argumentos de transcodificación (carga
 ./CineRTX.exe --input in.mp4 --output out.mp4 --peak-nits 1500 --vsr-quality 4
 
 # 5. TensorRT RIFE v4.25 deep-learning master interpolation
-./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25.engine
+./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25_wide.engine
 
 # 6. View full CLI options
 ./CineRTX.exe --help

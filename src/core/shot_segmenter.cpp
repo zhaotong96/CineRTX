@@ -48,32 +48,6 @@ ShotTransitionDecision evaluateShot(
     return {false, false, false, shot_group_id, mu_k, p_outlier};
 }
 
-ShotTransitionDecision evaluateShotTransition(
-    ShotGroupSegmenter& state,
-    uint64_t frame_index, const FrameDiffMetrics& metrics) noexcept {
-    (void)frame_index;
-    auto& [shot_group_id, frames_in_shot, ema_motion] = state;
-    const auto [mu_k, max_block_sad, p_outlier, hist_dist] = metrics;
-    (void)hist_dist;
-    const float baseline = std::max(ema_motion, 0.025f);
-    const bool hard_cut =
-        (mu_k > 0.22f) ||
-        (mu_k > 0.085f && mu_k > 3.2f * baseline) ||
-        (p_outlier >= 0.375f && mu_k > 2.4f * ema_motion) ||
-        (max_block_sad > 0.40f && p_outlier >= 0.25f);
-
-    if (hard_cut) {
-        ++shot_group_id;
-        frames_in_shot = 1;
-        ema_motion = 0.03f;
-        return {true, true, true, shot_group_id, mu_k, p_outlier};
-    }
-    ++frames_in_shot;
-    constexpr float kAlpha = 2.0f / (8.0f + 1.0f);
-    ema_motion = (1.0f - kAlpha) * ema_motion + kAlpha * mu_k;
-    return {false, false, false, shot_group_id, mu_k, p_outlier};
-}
-
 TemporalBoundaryType analyze_temporal_boundary(
     const uint8_t* prev_y, const uint8_t* curr_y,
     int width, int height, int pitch) noexcept {

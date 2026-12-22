@@ -13,7 +13,9 @@
 #     dwrite.dll, d2d1.dll, mmdevapi.dll, avrt.dll, gdi32.dll, user32.dll
 #   - API Set (api-ms-win-*) strict contract whitelist:
 #     ONLY api-ms-win-core-synch-l1-2-0.dll is allowed.
-#   - Physical static IAT hard cap: 1/1 (kernel32.dll ONLY).
+#   - Physical static IAT hard cap: 2/2 (kernel32.dll and ws2_32.dll).
+#     ws2_32.dll is the WebUI transport exception (cpp-httplib, owner
+#     decision A, SPEC §4.3); no other physical DLL may be added.
 
 if(NOT DEFINED TARGET_BIN OR "${TARGET_BIN}" STREQUAL "")
     message(FATAL_ERROR "[AuditImports] Missing -DTARGET_BIN=<path/to/CineRTX.exe>")
@@ -49,8 +51,8 @@ set(_BLACKLIST
 set(_APISET_ALLOWED
     "api-ms-win-core-synch-l1-2-0.dll")
 
-set(_ALLOWED_PHYSICAL "kernel32.dll")
-set(_MAX_PHYSICAL 1)
+set(_ALLOWED_PHYSICAL "kernel32.dll;ws2_32.dll")
+set(_MAX_PHYSICAL 2)
 
 set(_IMPORTS "")
 find_program(_DUMPBIN_EXE dumpbin)

@@ -153,13 +153,6 @@ Result<Language> parseLanguage(std::string_view tag) {
             }
         }
     }
-    // Legacy aliases kept from the bilingual era.
-    if (lowered == "english") {
-        return Language::En;
-    }
-    if (lowered == "chinese" || lowered == "cn" || lowered == "chs") {
-        return Language::Zh;
-    }
     return err(ErrorCode::InvalidArgument, "unknown language tag",
                std::string(tag));
 }
@@ -195,26 +188,6 @@ std::string trForLanguage(Language language, StrId id) {
 const char* strIdName(StrId id) noexcept {
     const size_t index = static_cast<size_t>(id);
     return index < kStrIdCount ? detail::kStrIdNames[index] : "Unknown";
-}
-StrId strIdForError(ErrorCode code) noexcept {
-    switch (code) {
-        case ErrorCode::InvalidArgument:
-        case ErrorCode::Unsupported:
-        case ErrorCode::Config:
-        case ErrorCode::State:
-            return StrId::ErrorInvalidArgument;
-        case ErrorCode::Io:
-        case ErrorCode::NotFound:
-            return StrId::ErrorIo;
-        case ErrorCode::OutOfMemory:
-            return StrId::ErrorOutOfMemory;
-        case ErrorCode::DeviceLost:
-        case ErrorCode::ArchUnsupported:
-        case ErrorCode::DriverTooOld:
-            return StrId::ErrorDeviceLost;
-        default:
-            return StrId::StatusFailed;
-    }
 }
 std::string exportI18nJson() {
     rtx::json::Json out = rtx::json::Json::object();

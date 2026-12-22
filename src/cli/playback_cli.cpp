@@ -153,6 +153,7 @@ int runPlaybackOnce(const std::filesystem::path& media, const PlayerEnhancement&
     const uint64_t failed = pipeline->framesFailed();
     const double presented_fps = static_cast<double>(presented) / static_cast<double>(duration);
     const PlayerEnhancement applied = pipeline->applied();
+    const int32_t requested_peak = playerBridgePeakNits(gears, pipeline->displayPeakNits());
     const std::string note = pipeline->note();
     PlaybackFrameInfo frame{};
     std::vector<uint8_t> rows;
@@ -176,7 +177,7 @@ int runPlaybackOnce(const std::filesystem::path& media, const PlayerEnhancement&
             "\"interpSceneBoundary\": {}, \"interpCapabilityBypass\": {}, \"interpRecoverableDrop\": {}, "
             "\"measuredFps\": {:.2f}, \"note\": \"{}\"}}\n",
             duration, playerVsrScaleToken(gears.vsr_scale), gears.vsr_quality, gears.truehdr ? "true" : "false",
-            playerInterpToken(gears.interp), gears.interp_factor, static_cast<int>(gears.peak_nits),
+            playerInterpToken(gears.interp), gears.interp_factor, requested_peak,
             playerVsrScaleToken(applied.vsr_scale), applied.truehdr ? "true" : "false",
             playerInterpToken(applied.interp), have_frame ? frame_w : 0u, have_frame ? frame_h : 0u,
             frame_pq ? "true" : "false", frame_nits, presented, presented_fps, interpolated, failed, rendered,

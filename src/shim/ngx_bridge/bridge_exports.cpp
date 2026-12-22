@@ -785,10 +785,10 @@ bool ensurePreviewResources(RtxNgxBridge* impl) {
 bool validRemasterInput(const RtxNgxRemasterInput* input) {
     return input != nullptr && input->y_plane != 0 && input->uv_plane != 0 &&
            input->y_pitch != 0 && input->uv_pitch != 0 &&
+           input->width != 0 && input->height != 0 &&
            (input->format == RTX_PIXEL_NV12 || input->format == RTX_PIXEL_P010) &&
            (input->full_range == 0 || input->full_range == 1) &&
-           ((input->matrix >= 0 && input->matrix <= 2) ||
-            input->matrix == 9 || input->matrix == 5 || input->matrix == 6);
+           (input->matrix >= 0 && input->matrix <= 2);
 }
 
 bool ensureInterpBuffer(RtxNgxBridge* impl, size_t needed) {
@@ -989,8 +989,14 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
     // stats is an optional out-parameter (null is accepted, written back at the end); no value is ignored.
     (void)stats;
     if (!bridge || !validRemasterInput(input) || !output) return RTX_ERR_INVALID_ARGUMENT;
+    if (input->width != static_cast<uint32_t>(bridge->config.input_width) ||
+        input->height != static_cast<uint32_t>(bridge->config.input_height)) {
+        setBridgeError(*bridge,
+                       "rtx_ngx_bridge_remaster: input geometry does not match the bridge configuration");
+        return RTX_ERR_INVALID_ARGUMENT;
+    }
     // FD-3: the input pitch must cover the configured input width that the
-    // preprocess kernel consumes.  (Frame/session geometry equality is FD-4.)
+    // preprocess kernel consumes.
     if (!rtxPitchCoversWidth(input->format, bridge->config.input_width, input->y_pitch) ||
         !rtxPitchCoversWidth(input->format, bridge->config.input_width, input->uv_pitch)) {
         return RTX_ERR_INVALID_ARGUMENT;
@@ -1025,16 +1031,12 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_remaster(
         setBridgeError(*bridge, "rtx_ngx_bridge_remaster: " + error);
         return RTX_ERR_INTERNAL;
     }
-    int normalized_matrix = input->matrix;
-    if (normalized_matrix == 9) normalized_matrix = 1;
-    else if (normalized_matrix == 5 || normalized_matrix == 6) normalized_matrix = 2;
-
     RtxResult launched = rtx_ngx::launchPreprocess(
         bridge->cuda,
         std::make_tuple(input->y_plane, input->uv_plane, interop.input_surface(),
                         bridge->config.input_width, bridge->config.input_height,
                         static_cast<int32_t>(input->y_pitch), static_cast<int32_t>(input->uv_pitch),
-                        input->format, input->full_range, normalized_matrix),
+                        input->format, input->full_range, input->matrix),
         stream);
     if (launched != RTX_OK) {
         setBridgeError(*bridge, std::string("rtx_ngx_bridge_remaster: ") + rtx_ngx::packLastError());
@@ -1340,7 +1342,7 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
         nvofRelease(*bridge);
         std::string of_err;
         if (!nvofInit(*bridge, width, height, &of_err)) {
-            setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: " + of_err);
+            setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12_ex: " + of_err);
             return RTX_ERR_NGX;
         }
     }
@@ -1350,7 +1352,7 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
     if (width >= 16u && height >= 16u && bridge->cuda.loaded()) {
         if (bridge->nvof_d_block_sad == 0) {
             if (bridge->cuda.memAlloc(&bridge->nvof_d_block_sad, 64u * sizeof(uint32_t)) != 0) {
-                setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: cannot allocate the block-SAD buffer");
+                setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12_ex: cannot allocate the block-SAD buffer");
                 return RTX_ERR_OUT_OF_MEMORY;
             }
         }
@@ -1359,12 +1361,12 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
             if (bridge->cuda.memsetD32Async(bridge->nvof_d_block_sad, 0, 64u, stream) != 0 ||
                 rtx_ngx::launchEvalBlockSad8x8(bridge->cuda, prev_nv12, curr_nv12, pitch, width, height,
                                               bridge->nvof_d_block_sad, stream) != RTX_OK) {
-                setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: block-SAD detection failed");
+                setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12_ex: block-SAD detection failed");
                 return RTX_ERR_INTERNAL;
             }
             std::string sync_err;
             if (!bridge->interop->stream_synchronize(stream, &sync_err)) {
-                setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: " + sync_err);
+                setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12_ex: " + sync_err);
                 return RTX_ERR_INTERNAL;
             }
             std::array<uint32_t, 64> block_sad{};
@@ -1377,7 +1379,7 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
                 const size_t nv12_bytes = static_cast<size_t>(pitch) * height * 3u / 2u;
                 if (bridge->cuda.memcpyDtoDAsync(out_nv12, clean_src, nv12_bytes, stream) != 0 ||
                     !bridge->interop->stream_synchronize(stream, &sync_err)) {
-                    setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: endpoint copy failed");
+                    setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12_ex: endpoint copy failed");
                     return RTX_ERR_INTERNAL;
                 }
                 return RTX_OK;
@@ -1388,7 +1390,7 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
     std::string exec_err;
     if (!nvofExecute(*bridge, prev_nv12, curr_nv12, pitch, bridge->interop->pack_stream(),
                      &fwd_flow, &bwd_flow, &cost_buffer, &exec_err, disable_temporal_hints)) {
-        setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: " + exec_err);
+        setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12_ex: " + exec_err);
         return RTX_ERR_NGX;
     }
     const RtxResult res = rtx_ngx::launchNvofWarpNv12(bridge->cuda, prev_nv12, curr_nv12, fwd_flow, bwd_flow, cost_buffer, pitch, width, height,
@@ -1398,19 +1400,11 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
     if (res == RTX_OK) {
         std::string sync_err;
         if (!bridge->interop->stream_synchronize(bridge->interop->pack_stream(), &sync_err)) {
-            setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12: " + sync_err);
+            setBridgeError(*bridge, "rtx_ngx_bridge_interpolate_nv12_ex: " + sync_err);
             return RTX_ERR_INTERNAL;
         }
     }
     return res;
-}
-
-RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_nv12(
-    RtxNgxBridge* bridge, uint64_t prev_nv12, uint64_t curr_nv12,
-    uint32_t pitch, float alpha, uint64_t out_nv12) {
-    // Legacy contract: temporal hints always dropped, warp never blocked externally.
-    return interpolateNv12Bridge(bridge, prev_nv12, curr_nv12, pitch, alpha, out_nv12,
-                                 /*disable_temporal_hints=*/true, /*block_warp=*/false);
 }
 
 RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_nv12_ex(

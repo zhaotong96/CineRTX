@@ -58,12 +58,13 @@ enum class JobStatus : uint8_t {
 // Phase 12 (Wave 12.2-D): standard tuple alias replaces EncoderJob wrapper.
 // Layout: (job_id, name, inputs, explicit_output, output_directory, profile,
 //          status, current_file_index, current_file_pct, total_job_pct,
-//          current_fps, elapsed_ms, error_message, file_reports).
+//          current_fps, elapsed_ms, error_message, file_reports,
+//          task_frames_done, task_total_frames).
 using EncoderJob = std::tuple<
     uint64_t, std::string, std::vector<std::filesystem::path>,
     std::filesystem::path, std::filesystem::path, TranscodeProfile,
     JobStatus, size_t, double, double, double, double,
-    std::string, std::vector<HwTranscodeReport>>;
+    std::string, std::vector<HwTranscodeReport>, uint64_t, uint64_t>;
 
 [[nodiscard]] inline uint64_t encoderJobId(const EncoderJob& j) noexcept {
     return std::get<0>(j);
@@ -107,7 +108,10 @@ public:
     EncoderJobQueue(const EncoderJobQueue&) = delete;
     EncoderJobQueue& operator=(const EncoderJobQueue&) = delete;
 
-    void setEventCallback(EventCallback cb);
+    // Registers an event consumer and returns its token. Every consumer sees
+    // every event; removeEventCallback drops exactly one token.
+    [[nodiscard]] std::uint64_t addEventCallback(EventCallback cb);
+    void removeEventCallback(std::uint64_t token);
 
     [[nodiscard]] Result<uint64_t> enqueueJob(
         std::vector<std::filesystem::path> inputs,
@@ -144,7 +148,6 @@ public:
     // session admission (one encoder per running job); VRAM pressure is handled
     // by the out-of-memory retry gate inside the worker loop.
     void setMaxConcurrentJobs(std::uint32_t max_jobs) noexcept;
-    [[nodiscard]] std::uint32_t maxConcurrentJobs() const noexcept;
 
     void clearCompleted() { clearNonRunningJobs(true); }
 
@@ -176,7 +179,8 @@ private:
 
     Logger& logger_;
     RunnerFunc runner_;
-    EventCallback on_event_;
+    std::vector<std::pair<std::uint64_t, EventCallback>> on_events_;
+    std::uint64_t next_event_token_ = 1;
 };
 
 } // namespace rtx

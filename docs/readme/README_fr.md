@@ -12,7 +12,7 @@
 
 - **Base linguistique C++23** : CMake demande cxx_std_23 ; le preset MSVC actuel utilise /std:c++latest. Les audits CMake imposent au maximum 35 types nommés justifiés et 23,000 SLOC Pure pour le Core Engine ; la version courante doit être ré-auditée avant de rapporter des mesures.
 - **Empreinte minimale d'imports DLL système statiques pour un EXE unique** :
-  - **Exécutable unifié (`CineRTX.exe`)** : strictement **1 DLL système physique** (`kernel32.dll`) + 1 API Set de synchronisation STL MSVC (`api-ms-win-core-synch-l1-2-0.dll`) — aucun import statique de `user32.dll`, `gdi32.dll`, `d3d12.dll`, `dxgi.dll`, `bcrypt.dll` ni `advapi32.dll`.
+  - **Exécutable unifié (`CineRTX.exe`)** : strictement **2 DLL système physiques** (`kernel32.dll`, `ws2_32.dll`) + 1 API Set de synchronisation STL MSVC (`api-ms-win-core-synch-l1-2-0.dll`) — aucun import statique de `user32.dll`, `gdi32.dll`, `d3d12.dll`, `dxgi.dll`, `bcrypt.dll` ni `advapi32.dll`.
   - Toutes les API GUI/D3D12/Audio/NVOF/NGX sont chargées à la demande via `LoadLibraryExW(..., LOAD_LIBRARY_SEARCH_SYSTEM32)` ; les invocations CLI `--headless` ne chargent aucune DLL GUI.
 - **Pipeline zéro copie entièrement GPU** : les images vidéo résident à 100 % dans la mémoire du périphérique GPU, du décodage (`NVDEC`) à l'interopérabilité zéro copie D3D12/CUDA pour RTX Video SDK (`VSR` + `TrueHDR`), en passant par le compactage CUDA fusionné P010, jusqu'à l'encodage matériel (`NVENC`), avec zéro lecture de retour pour l'aperçu (`D2H == 0 B`) via DirectComposition.
 - **Interpolation d'images réelle à double chemin** : la route A utilise le flux optique matériel NVOFA natif du pilote avec compensation de mouvement PTX ; la route B utilise l'inférence deep learning TensorRT 10.13.3.9 + RIFE v4.25. Les deux résident dans le plugin isolé `rtx_ngx_bridge.dll` et partagent un seul contexte CUDA `D3D12Interop`, avec contournement des doublons sur coupure de scène difficile.
@@ -62,7 +62,7 @@ Utilisez `CineRTX.exe` avec `--headless` ou des arguments de transcodage (aucune
 ./CineRTX.exe --input in.mp4 --output out.mp4 --peak-nits 1500 --vsr-quality 4
 
 # 5. TensorRT RIFE v4.25 deep-learning master interpolation
-./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25.engine
+./CineRTX.exe --input in.mp4 --output out_rife.mp4 --rife-engine models/rife_v4.25_wide.engine
 
 # 6. View full CLI options
 ./CineRTX.exe --help

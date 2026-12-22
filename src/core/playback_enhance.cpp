@@ -168,7 +168,7 @@ PlayerAutoGear nextPlayerAutoGear(const PlayerEnhancement& requested, double sou
 }
 
 double playerPeakNits(std::optional<double> display_nits) noexcept {
-    return display_nits.value_or(PlayerEnhancement{}.peak_nits);
+    return display_nits.value_or(1000.0);
 }
 
 std::optional<double> playerPeakNitsFromDisplay(float max_full_frame_luminance, float max_luminance) noexcept {
@@ -176,6 +176,11 @@ std::optional<double> playerPeakNitsFromDisplay(float max_full_frame_luminance, 
     if (!(nits >= 400.0f)) return std::nullopt;  // also rejects NaN
     return std::clamp(static_cast<double>(nits), static_cast<double>(kPlayerPeakNitsMin),
                       static_cast<double>(kPlayerPeakNitsMax));
+}
+
+int32_t playerBridgePeakNits(const PlayerEnhancement& requested, std::optional<double> display_nits) noexcept {
+    const double nits = requested.peak_nits.value_or(playerPeakNits(display_nits));
+    return playerPeakNitsClamp(static_cast<int32_t>(std::lround(nits)));
 }
 
 std::string exportPlayerSchemaJson() {

@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -22,14 +23,14 @@ enum class PlayerInterp : uint8_t { Off = 0, Nvofa = 1, Rife = 2 };
 // @rtx-type-justification
 // Category: Domain-Model
 // Why-Std-Fails: 三个前端共享的播放增强挡位参数包需要具名字段与默认值，std::tuple 无法表达字段语义，会让超分、TrueHDR 与插帧的含义在 CLI、WebUI 与 Win32 之间漂移。
-// Invariant: 字段取值只来自 parsePlayerVsrScale、parsePlayerInterp、validPlayerInterpFactor 与 validPlayerTargetFps 允许的集合；target_fps 为 0 时挡位为手动，否则由 resolvePlayerGears 按目标帧率解析超分与插帧。
+// Invariant: 字段取值只来自 parsePlayerVsrScale、parsePlayerInterp、validPlayerInterpFactor 与 validPlayerTargetFps 允许的集合；target_fps 为 0 时挡位为手动，否则由 resolvePlayerGears 按目标帧率解析超分与插帧。peak_nits 为空表示用户未输入，由显示器检测值（失败为 1000）提供默认。
 struct PlayerEnhancement {
     PlayerVsrScale vsr_scale = PlayerVsrScale::Off;
     int32_t vsr_quality = 4;  // NVIDIA VSR quality level, 1..4
     bool truehdr = true;
     PlayerInterp interp = PlayerInterp::Off;
     int32_t interp_factor = 2;  // 2..4
-    double peak_nits = 1000.0;
+    std::optional<double> peak_nits = std::nullopt;  // empty: no user input, follow display detection
     int32_t target_fps = 60;  // 0 = N/A (manual gears); otherwise the output rate auto gears aim for
     std::filesystem::path rife_engine;  // empty selects the default engine resolution
 };
@@ -48,6 +49,13 @@ inline constexpr int32_t kPlayerInterpFactorMax = 4;
 [[nodiscard]] std::string_view playerVsrScaleToken(PlayerVsrScale scale) noexcept;
 [[nodiscard]] std::string_view playerInterpToken(PlayerInterp interp) noexcept;
 [[nodiscard]] bool validPlayerTargetFps(int32_t fps) noexcept;  // 0 (N/A) or 1..240
+
+// Player gear combo order and target-rate options (0 = N/A); the Win32 player lists exactly these.
+inline constexpr std::array<PlayerVsrScale, 5> kPlayerVsrScaleOrder{
+    PlayerVsrScale::Off, PlayerVsrScale::X1_5, PlayerVsrScale::X2, PlayerVsrScale::X3, PlayerVsrScale::X4};
+inline constexpr std::array<PlayerInterp, 3> kPlayerInterpOrder{
+    PlayerInterp::Off, PlayerInterp::Nvofa, PlayerInterp::Rife};
+inline constexpr std::array<int32_t, 5> kPlayerTargetFpsOptions{0, 24, 30, 60, 120};
 
 // Auto VSR ladder, best quality first; the last rung is Off. Rungs beyond the ladder clamp to it.
 inline constexpr int32_t kPlayerVsrRungCount = 6;
@@ -88,6 +96,10 @@ using PlayerAutoGear = std::tuple<int32_t, int32_t, bool>;
 // minimum (400 nits: an SDR or unreported display); clamped to the gear maximum (4000 nits).
 [[nodiscard]] std::optional<double> playerPeakNitsFromDisplay(float max_full_frame_luminance,
                                                               float max_luminance) noexcept;
+// Peak luminance the playback bridge runs at: the user-entered value when present, else the display-detected
+// value (1000 when detection fails); clamped into the shared player range.
+[[nodiscard]] int32_t playerBridgePeakNits(const PlayerEnhancement& requested,
+                                          std::optional<double> display_nits) noexcept;
 // Clamp an explicit peak-luminance value into the shared player range.
 [[nodiscard]] constexpr int32_t playerPeakNitsClamp(int32_t nits) noexcept {
     return nits < kPlayerPeakNitsMin ? kPlayerPeakNitsMin

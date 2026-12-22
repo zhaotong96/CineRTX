@@ -17,63 +17,16 @@
 /* ========================================================================= *
  *  i18n - all translated text comes from the shared schema catalog
  *  (`CineRTX --schema-json` / `/api/schema`, property `i18n.en` / `i18n.zh`).
- *  Legacy WebUI DOM keys are mapped to StrId names here; no localised text
+ *  Every DOM key is a StrId name from the shared catalog; no localised text
  *  is stored in this file.
  * ========================================================================= */
-
-// Legacy DOM key -> StrId exported by the shared catalog. Keys without a
-// semantic StrId keep their HTML text as a fallback until the catalog grows.
-const WUI_STRID_ALIAS = Object.freeze({
-  WuiAbViewport: "ViewportTitle",
-  WuiBtnBatchImport: "GuiQueueAdd",
-  WuiBtnQueueClear: "GuiQueueClear",
-  WuiColFruc: "StatusFrucEngine",
-  WuiColHdr: "ParamTrueHdr",
-  WuiColInput: "ParamInput",
-  WuiColOutput: "ParamOutput",
-  WuiColPreset: "ParamPreset",
-  WuiColProgress: "ProgressLabel",
-  WuiBtnQueueDeselect: "WuiParamsTitle",
-  WuiFsSelectAll: "WuiFsSelect",
-  WuiInspectorDraft: "WuiParamsTitle",
-  WuiInspectorEditingPrefix: "GuiQueuePending",
-  WuiInspectorReadonlyPrefix: "StatusBusy",
-  WuiGroupEncoder: "WuiEngine",
-  WuiGroupHdr: "ParamTrueHdr",
-  WuiGroupIo: "ParamInput",
-  WuiGroupVsrFruc: "StatusFrucEngine",
-  WuiNavEncoder: "GuiWorkspaceEncoder",
-  WuiNavNle: "GuiWorkspaceNle",
-  WuiNavPlayer: "GuiWorkspacePlayer",
-  WuiNleBinTitle: "GuiBinTitle",
-  WuiNleEffectsTitle: "WuiParamsTitle",
-  WuiNleExport: "GuiSendEncoder",
-  WuiNleImport: "GuiQueueAdd",
-  WuiNleInMs: "GuiMarkIn",
-  WuiNleMonitorTitle: "ViewportTitle",
-  WuiNleOutMs: "GuiMarkOut",
-  WuiNleTabMedia: "GuiBinTitle",
-  WuiNleToolRazor: "GuiRazor",
-  WuiPlayerOpen: "BtnBrowse",
-  WuiPlayerPlaceholder: "ViewportTitle",
-  WuiPlayerSend: "GuiSendEncoder",
-  WuiPresetCompatName: "GuiPresetCompat",
-  WuiPresetCpuMasterName: "OptRcCrf",
-  WuiPresetEsportsName: "GuiPresetEsports",
-  WuiPresetMasterName: "GuiPresetMaster",
-  WuiPresetRifeName: "GuiPresetRife",
-  WuiPresetsTitle: "GuiPresetsTitle",
-  WuiQueueEmptyHint: "ButtonDropFirst",
-  WuiQueueEmptyTitle: "BtnQueueAdd",
-  WuiQueueTitle: "GuiQueueTitle",
-  WuiWarnRemoveRunning: "StatusBusy",
-});
 
 let I18N = { en: {}, zh: {} };
 let DEFAULTS = {};
 let PARAMS = [];
 let PLAYER_SCHEMA = { defaults: {}, params: [] };
 let PIPELINE_SCHEMA = { cards: [], orders: {} };
+let PRESETS = [];
 const SECTION_KEYS = ["ui", "profile", "engine", "queue", "player", "nle"];
 const WORKSPACES = ["encoder", "player", "nle"];
 const VIDEO_EXT_RE = /\.(mp4|m4v|mov|mkv|webm|avi|ts|m2ts)$/i;
@@ -87,6 +40,7 @@ async function loadSchema() {
   PARAMS = doc.params || [];
   PLAYER_SCHEMA = Object.assign({ defaults: {}, params: [] }, doc.player || {});
   PIPELINE_SCHEMA = Object.assign({ cards: [], orders: {} }, doc.pipeline || {});
+  PRESETS = Array.isArray(doc.presets) ? doc.presets : [];
   applyParamBounds();
 }
 
@@ -101,14 +55,25 @@ function applyParamBounds() {
 }
 
 /* ========================================================================= *
- *  Pipeline card track (P-13) — model exported by the engine schema.
- *  Only VSR and frame generation can swap; a drop is applied only when the
- *  candidate order is one of the orders the executable plan accepts.
+ *  Pipeline card track (P-13) — the executed order comes from the server
+ *  state (`pipelinePlan`), not from the requested order. Only VSR and frame
+ *  generation can swap, and the RIFE route locks both AI cards; a drop edits
+ *  the requested order only while they are unlocked.
  * ========================================================================= */
 
 function pipelineTrack(order) {
   const orders = PIPELINE_SCHEMA.orders || {};
-  return (orders[order] || orders["vsr-first"] || []).slice();
+  const track = orders[order];
+  if (!track || !track.length) {
+    console.error(`unknown pipeline order: ${order}`);
+    return [];
+  }
+  return track.slice();
+}
+
+function pipelineCardLocked(stage) {
+  const plan = state.pipelinePlan;
+  return Boolean(plan && plan.aiLocked) && (stage === "vsr" || stage === "fruc");
 }
 
 function pipelineBadge(stage) {
@@ -125,14 +90,16 @@ function pipelineBadge(stage) {
 function renderPipelineCards() {
   const host = document.getElementById("pipeline-cards");
   if (!host) return;
-  const track = pipelineTrack(state.profile.pipelineOrder || "vsr-first");
+  const plan = state.pipelinePlan;
+  const track = plan && Array.isArray(plan.track) ? plan.track : [];
   const cards = track.map((stage, index) => {
     const meta = (PIPELINE_SCHEMA.cards || []).find((card) => card.stage === stage) || {};
+    const draggable = Boolean(meta.draggable) && !pipelineCardLocked(stage);
     const card = document.createElement("div");
-    card.className = `pipeline-card${meta.draggable ? " draggable" : ""}`;
+    card.className = `pipeline-card${draggable ? " draggable" : ""}`;
     card.dataset.stage = stage;
     card.dataset.index = String(index);
-    card.draggable = Boolean(meta.draggable);
+    card.draggable = draggable;
     const title = document.createElement("div");
     title.className = "pipeline-card-title";
     title.textContent = tr(meta.labelId || stage);
@@ -152,7 +119,7 @@ function installPipelineCards() {
   const reject = () => document.getElementById("pipeline-reject");
   host.addEventListener("dragstart", (event) => {
     const card = event.target.closest(".pipeline-card");
-    if (!card || !card.draggable) {
+    if (!card || !card.draggable || pipelineCardLocked(card.dataset.stage)) {
       event.preventDefault();
       return;
     }
@@ -171,9 +138,9 @@ function installPipelineCards() {
   host.addEventListener("drop", (event) => {
     if (!dragStage) return;
     const card = event.target.closest(".pipeline-card");
-    if (!card || !card.draggable) return;
+    if (!card || !card.draggable || pipelineCardLocked(card.dataset.stage)) return;
     event.preventDefault();
-    const candidate = pipelineTrack(state.profile.pipelineOrder || "vsr-first");
+    const candidate = pipelineTrack(state.profile.pipelineOrder);
     const from = candidate.indexOf(dragStage);
     const to = candidate.indexOf(card.dataset.stage);
     if (from < 0 || to < 0 || from === to) return;
@@ -199,6 +166,7 @@ const state = {
   ui: { lang: "zh", autoOutput: true, showLog: true, workspace: "encoder" },
   engine: { path: "CineRTX.exe", workDir: "" },
   profile: Object.assign({}, DEFAULTS),
+  pipelinePlan: null,
   queue: [],
   player: {
     input: "", abMode: "split", splitPos: 50, osd: true, loop: true,
@@ -433,7 +401,7 @@ function looksAutoFor(prevInputValue, output) {
 
 function autoDeriveOutput() {
   const input = state.profile.input || "";
-  const codec = state.profile.codec || "av1";
+  const codec = state.profile.codec || DEFAULTS.codec;
   if (prevInput === null) {
     prevInput = input;
     prevCodec = codec;
@@ -482,16 +450,20 @@ function runEffects() {
  * ========================================================================= */
 
 function tr(id) {
-  const key = WUI_STRID_ALIAS[id] || id;
   const table = I18N[state.ui.lang] || I18N.en || {};
-  const text = table[key];
+  const text = table[id];
   if (text != null) return text;
-  // A missing entry of the selected locale falls back to the English catalogue (still schema data,
-  // never static text); a key missing everywhere is a defect worth surfacing.
-  const english = (I18N.en || {})[key];
+  // A missing entry in the selected locale falls back to the English catalogue (still schema
+  // data, never static text); a key missing in every locale is a defect worth surfacing.
+  const english = (I18N.en || {})[id];
   if (english != null) return english;
-  console.error(`missing i18n key: ${key} (${state.ui.lang})`);
+  console.error(`missing i18n key: ${id} (${state.ui.lang})`);
   return "";
+}
+
+// Fills {name} placeholders from `values`; a placeholder without a value is left visible.
+function trFormat(id, values) {
+  return tr(id).replace(/\{(\w+)\}/g, (match, name) => (name in values ? String(values[name]) : match));
 }
 
 function applyI18n() {
@@ -793,6 +765,7 @@ function connectEvents() {
           for (const section of SECTION_KEYS) {
             if (doc.state[section] !== undefined) setPath(section, doc.state[section]);
           }
+          setPath("pipelinePlan", doc.state.pipelinePlan || null);
         }
         if (doc.type === "hello" && doc.runtime) setPath("runtime", doc.runtime);
       } finally {
@@ -842,14 +815,7 @@ function installWorkspaces() {
  *  Encoder shape — presets + multi-file heterogeneous queue.
  * ========================================================================= */
 
-const PRESET_FIELDS = {
-  codec: "codec", presetLevel: "preset", rateControl: "rateControl", qp: "qp",
-  resolution: "resolution", vsrEnabled: "vsrEnabled", vsrQuality: "vsrQuality",
-  fpsMode: "fpsMode", pipelineOrder: "pipelineOrder", peakNits: "peakNits",
-};
-
 let selectedQueueId = null;
-let queueSeq = 0;
 
 function esc(value) {
   return String(value == null ? "" : value)
@@ -858,14 +824,11 @@ function esc(value) {
 }
 
 function applyPreset(card) {
+  const entry = PRESETS.find((preset) => preset.id === card.dataset.preset);
+  if (!entry) return;
   const next = Object.assign({}, state.profile);
-  for (const [attr, key] of Object.entries(PRESET_FIELDS)) {
-    const raw = card.dataset[attr];
-    if (raw === undefined) continue;
-    let value = raw;
-    if (raw === "true" || raw === "false") value = raw === "true";
-    else if (/^-?\d+$/.test(raw)) value = Number(raw);
-    next[key] = value;
+  for (const [key, value] of Object.entries(entry)) {
+    if (key !== "id") next[key] = value;
   }
   setPath("profile", next);
   document.querySelectorAll("[data-preset]").forEach((el) => {
@@ -880,11 +843,10 @@ function makeQueueItem(profile, presetName, explicitInputs) {
     ? explicitInputs.filter(Boolean)
     : ((profile.input || "").trim() ? [(profile.input || "").trim()] : []);
   const firstInput = inputs[0] || "";
-  const codec = profile.codec || "av1";
+  const codec = profile.codec || DEFAULTS.codec;
   const output = (inputs.length === 1 && profile.output)
     ? profile.output
     : autoNameFor(firstInput, codec);
-  queueSeq += 1;
   const name = inputs.length <= 1
     ? basename(firstInput)
     : `${basename(firstInput)} (+${inputs.length - 1} ${tr("ParamInput")})`;
@@ -893,19 +855,19 @@ function makeQueueItem(profile, presetName, explicitInputs) {
     output,
   });
   return {
-    id: `job-${Date.now()}-${queueSeq}`,
+    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     name,
     inputs,
     input: firstInput,
     output,
     presetName: presetName || tr("WuiParamsTitle"),
     codec,
-    rateControl: snapProfile.rateControl || "cq",
-    qp: snapProfile.qp ?? 22,
-    resolution: snapProfile.resolution || "4k",
-    fpsMode: snapProfile.fpsMode || "60-nvofa",
-    pipelineOrder: snapProfile.pipelineOrder || "vsr-first",
-    peakNits: snapProfile.peakNits || 1000,
+    rateControl: snapProfile.rateControl,
+    qp: snapProfile.qp,
+    resolution: snapProfile.resolution,
+    fpsMode: snapProfile.fpsMode,
+    pipelineOrder: snapProfile.pipelineOrder,
+    peakNits: snapProfile.peakNits,
     status: "pending",
     fileCount: inputs.length,
     currentFileIndex: 0,
@@ -935,7 +897,18 @@ function addQueueItem(profile, presetName, explicitInputs) {
     inputs,
     profile: localItem.profile,
     presetName: localItem.presetName,
-  }).catch(() => {});
+  }).then((doc) => {
+    const queue = (state.queue || []).slice();
+    const index = queue.findIndex((item) => item.id === localItem.id);
+    if (index < 0) return;
+    queue[index].id = doc.jobId;
+    setPath("queue", queue);
+    schedulePersist();
+  }).catch((err) => {
+    setPath("queue", (state.queue || []).filter((item) => item.id !== localItem.id));
+    schedulePersist();
+    setStatusMessage(err.message);
+  });
 }
 
 function queueRow(item) {
@@ -948,9 +921,10 @@ function queueRow(item) {
   const inputLabel = fileCount > 1
     ? `${basename(inputs[0] || "")} (+${fileCount - 1} ${tr("ParamInput")})`
     : basename(inputs[0] || item.input || "");
-  const rcText = String((item.profile && item.profile.rateControl) || item.rateControl || "cq").toUpperCase();
-  const qpVal = (item.profile && item.profile.qp) ?? item.qp ?? 22;
-  const pipeOrder = (item.profile && item.profile.pipelineOrder) || item.pipelineOrder || "vsr-first";
+  const rcText = String((item.profile && item.profile.rateControl) || item.rateControl || "").toUpperCase();
+  const qpVal = (item.profile && item.profile.qp) ?? item.qp;
+  const pipeOrder = (item.profile && item.profile.pipelineOrder) || item.pipelineOrder;
+  if (!pipeOrder) console.error("queue item without pipelineOrder: " + item.id);
   const subStep = fileCount > 1 ? ` [${Math.min(fileCount, (item.currentFileIndex || 0) + (item.status === "completed" ? 0 : 1))}/${fileCount}]` : "";
   return `<tr data-queue-id="${esc(item.id)}"${cls}>`
     + `<td><span class="badge badge-${esc(item.status)}">${esc(item.status)}</span></td>`
@@ -1043,14 +1017,14 @@ function syncProfileToQueue() {
     profile: p,
     inputs,
     input: inputs[0] || p.input || "",
-    output: p.output || autoNameFor(inputs[0] || "", p.codec || "av1"),
-    codec: p.codec || "av1",
-    rateControl: p.rateControl || "cq",
-    qp: p.qp ?? 22,
-    resolution: p.resolution || "4k",
-    fpsMode: p.fpsMode || "60-nvofa",
-    pipelineOrder: p.pipelineOrder || "vsr-first",
-    peakNits: p.peakNits || 1000,
+    output: p.output || autoNameFor(inputs[0] || "", p.codec || DEFAULTS.codec),
+    codec: p.codec || DEFAULTS.codec,
+    rateControl: p.rateControl,
+    qp: p.qp,
+    resolution: p.resolution,
+    fpsMode: p.fpsMode,
+    pipelineOrder: p.pipelineOrder,
+    peakNits: p.peakNits,
   });
   setPath("queue", items);
   schedulePersist();
@@ -1178,6 +1152,7 @@ function installEncoder() {
     syncRound2Controls();
     renderPipelineCards();
   });
+  subscribe("pipelinePlan", renderPipelineCards);
   installPipelineCards();
 }
 
@@ -1288,7 +1263,7 @@ function renderOsd() {
   el.hidden = !pl.osd;
   el.textContent = [
     `MEDIA   ${pl.input || "(none)"}`,
-    `STAGE   ${String(p.resolution || "4k").toUpperCase()} · ${String(p.codec || "av1").toUpperCase()} 10-bit`,
+    `STAGE   ${String(p.resolution || DEFAULTS.resolution).toUpperCase()} · ${String(p.codec || DEFAULTS.codec).toUpperCase()} 10-bit`,
     `ENGINE  ${engineOn ? "ON" : "OFF"} · INTERP ${g.interp ?? "-"} x${g.interpFactor ?? "-"}`,
     `HDR     Chrome RTX (the WebUI player runs interpolation only)`,
     `GPU     #${p.gpu != null ? p.gpu : 0} · ZERO-COPY MAIN LOOP`,
@@ -1337,7 +1312,7 @@ function formatTimecode(ms) {
 }
 
 function frameSeconds() {
-  const mode = state.profile.fpsMode || "60-nvofa";
+  const mode = state.profile.fpsMode || DEFAULTS.fpsMode;
   if (mode.startsWith("120")) return 1 / 120;
   if (mode.startsWith("60")) return 1 / 60;
   return 1 / 30;
@@ -1389,7 +1364,7 @@ function sendPlayerToEncoder() {
   }
   setPath("profile.input", input);
   if (state.ui.autoOutput && looksAutoFor(prevInput, state.profile.output || "")) {
-    setPath("profile.output", autoNameFor(input, state.profile.codec || "av1"));
+    setPath("profile.output", autoNameFor(input, state.profile.codec || DEFAULTS.codec));
   }
   prevInput = input;
   setWorkspace("encoder");
@@ -1452,13 +1427,6 @@ function installPlayer() {
   document.querySelectorAll("[data-ab-mode].capsule").forEach((btn) => {
     btn.addEventListener("click", () => {
       setPath("player.abMode", btn.dataset.abMode);
-      schedulePersist();
-    });
-  });
-  document.querySelectorAll("[data-fps-mode]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      setPath("profile.fpsMode", btn.dataset.fpsMode);
-      runEffects();
       schedulePersist();
     });
   });
@@ -1709,11 +1677,13 @@ async function syncEngineFromServer() {
 
 function syncRound2Controls() {
   if (!state.profile || !Object.keys(state.profile).length) return;
-  document.querySelectorAll("[data-fps-mode]").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.fpsMode === state.profile.fpsMode);
+  document.querySelectorAll("[data-preset]").forEach((card) => {
+    const entry = PRESETS.find((preset) => preset.id === card.dataset.preset);
+    const active = !!entry && Object.entries(entry).every(([key, value]) => key === "id" || state.profile[key] === value);
+    card.classList.toggle("active", active);
   });
   const nits = document.getElementById("nle-nits-value");
-  if (nits) nits.textContent = String(state.profile.peakNits ?? 1000);
+  if (nits) nits.textContent = String(state.profile.peakNits ?? DEFAULTS.peakNits);
   renderOsd();
 }
 
@@ -1808,17 +1778,12 @@ function renderBin() {
   document.querySelectorAll("[data-bin-tab]").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.binTab === binTab);
   });
-  if (binTab === "lut") {
-    host.innerHTML = ["CineRTX_Neutral.cube", "HDR10_PQ_1000nits.cube", "Film_Warm_2383.cube"]
-      .map((name) => `<div class="bin-item lut-item" data-lut-name="${esc(name)}"><span>${esc(name)}</span><span class="hint">.cube</span></div>`)
-      .join("");
-    return;
-  }
   if (binTab === "fx") {
+    // Values come from the schema defaults; fpsMode tokens have the form "<fps>-<engine>".
     host.innerHTML = [
-      `<div class="bin-item lut-item" data-fx="vsr"><span>RTX VSR · Level 4</span><span class="hint">NGX</span></div>`,
-      `<div class="bin-item lut-item" data-fx="hdr"><span>TrueHDR · 1000 nits</span><span class="hint">PQ</span></div>`,
-      `<div class="bin-item lut-item" data-fx="fruc"><span>NVOFA 60 FPS</span><span class="hint">FRUC</span></div>`,
+      `<div class="bin-item lut-item" data-fx="vsr"><span>${esc(trFormat("WuiFxVsr", { level: DEFAULTS.vsrQuality }))}</span><span class="hint">${esc(tr("WuiFxVsrTag"))}</span></div>`,
+      `<div class="bin-item lut-item" data-fx="hdr"><span>${esc(trFormat("WuiFxHdr", { nits: DEFAULTS.peakNits }))}</span><span class="hint">${esc(tr("WuiFxHdrTag"))}</span></div>`,
+      `<div class="bin-item lut-item" data-fx="fruc"><span>${esc(trFormat("WuiFxFruc", { fps: parseInt(DEFAULTS.fpsMode, 10) }))}</span><span class="hint">${esc(tr("WuiFxFrucTag"))}</span></div>`,
     ].join("");
     return;
   }
@@ -1940,7 +1905,7 @@ function exportSequenceToEncoder() {
     setStatusMessage(tr("StatusDropFileOnly"));
     return;
   }
-  const codec = state.profile.codec || "av1";
+  const codec = state.profile.codec || DEFAULTS.codec;
   const profile = Object.assign({}, state.profile, {
     input, output: autoNameFor(input, codec),
   });
@@ -2020,19 +1985,12 @@ function installNle() {
   bin.addEventListener("click", (event) => {
     const target = event.target;
     if (!target || !target.closest) return;
-    const lut = target.closest("[data-lut-name]");
-    if (lut) {
-      setPath("profile.lut", lut.dataset.lutName);
-      runEffects();
-      schedulePersist();
-      return;
-    }
     const fx = target.closest("[data-fx]");
     if (fx) {
       const kind = fx.dataset.fx;
       if (kind === "vsr") { setPath("profile.vsrEnabled", true); setPath("profile.vsrQuality", 4); }
-      if (kind === "hdr") setPath("profile.peakNits", 1000);
-      if (kind === "fruc") setPath("profile.fpsMode", "60-nvofa");
+      if (kind === "hdr") setPath("profile.peakNits", DEFAULTS.peakNits);
+      if (kind === "fruc") setPath("profile.fpsMode", DEFAULTS.fpsMode);
       runEffects();
       schedulePersist();
       return;
@@ -2204,7 +2162,7 @@ function selectFromBrowser(path) {
     const first = chosen[0];
     const profile = Object.assign({}, DEFAULTS, state.profile, {
       input: first,
-      output: autoNameFor(first, state.profile.codec || "av1"),
+      output: autoNameFor(first, state.profile.codec || DEFAULTS.codec),
     });
     const label = chosen.length > 1
       ? `${basename(first)} (+${chosen.length - 1} ${tr("ParamInput")})`
@@ -2332,6 +2290,7 @@ async function boot() {
         if (doc.state && doc.state[section] !== undefined) setPath(section, doc.state[section]);
       }
       setPath("profile", Object.assign({}, DEFAULTS, (doc.state && doc.state.profile) || {}));
+      setPath("pipelinePlan", (doc.state && doc.state.pipelinePlan) || null);
       if (doc.state && doc.state.runtime) setPath("runtime", doc.state.runtime);
     } finally {
       applyingRemote = false;

@@ -105,12 +105,14 @@
 - **root cause**：播放路径与转码预览路径分离；OSD 由视口几何推导而非读取实际生效状态；按钮复用了 NLE 导出分派。
 - **impact**：用户会把原始播放误认为增强输出；按钮语义不可理解。
 - **response**：界面显示的增强状态须与实际生效链路一致，链路未接入时显示为未接入（SPEC §3.1、§5.2）；按钮语义与导出分派解耦。
+- **status**（P18-T8 分诊）：已修复待实机；证据：`src/gui/workstation_playback.cpp:76,217,227`（播放器读数取 `playbackPipeline->applied()` 实际挡位，播放按钮随会话状态）。
 
 ## ISSUE-017 播放器显示随鼠标移动的分割线
 
 - **root cause**：视口把所有鼠标消息转发为分割更新，无按键的移动也写入分割比；播放器沿用转码器的默认分割比。
 - **impact**：与单画面监看的产品边界不符（SPEC §3.1）。
 - **response**：分割交互只属于转码对比工作区；其他工作区不接收分割输入。
+- **status**（P18-T8 分诊）：已修复待实机；证据：`src/gui/rtx_gui_layout.cpp:278-283`（仅 Encoder 工作区分割比 0.5，播放器/NLE 为 0）；`src/core/playback_pipeline.cpp:661,837`（播放路径 `split_x_norm = -1`）。
 
 ## ISSUE-018 WebUI 配色硬编码，缺少主题机制
 
@@ -129,6 +131,7 @@
 - **root cause**：`ensureCudaContext` 在线程已有当前上下文时直接返回，桥接层未持有 primary context 引用；外层守卫随后释放上下文，销毁时访问失效上下文。
 - **impact**：播放器停止或切换源即崩溃，GPU 资源未释放。
 - **response**：CUDA 上下文的所有权由桥接层自持引用，不依赖调用方当前的上下文状态。
+- **status**（P18-T8 分诊）：已修复待实机；证据：`src/shim/ngx_bridge/d3d12_interop.cpp:197-225`（`ensureCudaContext` 始终 `cuDevicePrimaryCtxRetain` 并自持引用）。
 
 ## ISSUE-021 增强路径将 SDR 输出误标为 PQ
 
@@ -167,7 +170,7 @@
 - **root cause**：历史根因是可变重建耗时与呈现路径耦合，早期修复以 `std::async` 后台构建。现行契约（SPEC §3.3）改为视频线程 `underHold` 内同步 `buildBridge`→`adoptBuild`→`warmBridge`；第一方代码已无 `std::async`/`std::future`（A5 实测；`src/core/playback_pipeline.cpp:493-501`）。剩余并发面是多桥实例共享的进程级状态，以及绕过 `remaster_mutex` 的诊断/预览元数据。
 - **impact**：播放器必备的运行中切换不可用；重建 hold 期间播放与界面操作受停顿影响。
 - **response**：切换期间暂停直至新桥接就绪（SPEC §3.3 同步契约）；共享状态须加锁或改为线程本地副本；旧桥接的退役时机须明确。
-- **status**（Phase 16 A5）：(a) 已修复：`g_last_bridge_create_error` 读写加 `g_bridge_error_mutex`，`rtx_ngx_bridge_last_error(nullptr)` 返回每线程副本（`src/shim/ngx_bridge/bridge_exports.cpp:566-568,850-851,866-869`；`cmake/AuditGlobals.cmake:72-73`）。(b) 负责人 D-10 选锁策略 A，待施工（`docs/TODO.md:40`）。Phase 17 复核：(b) 已由 `d98aeaf` 的 `metadata_mutex` 覆盖（锁序 remaster → metadata，`src/shim/ngx_bridge/bridge_exports.cpp:219,237`）；`playback_pack` 读取几何未在锁内，是否竞争未证实；GUI 借出延迟待实机测。(c) `retired_bridge_` 仍在视频线程释放（`src/core/playback_pipeline.cpp:517,552-553`），后台退役见 TODO W-7。(d) `warmBridge` 已覆盖首过预热，仅剩暂停单步边界。另有首次创建仍阻塞界面线程（TODO W-6）与重建期间 seek/单步等待（负责人 D-9 不纳入本阶段验收）。
+- **status**（Phase 16 A5）：(a) 已修复：`g_last_bridge_create_error` 读写加 `g_bridge_error_mutex`，`rtx_ngx_bridge_last_error(nullptr)` 返回每线程副本（`src/shim/ngx_bridge/bridge_exports.cpp:566-568,850-851,866-869`；`cmake/AuditGlobals.cmake:72-73`）。(b) 负责人 D-10 选锁策略 A，待施工（`docs/TODO.md:40`）。Phase 17 复核：(b) 已由 `d98aeaf` 的 `metadata_mutex` 覆盖（锁序 remaster → metadata，`src/shim/ngx_bridge/bridge_exports.cpp:219,237`）；`playback_pack` 读取几何未在锁内，是否竞争未证实；GUI 借出延迟待实机测。(c) `retired_bridge_` 仍在视频线程释放（`src/core/playback_pipeline.cpp:517,552-553`），后台退役见 TODO W-7。(d) `warmBridge` 已覆盖首过预热，仅剩暂停单步边界。另有首次创建仍阻塞界面线程（TODO W-6）与重建期间 seek/单步等待（负责人 D-9 不纳入本阶段验收）。P18-T8 分诊：仍开放（(c) 退役仍在视频线程，TODO W-7；(d) 暂停单步边界与 W-6 未闭合）。
 
 ## ISSUE-027 无超分的原始分辨率 HDR 画面呈块状
 
@@ -412,6 +415,17 @@
 - **response**：新增 `uniqueRifeScratchDir`，每次运行使用独立目录并在结束时 `remove_all`。并发验证：两进程各 5 轮、每轮跑两个 RIFE 过滤集，修复前 `rife_four_phase_monotonic_progression` 10 次失败 5 次，修复后 20 次 0 次失败。全量 `build.bat` 门禁 225 run / 0 failed / 2 skipped。
 - **未证实**：串行全量运行中的历史偶发失败是否同因。串行 23 次未复现（见 `ceb1f09`）。若再现，以失败日志与 `tests/test_rife.cpp:731` 取证。CI 的 `--repeat until-fail:10` 参数未改动（RIFE GPU 用例在托管运行器无 GPU 时 `[SKIP-GPU]`），待推送后实跑确认。
 - **status**：已修复（并发实测 0/20；串行残留未证实，待下次失败取证）。
+
+---
+
+## ISSUE-064 `rescaleToFlicks` 正溢出返回 -1，既不饱和也不报错
+
+- **meta_type**：缺陷（既有；静态已证实，生产路径不可达）
+- **phase**：Phase 18（ARCH-02 审计 C-024；P18-T6 清扫时保留并另立项）
+- **root cause**：`rescaleToFlicks`（`src/core/rational.cpp:292-307`）在 128 位乘除结果高位非零时取 `UINT64_MAX`，再转为 `int64_t` 得到 -1（负输入得到 1）。
+- **impact**：正溢出时返回值既非饱和值也非错误码，调用方无法区分。生产路径使用的是 `rescaleToFlicksAccum`（`src/io/ffmpeg_demuxer.cpp:404`），不经过本函数；仅 `tests/test_flicks_timebase.cpp` 与 `tests/test_flicks_semantics.cpp` 调用。
+- **response**：未修复。处置方案二选一：饱和到 `INT64_MAX`（不改签名）；或改为 `Result` 返回（改签名，已在 `docs/phase16/09_维度07_类型系统与数据不变量.md` §P2-1 与 7-10 行列为方案）。后者属 Phase 19 范围。
+- **status**：未处置（Phase 19 候选；无生产路径，不阻塞 Phase 18 收口）。
 
 ---
 

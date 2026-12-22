@@ -191,6 +191,20 @@ RTX_TEST(param_schema_json_round_trip_all_twenty_fields) {
     RTX_REQUIRE(enveloped.has_value());
     RTX_CHECK_EQ(profileToJson(*enveloped), json);
 }
+RTX_TEST(param_schema_json_round_trip_derived_fields) {
+    LanguageState lang_state = makeLanguageState();
+    TranscodeProfile original{};
+    original.auto_output = false;
+    original.target_width = 1280;
+    original.target_height = 720;
+    const std::string json = profileToJson(original);
+    auto parsed = parseProfileFromJson(json, lang_state);
+    RTX_REQUIRE(parsed.has_value());
+    RTX_CHECK_EQ(parsed->auto_output, original.auto_output);
+    RTX_CHECK_EQ(parsed->target_width, original.target_width);
+    RTX_CHECK_EQ(parsed->target_height, original.target_height);
+    RTX_CHECK_EQ(profileToJson(*parsed), json);
+}
 RTX_TEST(param_schema_json_rejects_duplicate_keys) {
     LanguageState lang_state = makeLanguageState();
     for (std::string_view payload : {
@@ -275,6 +289,8 @@ RTX_TEST(param_schema_json_rejects_malformed_payloads) {
              R"({"qp":1.5})",
              R"({"qp":"abc"})",
              R"({"qp":true})",
+             R"({"qp":"31"})",
+             R"({"bitrateKbps":"8000"})",
              R"({"codec":5})",
              R"({"vsrEnabled":"yes"})",
              R"({"profile":{"qp":20}} trailing)",
@@ -286,19 +302,14 @@ RTX_TEST(param_schema_json_rejects_malformed_payloads) {
         auto parsed = parseProfileFromJson(payload, lang_state);
         RTX_CHECK(!parsed.has_value());
     }
-    auto quoted = parseProfileFromJson(R"({"qp":"31","bitrateKbps":"8000"})", lang_state);
-    RTX_REQUIRE(quoted.has_value());
-    RTX_CHECK_EQ(quoted->qp, 31);
-    RTX_CHECK_EQ(quoted->bitrate_kbps, 8000);
     auto nulls = parseProfileFromJson(R"({"qp":null,"codec":null,"vsrEnabled":null})", lang_state);
     RTX_REQUIRE(nulls.has_value());
     RTX_CHECK_EQ(nulls->qp, 22);
     RTX_CHECK_EQ(nulls->codec, std::string("av1"));
     RTX_CHECK_EQ(nulls->vsr_enabled, true);
 }
-RTX_TEST(param_schema_json_legacy_aliases) {
+RTX_TEST(param_schema_json_rejects_removed_inputs) {
     LanguageState lang_state = makeLanguageState();
-// Quoted integers stay accepted for WebUI state.json compatibility.
     auto parsed_hevc = parseProfileFromJson(R"({"codec":"hevc_cpu"})", lang_state);
     RTX_REQUIRE(parsed_hevc.has_value());
     RTX_CHECK(!validateAndNormalizeProfile(*parsed_hevc, false).has_value());
@@ -353,15 +364,12 @@ RTX_TEST(param_schema_cross_field_codec_and_rate_control) {
     TranscodeProfile alias{};
     alias.codec = "H265";
 // Path fields are trimmed but never case-folded.
-    RTX_REQUIRE(validateAndNormalizeProfile(alias, false).has_value());
-    RTX_CHECK_EQ(alias.codec, std::string("hevc"));
+    RTX_CHECK(!validateAndNormalizeProfile(alias, false).has_value());
 
     TranscodeProfile numeric{};
     numeric.codec = "1";
     numeric.rate_control = "constqp";
-    RTX_REQUIRE(validateAndNormalizeProfile(numeric, false).has_value());
-    RTX_CHECK_EQ(numeric.codec, std::string("hevc"));
-    RTX_CHECK_EQ(numeric.rate_control, std::string("qp"));
+    RTX_CHECK(!validateAndNormalizeProfile(numeric, false).has_value());
 
     TranscodeProfile h264{};
     h264.codec = "h264";
@@ -402,6 +410,15 @@ RTX_TEST(param_schema_cross_field_codec_and_rate_control) {
     TranscodeProfile bad_gpu{};
     bad_gpu.gpu = -1;
     RTX_CHECK(!validateAndNormalizeProfile(bad_gpu, false).has_value());
+}
+RTX_TEST(param_schema_rejects_removed_aliases) {
+    TranscodeProfile codec{};
+    codec.codec = "h265";
+    RTX_CHECK(!validateAndNormalizeProfile(codec, false).has_value());
+
+    TranscodeProfile rate_control{};
+    rate_control.rate_control = "1";
+    RTX_CHECK(!validateAndNormalizeProfile(rate_control, false).has_value());
 }
 RTX_TEST(param_schema_cross_field_geometry_and_output) {
     TranscodeProfile native{};
@@ -511,4 +528,109 @@ RTX_TEST(param_schema_pipeline_orders_are_marked_card_track) {
     RTX_CHECK(orders["vsr-first"].is_array());
     RTX_CHECK(orders["fg-first"].is_array());
 }
+RTX_TEST(param_schema_golden_presets_single_source) {
+    TranscodeProfile rife{};
+    RTX_REQUIRE(applyGoldenPreset("rife", rife));
+    RTX_CHECK_EQ(rife.codec, std::string("av1"));
+    RTX_CHECK_EQ(rife.preset, 6);
+    RTX_CHECK_EQ(rife.rate_control, std::string("cq"));
+    RTX_CHECK_EQ(rife.qp, 20);
+    RTX_CHECK_EQ(rife.resolution, std::string("4k"));
+    RTX_CHECK_EQ(rife.vsr_enabled, true);
+    RTX_CHECK_EQ(rife.vsr_quality, 4);
+    RTX_CHECK_EQ(rife.fps_mode, std::string("60-rife"));
+    RTX_CHECK_EQ(rife.pipeline_order, std::string("vsr-first"));
+    RTX_CHECK_EQ(rife.peak_nits, 1000);
+
+    TranscodeProfile untouched = distinctProfile();
+    const std::vector<std::string> before = fieldValues(untouched);
+    RTX_CHECK(!applyGoldenPreset("no-such-preset", untouched));
+    const std::vector<std::string> after = fieldValues(untouched);
+    RTX_REQUIRE_EQ(after.size(), before.size());
+    for (size_t i = 0; i < before.size(); ++i) {
+        RTX_CHECK_EQ(after[i], before[i]);
+    }
+
+    auto doc = rtx::json::parseJson(exportSchemaJson());
+    RTX_REQUIRE(doc.has_value());
+    RTX_REQUIRE((*doc).contains("presets"));
+    const rtx::json::Json& presets = (*doc)["presets"];
+    RTX_REQUIRE(presets.is_array());
+    RTX_REQUIRE_EQ(presets.size(), 6u);
+    for (const auto& entry : presets) {
+        RTX_REQUIRE(entry.contains("id"));
+        TranscodeProfile p{};
+        RTX_REQUIRE(applyGoldenPreset(entry["id"].get<std::string>(), p));
+        RTX_CHECK_EQ(entry["codec"].get<std::string>(), p.codec);
+        RTX_CHECK_EQ(entry["preset"].get<int>(), p.preset);
+        RTX_CHECK_EQ(entry["rateControl"].get<std::string>(), p.rate_control);
+        RTX_CHECK_EQ(entry["qp"].get<int>(), p.qp);
+        RTX_CHECK_EQ(entry["resolution"].get<std::string>(), p.resolution);
+        RTX_CHECK_EQ(entry["vsrEnabled"].get<bool>(), p.vsr_enabled);
+        RTX_CHECK_EQ(entry["vsrQuality"].get<int>(), p.vsr_quality);
+        RTX_CHECK_EQ(entry["fpsMode"].get<std::string>(), p.fps_mode);
+        RTX_CHECK_EQ(entry["pipelineOrder"].get<std::string>(), p.pipeline_order);
+        RTX_CHECK_EQ(entry["peakNits"].get<int>(), p.peak_nits);
+    }
+}
+RTX_TEST(param_schema_defaults_match_hw_transcode_options) {
+    const TranscodeProfile profile{};
+    const HwTranscodeOptions mapped = profileToHwOptions(profile);
+    const HwTranscodeOptions defaults{};
+    RTX_CHECK(mapped.codec == defaults.codec);
+    RTX_CHECK_EQ(mapped.preset, defaults.preset);
+    RTX_CHECK_EQ(mapped.rate_control, defaults.rate_control);
+    RTX_CHECK_EQ(mapped.qp, defaults.qp);
+    RTX_CHECK_EQ(mapped.bitrate_kbps, defaults.bitrate_kbps);
+    RTX_CHECK_EQ(mapped.target_width, defaults.target_width);
+    RTX_CHECK_EQ(mapped.target_height, defaults.target_height);
+    RTX_CHECK(mapped.vsr_enabled == defaults.vsr_enabled);
+    RTX_CHECK_EQ(mapped.vsr_quality, defaults.vsr_quality);
+    RTX_CHECK_EQ(mapped.peak_nits, defaults.peak_nits);
+    RTX_CHECK(mapped.vsr_before_fg == defaults.vsr_before_fg);
+}
+RTX_TEST(param_schema_peak_nits_reaches_hw_options) {
+    // The GUI/WebUI peak field maps straight onto the transcode option: 400 and a non-default value survive.
+    TranscodeProfile profile{};
+    profile.peak_nits = 400;
+    RTX_CHECK_EQ(profileToHwOptions(profile).peak_nits, 400);
+    profile.peak_nits = 1600;
+    RTX_CHECK_EQ(profileToHwOptions(profile).peak_nits, 1600);
+}
 // The defaults block is itself a generated round trip.
+RTX_TEST(param_schema_pipeline_plan_original_keeps_vsr_first) {
+    TranscodeProfile p{};
+    p.fps_mode = "original";
+    p.pipeline_order = "vsr-first";
+    auto plan = rtx::json::parseJson(pipelinePlanDocument(p));
+    RTX_REQUIRE(plan.has_value());
+    RTX_CHECK_EQ((*plan)["order"].get<std::string>(), std::string("vsr-first"));
+    RTX_CHECK_EQ((*plan)["aiLocked"].get<bool>(), false);
+    RTX_CHECK_EQ((*plan)["track"][1].get<std::string>(), std::string("vsr"));
+}
+RTX_TEST(param_schema_pipeline_plan_rife_overrides_vsr_first) {
+    TranscodeProfile p{};
+    p.fps_mode = "60-rife";
+    // An explicit engine path is not checked for existence by the plan.
+    p.rife_engine = "C:/nonexistent/rife.engine";
+    p.pipeline_order = "vsr-first";
+    auto plan = rtx::json::parseJson(pipelinePlanDocument(p));
+    RTX_REQUIRE(plan.has_value());
+    RTX_CHECK_EQ((*plan)["order"].get<std::string>(), std::string("fg-first"));
+    RTX_CHECK_EQ((*plan)["aiLocked"].get<bool>(), true);
+    RTX_CHECK_EQ((*plan)["track"][1].get<std::string>(), std::string("fruc"));
+    // The requested order is persisted as the user chose it.
+    RTX_CHECK_EQ(p.pipeline_order, std::string("vsr-first"));
+}
+RTX_TEST(param_schema_pipeline_plan_fg_first_request_is_not_an_override) {
+    TranscodeProfile p{};
+    p.fps_mode = "60-rife";
+    p.rife_engine = "C:/nonexistent/rife.engine";
+    p.pipeline_order = "fg-first";
+    auto plan = rtx::json::parseJson(pipelinePlanDocument(p));
+    RTX_REQUIRE(plan.has_value());
+    RTX_CHECK_EQ((*plan)["order"].get<std::string>(), std::string("fg-first"));
+    // rifeOverridesOrder needs a requested vsr-first order; fg-first stays unlocked.
+    RTX_CHECK_EQ((*plan)["aiLocked"].get<bool>(), false);
+    RTX_CHECK_EQ(p.pipeline_order, std::string("fg-first"));
+}

@@ -114,7 +114,7 @@ Result<std::vector<Packet>> CpuVideoEncoder::drainPackets() {    std::vector<Pac
         p.pts = pkt_->pts;
         p.dts = pkt_->dts;
         p.duration = pkt_->duration;
-        p.time_base = Rational{1, 90000};
+        p.time_base = kTimeBase90k;
         p.keyframe = (pkt_->flags & AV_PKT_FLAG_KEY) != 0;
         p.data.assign(pkt_->data, pkt_->data + pkt_->size);
         out.push_back(std::move(p));

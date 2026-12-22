@@ -1639,6 +1639,144 @@
       "context": "Reason shown when a dropped pipeline card order is rejected: the order is not a valid pipeline.",
       "placeholders": [],
       "status": "draft"
+    },
+    "WuiBtnQueueDeselect": {
+      "text": "ड्राफ़्ट पर वापस जाएँ",
+      "context": "WebUI label for WuiBtnQueueDeselect; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiFsSelectAll": {
+      "text": "सभी वीडियो चुनें",
+      "context": "WebUI label for WuiFsSelectAll; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiInspectorDraft": {
+      "text": "ड्राफ़्ट मोड · पैरामीटर संपादित करें, फिर जॉब को क्यू में जोड़ें",
+      "context": "WebUI label for WuiInspectorDraft; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiInspectorEditingPrefix": {
+      "text": "लंबित जॉब संपादित की जा रही है",
+      "context": "WebUI label for WuiInspectorEditingPrefix; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiInspectorReadonlyPrefix": {
+      "text": "जॉब का निरीक्षण (लॉक)",
+      "context": "WebUI label for WuiInspectorReadonlyPrefix; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiGroupIo": {
+      "text": "इनपुट / आउटपुट",
+      "context": "WebUI label for WuiGroupIo; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiGroupVsrFruc": {
+      "text": "सुपर रिज़ॉल्यूशन और फ़्रेम इंटरपोलेशन",
+      "context": "WebUI label for WuiGroupVsrFruc; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiNleEffectsTitle": {
+      "text": "इफ़ेक्ट नियंत्रण",
+      "context": "WebUI label for WuiNleEffectsTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiPlayerPlaceholder": {
+      "text": "A/B गुणवत्ता समीक्षा शुरू करने के लिए मीडिया खोलें",
+      "context": "WebUI label for WuiPlayerPlaceholder; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiPresetCpuMasterName": {
+      "text": "CPU मास्टर प्रीसेट",
+      "context": "WebUI label for WuiPresetCpuMasterName; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiQueueEmptyTitle": {
+      "text": "क्यू खाली है",
+      "context": "WebUI label for WuiQueueEmptyTitle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiWarnRemoveRunning": {
+      "text": "चल रही जॉब को सीधे नहीं हटाया जा सकता; 'स्किप' या 'स्टॉप' का उपयोग करें",
+      "context": "WebUI label for WuiWarnRemoveRunning; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiBtnQueueClear": {
+      "text": "पूर्ण किए गए साफ़ करें",
+      "context": "WebUI label for WuiBtnQueueClear; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiNavEncoder": {
+      "text": "एन्कोडर",
+      "context": "WebUI label for WuiNavEncoder; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiNavPlayer": {
+      "text": "प्लेयर",
+      "context": "WebUI label for WuiNavPlayer; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiNavNle": {
+      "text": "NLE",
+      "context": "WebUI label for WuiNavNle; consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "final"
+    },
+    "WuiFxVsr": {
+      "text": "RTX VSR · लेवल {level}",
+      "context": "WebUI NLE effect bin label for the RTX VSR effect; {level} is the VSR quality level. Consumed from the shared schema catalogue.",
+      "placeholders": [
+        "level"
+      ],
+      "status": "draft"
+    },
+    "WuiFxVsrTag": {
+      "text": "NGX",
+      "context": "WebUI NLE effect bin tag for the RTX VSR effect (NVIDIA NGX). Consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiFxHdr": {
+      "text": "TrueHDR · {nits} nits",
+      "context": "WebUI NLE effect bin label for the TrueHDR effect; {nits} is the peak luminance in nits. Consumed from the shared schema catalogue.",
+      "placeholders": [
+        "nits"
+      ],
+      "status": "draft"
+    },
+    "WuiFxHdrTag": {
+      "text": "PQ",
+      "context": "WebUI NLE effect bin tag for the TrueHDR output transfer function (SMPTE ST 2084, perceptual quantizer). Consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
+    },
+    "WuiFxFruc": {
+      "text": "NVOFA {fps} FPS",
+      "context": "WebUI NLE effect bin label for the NVOFA frame-rate up-conversion effect; {fps} is the target frame rate. Consumed from the shared schema catalogue.",
+      "placeholders": [
+        "fps"
+      ],
+      "status": "draft"
+    },
+    "WuiFxFrucTag": {
+      "text": "FRUC",
+      "context": "WebUI NLE effect bin tag for frame-rate up-conversion (FRUC). Consumed from the shared schema catalogue.",
+      "placeholders": [],
+      "status": "draft"
     }
   }
 }

@@ -18,7 +18,8 @@
 extern "C" {
 #endif
 
-#define RTX_NGX_BRIDGE_ABI_VERSION 9u
+/* ABI v11: rtx_ngx_bridge_interpolate_nv12 (non-_ex) removed; rtx_ngx_bridge_interpolate_nv12_ex is the only NV12 interpolation export. RtxNgxRemasterInput.matrix accepts only 0/1/2 (H.273 codes 5/6/9 no longer aliased). */
+#define RTX_NGX_BRIDGE_ABI_VERSION 11u
 
 /* ------------------------------------------------------------------------- */
 /* Threading contract (Phase 17, doc 09 §5.1).                               */
@@ -34,7 +35,7 @@ extern "C" {
 /*                the Init / feature-create handoff.                         */
 /* serialized     remaster, get_remaster_stats, set_lut3d, preview_buffer,   */
 /*                download_preview, upload_frame, get_interp_buffer,         */
-/*                get_interp_slot, interpolate_nv12(_ex),                    */
+/*                get_interp_slot, interpolate_nv12_ex,                      */
 /*                interpolate_p010_ex, last_block_sad, init_rife(_ex),       */
 /*                interpolate_rife, destroy_rife: one at a time per bridge;  */
 /*                the bridge serialises them internally.                     */
@@ -182,7 +183,7 @@ typedef struct RtxNgxRemasterInput {
     uint32_t uv_pitch;     /* bytes */
     int32_t format;        /* RTX_PIXEL_NV12 / RTX_PIXEL_P010 */
     int32_t full_range;    /* 0=limited, 1=full */
-    int32_t matrix;        /* 0=BT.709, 1=BT.2020 NCL, 2=BT.601 */
+    int32_t matrix;        /* 0=BT.709, 1=BT.2020 NCL, 2=BT.601; any other value is rejected */
     /* ABI v3 (Phase 7, Task 7-A1): the former int32_t reserved[5] tail is
      * remapped onto named fields with the identical total struct size and the
      * identical field offsets, so the wire layout is byte-compatible. */
@@ -191,6 +192,9 @@ typedef struct RtxNgxRemasterInput {
     uint32_t preview_pitch;      /* bytes per preview row */
     float split_x_norm;          /* 0.0..1.0 A/B split (<0 disables split) */
     int32_t reset_temporal;      /* 0 = maintain history, 1 = reset temporal history (scene cut) */
+    /* Appended in ABI v10. */
+    uint32_t width;   /* ABI v10: source frame width; must equal RtxNgxBridgeConfig.input_width */
+    uint32_t height;  /* ABI v10: source frame height; must equal RtxNgxBridgeConfig.input_height */
 } RtxNgxRemasterInput;
 
 typedef struct RtxNgxRemasterOutput {
@@ -300,9 +304,7 @@ static inline void rtx_preview_fit_rect(uint32_t src_w, uint32_t src_h,
     if (out_y) *out_y = (RTX_PREVIEW_ENVELOPE - dst_h) >> 1;
 }
 
-/* Legacy host-download path (<= 15 Hz synchronous cuMemcpyDtoH).  Superseded
- * by rtx_ngx_bridge_borrow_preview in ABI v5; retained for ABI stability and
- * off-GPU diagnostics only.  Product code must not call it. */
+/* Synchronous host readback of the latest preview frame (cuMemcpyDtoH). Live callers: the WebUI preview dump (hw_transcode_stages.cpp) and PlaybackPipeline::readbackLatest; the zero-copy path is rtx_ngx_bridge_borrow_preview. */
 RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_download_preview(
     RtxNgxBridge* bridge, void* destination, size_t destination_bytes);
 
@@ -314,14 +316,6 @@ RTX_SHIM_API RtxResult RTX_SHIM_CALL rtx_ngx_bridge_upload_frame(
     RtxNgxBridge* bridge, const void* y_plane, const void* uv_plane, uint32_t y_pitch,
     uint32_t uv_pitch, int32_t width, int32_t height, uint64_t* y_device,
     uint64_t* uv_device);
-
-/* Phase 8 Rework (Track B): NVOFA hardware optical flow and motion-interpolated
- * NV12 frame synthesis.  Interpolates between prev_nv12 and curr_nv12 at
- * temporal phase alpha (0..1) directly into out_nv12 using the bridge's
- * retained CUDA context and Driver API. */
-RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_nv12(
-    RtxNgxBridge* bridge, uint64_t prev_nv12, uint64_t curr_nv12,
-    uint32_t pitch, float alpha, uint64_t out_nv12);
 
 /* ABI v8 append-only (P-4 Shot-GOP): NVOFA interpolation with explicit temporal
  * state control.  temporal_hints: 0 = keep the driver's temporal hints (frames
@@ -335,7 +329,7 @@ RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_interpolate_nv12_ex(
     int32_t temporal_hints, int32_t block_warp);
 
 /* ABI v8 append-only (P-4 Shot-GOP): copies the 64 8x8 block-SAD values of the
- * last interpolate_nv12 call into out_block_sad[64].  Returns RTX_ERR_NOT_FOUND
+ * last interpolate_nv12_ex call into out_block_sad[64].  Returns RTX_ERR_NOT_FOUND
  * before the first interpolation that produced them. */
 RTX_SHIM_API int32_t RTX_SHIM_CALL rtx_ngx_bridge_last_block_sad(
     RtxNgxBridge* bridge, uint32_t* out_block_sad);

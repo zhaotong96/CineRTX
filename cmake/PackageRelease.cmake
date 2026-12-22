@@ -270,11 +270,11 @@ if(NOT _notices_rc EQUAL 0)
 endif()
 
 # RA-6: durable FFmpeg build record.  A prebuilt prefix keeps no config.mak, so
-# the pinned configure recipe in cmake/RtxFfmpegStatic.cmake is extracted
+# the pinned configure recipe in cmake/RtxFfmpegScriptMsvc.cmake is extracted
 # verbatim rather than transcribed by hand.
-set(_ffmpeg_configure_text "<configure block not found in cmake/RtxFfmpegStatic.cmake>")
-if(EXISTS "${REPO_ROOT}/cmake/RtxFfmpegStatic.cmake")
-    file(READ "${REPO_ROOT}/cmake/RtxFfmpegStatic.cmake" _ffmpeg_recipe)
+set(_ffmpeg_configure_text "<configure block not found in cmake/RtxFfmpegScriptMsvc.cmake>")
+if(EXISTS "${REPO_ROOT}/cmake/RtxFfmpegScriptMsvc.cmake")
+    file(READ "${REPO_ROOT}/cmake/RtxFfmpegScriptMsvc.cmake" _ffmpeg_recipe)
     # Build the markers without expanding ${...}: ASCII 36 is '$'.
     string(ASCII 36 _dollar)
     set(_configure_begin_marker "sh \"${_dollar}{SRC_DIR}/configure\"")
@@ -307,7 +307,7 @@ FFmpeg is statically linked into CineRTX.exe.
 Declared license: LGPL-2.1-or-later (GPL-2.0-or-later if configured with --enable-gpl).
 Submodule commit: ${_ffmpeg_commit}
 
-Configure recipe (verbatim from cmake/RtxFfmpegStatic.cmake):
+Configure recipe (verbatim from cmake/RtxFfmpegScriptMsvc.cmake):
 ${_ffmpeg_configure_text}
 
 Notes:
@@ -325,7 +325,7 @@ set(_release_notes
 
 1. Included Binaries & Static System DLL Footprint (Phase 13 Audited)
    - CineRTX.exe (Unified Desktop 3+1 Workstation & Headless CLI):
-     Physical static IAT == 1 DLL: kernel32.dll
+     Physical static IAT == 2 DLLs: kernel32.dll + ws2_32.dll (WebUI transport, SPEC §4.3)
      + 1 MSVC STL C++20/26 synchronization API Set: api-ms-win-core-synch-l1-2-0.dll
      (All GUI/D3D12/Audio/NVOF/NGX APIs are loaded dynamically via LoadLibraryExW with LOAD_LIBRARY_SEARCH_SYSTEM32; headless CLI invocations load zero GUI DLLs.)
 
