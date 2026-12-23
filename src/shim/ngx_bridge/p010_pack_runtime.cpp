@@ -281,7 +281,7 @@ RtxResult launchNvofWarpNv12(
     uint32_t pitch, uint32_t width, uint32_t height,
     uint32_t grid_width, uint32_t grid_height,
     float alpha, uint64_t out_nv12, void* stream,
-    uint32_t flow_stride_bytes, uint32_t cost_stride_bytes) {
+    uint32_t flow_stride_bytes, uint32_t cost_stride_bytes, uint32_t bwd_flow_stride_bytes) {
     if (prev_nv12 == 0 || curr_nv12 == 0 || out_nv12 == 0 || pitch == 0 || width == 0 || height == 0) {
         return RTX_ERR_INVALID_ARGUMENT;
     }
@@ -296,9 +296,10 @@ RtxResult launchNvofWarpNv12(
     unsigned int p_gh = grid_height ? grid_height : (height + 3u) / 4u;
     unsigned int p_flow_stride = flow_stride_bytes ? flow_stride_bytes : (p_gw * 4u);
     unsigned int p_cost_stride = cost_stride_bytes ? cost_stride_bytes : p_gw;
+    unsigned int p_bwd_flow_stride = bwd_flow_stride_bytes ? bwd_flow_stride_bytes : (p_gw * 4u);
     float p_alpha = alpha;
     void* args[] = {&p_prev, &p_curr, &p_fwd, &p_bwd, &p_cost, &p_pitch, &p_width, &p_height,
-                    &p_gw, &p_gh, &p_flow_stride, &p_cost_stride, &p_alpha, &p_out};
+                    &p_gw, &p_gh, &p_flow_stride, &p_cost_stride, &p_alpha, &p_out, &p_bwd_flow_stride};
     const unsigned gx = (width + 15u) / 16u;
     const unsigned gy = (height + height / 2u + 15u) / 16u;
     return launchChecked(cuda, g_interp_kernel, "rtx_nvof_warp_nv12", gx, gy, 16, 16, stream, args);
@@ -336,7 +337,7 @@ RtxResult launchNvofWarpP010(
     uint64_t prev_y, uint64_t prev_uv, uint64_t curr_y, uint64_t curr_uv,
     uint64_t fwd_flow, uint64_t bwd_flow, uint32_t pitch, uint32_t width, uint32_t height,
     uint32_t grid_width, uint32_t grid_height, uint32_t flow_stride_bytes,
-    uint64_t cost_buffer, uint32_t cost_stride_bytes,
+    uint32_t bwd_flow_stride_bytes, uint64_t cost_buffer, uint32_t cost_stride_bytes,
     float alpha, uint64_t out_y, uint64_t out_uv, void* stream) {
     if (prev_y == 0 || prev_uv == 0 || curr_y == 0 || curr_uv == 0 || out_y == 0 || out_uv == 0 ||
         pitch < width * 2u || (pitch & 1u) != 0u || width == 0 || height == 0) {
@@ -358,12 +359,14 @@ RtxResult launchNvofWarpP010(
     int p_gh = static_cast<int>(grid_height ? grid_height : (height + 3u) / 4u);
     int p_fse = static_cast<int>((flow_stride_bytes ? flow_stride_bytes
                                                     : static_cast<uint32_t>(p_gw) * 4u) / 4u);
+    int p_bfse = static_cast<int>((bwd_flow_stride_bytes ? bwd_flow_stride_bytes
+                                                        : static_cast<uint32_t>(p_gw) * 4u) / 4u);
     unsigned long long p_cost = cost_buffer;
     int p_cstride = static_cast<int>(cost_stride_bytes ? cost_stride_bytes
                                                        : static_cast<uint32_t>(p_gw));
     float p_alpha = alpha;
     void* args[] = {&p_py, &p_puv, &p_cy, &p_cuv, &p_fwd, &p_bwd, &p_pitch, &p_pitch, &p_w, &p_h,
-                    &p_gw, &p_gh, &p_fse, &p_alpha, &p_oy, &p_ouv, &p_cost, &p_cstride};
+                    &p_gw, &p_gh, &p_fse, &p_alpha, &p_oy, &p_ouv, &p_cost, &p_cstride, &p_bfse};
     const unsigned gx = (width + 15u) / 16u;
     const unsigned gy = (height + 15u) / 16u;
     return launchChecked(cuda, g_p010_warp_kernel, "rtx_nvof_warp_p010", gx, gy, 16, 16, stream, args);

@@ -62,7 +62,7 @@ RtxResult launchNvofWarpP010(
     uint64_t prev_y, uint64_t prev_uv, uint64_t curr_y, uint64_t curr_uv,
     uint64_t fwd_flow, uint64_t bwd_flow, uint32_t pitch, uint32_t width, uint32_t height,
     uint32_t grid_width, uint32_t grid_height, uint32_t flow_stride_bytes,
-    uint64_t cost_buffer, uint32_t cost_stride_bytes,
+    uint32_t bwd_flow_stride_bytes, uint64_t cost_buffer, uint32_t cost_stride_bytes,
     float alpha, uint64_t out_y, uint64_t out_uv, void* stream);
 
 const char* interpLastError();
@@ -74,7 +74,8 @@ RtxResult launchNvofWarpNv12(const nv_cuda::NvCudaDriver& cuda,
                              uint32_t grid_width, uint32_t grid_height,
                              float alpha, uint64_t out_nv12, void* stream,
                              uint32_t flow_stride_bytes = 0,
-                             uint32_t cost_stride_bytes = 0);
+                             uint32_t cost_stride_bytes = 0,
+                             uint32_t bwd_flow_stride_bytes = 0);
 
 const char* packLastError();
 

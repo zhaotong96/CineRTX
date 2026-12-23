@@ -261,26 +261,29 @@ struct RtxNgxBridge {
     uint32_t last_block_sad[64] = {};
     bool last_block_sad_valid = false;
     // NVOFA optical-flow session, bound lazily by nvofInit for the source size; nvof_buffer is
-    // (input, reference, forward flow, cost).
+    // (input, reference, forward flow, forward cost, backward flow, backward cost).
     void* nvof_module = nullptr;
     rtx_ngx::NV_OF_CUDA_API_FUNCTION_LIST nvof_api{};
     rtx_ngx::NvOFHandle nvof_handle = nullptr;
-    rtx_ngx::NvOFGPUBufferHandle nvof_buffer[4] = {nullptr, nullptr, nullptr, nullptr};
+    rtx_ngx::NvOFGPUBufferHandle nvof_buffer[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
     uint64_t nvof_input_devptr = 0;
     uint64_t nvof_ref_devptr = 0;
     uint64_t nvof_flow_devptr = 0;
     uint64_t nvof_cost_devptr = 0;
+    uint64_t nvof_bwd_flow_devptr = 0;
     rtx_ngx::NV_OF_CUDA_BUFFER_STRIDE_INFO nvof_input_stride{};
     uint32_t nvof_input_pitch = 0;  // bytes per luma row of the NVOFA input buffers
     uint32_t nvof_input_rows = 0;   // luma rows before the chroma plane of the NVOFA input buffers
     rtx_ngx::NV_OF_CUDA_BUFFER_STRIDE_INFO nvof_flow_stride{};
     rtx_ngx::NV_OF_CUDA_BUFFER_STRIDE_INFO nvof_cost_stride{};
+    rtx_ngx::NV_OF_CUDA_BUFFER_STRIDE_INFO nvof_bwd_flow_stride{};
     uint32_t nvof_width = 0;
     uint32_t nvof_height = 0;
     uint32_t nvof_grid_width = 0;
     uint32_t nvof_grid_height = 0;
     uint32_t nvof_flow_stride_bytes = 0;
     uint32_t nvof_cost_stride_bytes = 0;
+    uint32_t nvof_bwd_flow_stride_bytes = 0;
     std::unique_ptr<rtx_ngx::RifeEngine> rife_engine;
 
     ~RtxNgxBridge() {
@@ -368,7 +371,8 @@ void nvofRelease(RtxNgxBridge& bridge) noexcept {
         bridge.nvof_api.nvOFDestroy(bridge.nvof_handle);
         bridge.nvof_handle = nullptr;
     }
-    bridge.nvof_input_devptr = bridge.nvof_ref_devptr = bridge.nvof_flow_devptr = bridge.nvof_cost_devptr = 0;
+    bridge.nvof_input_devptr = bridge.nvof_ref_devptr = bridge.nvof_flow_devptr = bridge.nvof_cost_devptr =
+        bridge.nvof_bwd_flow_devptr = 0;
     bridge.nvof_width = bridge.nvof_height = 0;
     if (bridge.nvof_module) {
         FreeLibrary(static_cast<HMODULE>(bridge.nvof_module));
@@ -376,8 +380,9 @@ void nvofRelease(RtxNgxBridge& bridge) noexcept {
     }
 }
 
-// Binds nvofapi64.dll and creates the optical-flow session for `width` x `height` NV12 frames: forward flow on a
-// 4x4 vector grid at the FAST perf level, with a cost buffer. The caller must hold remaster_mutex.
+// Binds nvofapi64.dll and creates the optical-flow session for `width` x `height` NV12 frames: bidirectional flow
+// (forward and backward) on a 4x4 vector grid at the SLOW perf level, with cost buffers. The caller must hold
+// remaster_mutex.
 bool nvofInit(RtxNgxBridge& bridge, uint32_t width, uint32_t height, std::string* error) {
     void* const cuContext = bridge.interop->context();
     void* const stream = bridge.interop->pack_stream();
@@ -423,7 +428,7 @@ bool nvofInit(RtxNgxBridge& bridge, uint32_t width, uint32_t height, std::string
     initParams.outGridSize = rtx_ngx::NV_OF_OUTPUT_VECTOR_GRID_SIZE_4;
     initParams.mode = rtx_ngx::NV_OF_MODE_OPTICALFLOW;
     initParams.perfLevel = rtx_ngx::NV_OF_PERF_LEVEL_SLOW;
-    initParams.predDirection = rtx_ngx::NV_OF_PRED_DIRECTION_FORWARD;
+    initParams.predDirection = rtx_ngx::NV_OF_PRED_DIRECTION_BOTH;
     initParams.enableOutputCost = 1;
     initParams.inputBufferFormat = rtx_ngx::NV_OF_BUFFER_FORMAT_NV12;
 
@@ -470,6 +475,7 @@ bool nvofInit(RtxNgxBridge& bridge, uint32_t width, uint32_t height, std::string
         return true;
     };
 
+    uint64_t bwd_cost_devptr = 0;
     if (!allocBuf(width, height, rtx_ngx::NV_OF_BUFFER_USAGE_INPUT, rtx_ngx::NV_OF_BUFFER_FORMAT_NV12,
                   &bridge.nvof_buffer[0], &bridge.nvof_input_devptr, &bridge.nvof_input_stride, "input buffer") ||
         !allocBuf(width, height, rtx_ngx::NV_OF_BUFFER_USAGE_INPUT, rtx_ngx::NV_OF_BUFFER_FORMAT_NV12,
@@ -479,7 +485,14 @@ bool nvofInit(RtxNgxBridge& bridge, uint32_t width, uint32_t height, std::string
                   &bridge.nvof_buffer[2], &bridge.nvof_flow_devptr, &bridge.nvof_flow_stride, "forward flow buffer") ||
         !allocBuf(bridge.nvof_grid_width, bridge.nvof_grid_height, rtx_ngx::NV_OF_BUFFER_USAGE_COST,
                   rtx_ngx::NV_OF_BUFFER_FORMAT_UINT8,
-                  &bridge.nvof_buffer[3], &bridge.nvof_cost_devptr, &bridge.nvof_cost_stride, "cost buffer")) {
+                  &bridge.nvof_buffer[3], &bridge.nvof_cost_devptr, &bridge.nvof_cost_stride, "forward cost buffer") ||
+        !allocBuf(bridge.nvof_grid_width, bridge.nvof_grid_height, rtx_ngx::NV_OF_BUFFER_USAGE_OUTPUT,
+                  rtx_ngx::NV_OF_BUFFER_FORMAT_SHORT2,
+                  &bridge.nvof_buffer[4], &bridge.nvof_bwd_flow_devptr, &bridge.nvof_bwd_flow_stride,
+                  "backward flow buffer") ||
+        !allocBuf(bridge.nvof_grid_width, bridge.nvof_grid_height, rtx_ngx::NV_OF_BUFFER_USAGE_COST,
+                  rtx_ngx::NV_OF_BUFFER_FORMAT_UINT8,
+                  &bridge.nvof_buffer[5], &bwd_cost_devptr, nullptr, "backward cost buffer")) {
         nvofRelease(bridge);
         return false;
     }
@@ -499,6 +512,13 @@ bool nvofInit(RtxNgxBridge& bridge, uint32_t width, uint32_t height, std::string
                                      bridge.nvof_cost_stride.strideInfo[0].strideXInBytes >= bridge.nvof_grid_width)
                                         ? bridge.nvof_cost_stride.strideInfo[0].strideXInBytes
                                         : bridge.nvof_grid_width;
+    // The backward flow is its own NVOFA buffer: its row stride may carry padding independently of the
+    // forward flow, so it is read from that buffer and never reused from the forward one.
+    bridge.nvof_bwd_flow_stride_bytes = (bridge.nvof_bwd_flow_stride.numPlanes > 0 &&
+                                        bridge.nvof_bwd_flow_stride.strideInfo[0].strideXInBytes >=
+                                            bridge.nvof_grid_width * 4u)
+                                           ? bridge.nvof_bwd_flow_stride.strideInfo[0].strideXInBytes
+                                           : bridge.nvof_grid_width * 4u;
     return true;
 }
 
@@ -506,8 +526,8 @@ bool nvofInit(RtxNgxBridge& bridge, uint32_t width, uint32_t height, std::string
 bool nvofRun(RtxNgxBridge& bridge, void* stream, uint64_t* out_fwd_flow, uint64_t* out_bwd_flow,
              uint64_t* out_cost, std::string* error, bool disable_temporal_hints = true);
 
-// Runs optical flow between two NV12 device frames and returns the forward-flow and cost device pointers.
-// Temporal hints stay disabled. The caller must hold remaster_mutex.
+// Runs optical flow between two NV12 device frames and returns the forward-flow, backward-flow and cost device
+// pointers. Temporal hints stay disabled. The caller must hold remaster_mutex.
 bool nvofExecute(RtxNgxBridge& bridge, uint64_t prev_nv12, uint64_t curr_nv12, uint32_t pitch, void* stream,
                  uint64_t* out_fwd_flow, uint64_t* out_bwd_flow, uint64_t* out_cost, std::string* error,
                  bool disable_temporal_hints = true) {
@@ -564,6 +584,9 @@ bool nvofRun(RtxNgxBridge& bridge, void* stream, uint64_t* out_fwd_flow, uint64_
     rtx_ngx::NV_OF_EXECUTE_OUTPUT_PARAMS outParams{};
     outParams.outputBuffer = bridge.nvof_buffer[2];
     outParams.outputCostBuffer = bridge.nvof_buffer[3];
+    // predDirection is BOTH: the driver requires the backward outputs alongside the forward ones.
+    outParams.bwdOutputBuffer = bridge.nvof_buffer[4];
+    outParams.bwdOutputCostBuffer = bridge.nvof_buffer[5];
 
     const rtx_ngx::NV_OF_STATUS st = bridge.nvof_api.nvOFExecute(bridge.nvof_handle, &inParams, &outParams);
     if (st != rtx_ngx::NV_OF_SUCCESS) {
@@ -571,7 +594,7 @@ bool nvofRun(RtxNgxBridge& bridge, void* stream, uint64_t* out_fwd_flow, uint64_
         return false;
     }
     if (out_fwd_flow) *out_fwd_flow = bridge.nvof_flow_devptr;
-    if (out_bwd_flow) *out_bwd_flow = 0;
+    if (out_bwd_flow) *out_bwd_flow = bridge.nvof_bwd_flow_devptr;
     if (out_cost) *out_cost = bridge.nvof_cost_devptr;
     return true;
 }
@@ -1396,7 +1419,8 @@ static int32_t interpolateNv12Bridge(RtxNgxBridge* bridge, uint64_t prev_nv12, u
     const RtxResult res = rtx_ngx::launchNvofWarpNv12(bridge->cuda, prev_nv12, curr_nv12, fwd_flow, bwd_flow, cost_buffer, pitch, width, height,
                                       bridge->nvof_grid_width, bridge->nvof_grid_height,
                                       alpha, out_nv12, bridge->interop->pack_stream(),
-                                      bridge->nvof_flow_stride_bytes, bridge->nvof_cost_stride_bytes);
+                                      bridge->nvof_flow_stride_bytes, bridge->nvof_cost_stride_bytes,
+                                      bridge->nvof_bwd_flow_stride_bytes);
     if (res == RTX_OK) {
         std::string sync_err;
         if (!bridge->interop->stream_synchronize(bridge->interop->pack_stream(), &sync_err)) {
@@ -1503,10 +1527,11 @@ static int32_t interpolateP010Bridge(RtxNgxBridge* bridge, uint64_t prev_y, uint
         setBridgeError(*bridge, "rtx_ngx_bridge_nvof_p010: " + exec_err);
         return RTX_ERR_NGX;
     }
-    // Only the forward flow is estimated; it steers both warp directions, as the NV12 kernel does with one flow.
-    res = rtx_ngx::launchNvofWarpP010(bridge->cuda, prev_y, prev_uv, curr_y, curr_uv, fwd_flow, fwd_flow, pitch, width, height,
+    // Both flows are estimated (predDirection BOTH): the forward flow warps prev toward the
+    // output time, the backward flow warps curr.
+    res = rtx_ngx::launchNvofWarpP010(bridge->cuda, prev_y, prev_uv, curr_y, curr_uv, fwd_flow, bwd_flow, pitch, width, height,
                                       bridge->nvof_grid_width, bridge->nvof_grid_height,
-                                      bridge->nvof_flow_stride_bytes,
+                                      bridge->nvof_flow_stride_bytes, bridge->nvof_bwd_flow_stride_bytes,
                                       bridge->nvof_cost_devptr, bridge->nvof_cost_stride_bytes,
                                       alpha, out_y, out_uv, stream);
     if (res != RTX_OK) {
