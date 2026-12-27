@@ -31,5 +31,4 @@
 * Never execute `git commit` unless explicitly approved by the user.
 * When browser access is needed, launch Chrome via: `& "C:\Program Files\Google\Chrome\Application\chrome.exe" --remote-debugging-port=9222 --remote-allow-origins=* --user-data-dir=~\.copilot\browser-profile`
 * Maintain persistent working memory (`SPEC.md`, `ISSUES.md`, `TODO.md`) under strict KISS and Occam's razor: purge transient tasks; place document rules first; record user rejections and meta-root causes in `ISSUES.md` as `{id,meta_type,phase,summary,impact,root_cause,solutions_tried}`; record user decisions in `SPEC.md`.
-* Simple long-context tasks should be offloaded to `opencode-cli.exe run -m opencode/subq-savant-1.4-free#max "hello" --continue` 
 * The first sentence of every round of dialogue must be: `Based on the preceding context, I infer that your need might be...; based on your input, I analyze your intent to be...; and based on the current environment, I determine that the optimal course of action is...` — and this format must be strictly followed.
